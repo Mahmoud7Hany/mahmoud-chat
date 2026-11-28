@@ -9,6 +9,10 @@ import '../core/app_theme.dart';
 import '../core/constants.dart';
 import '../data/chat_store.dart';
 
+/// شاشة «المزايا 🔓»: كل مزايا التطبيق متقسمة مجموعات منظمة،
+/// وكل ميزة باين حالتها: مفعّلة ✅، أو مقفولة 🔒 مع زر
+/// «اطلب التفعيل»، أو طلبتها ⏳ ومستنية رد الأدمن (مع قراره
+/// وسببه لما يرد) — وشريط تقدّم فوق بيقول فعّلت كام من الكل.
 class LockedFeaturesScreen extends StatefulWidget {
   const LockedFeaturesScreen({super.key, required this.store});
 
@@ -21,6 +25,8 @@ class LockedFeaturesScreen extends StatefulWidget {
 class _LockedFeaturesScreenState extends State<LockedFeaturesScreen> {
   ChatStore get store => widget.store;
 
+  /// طلب تفعيل ميزة مقفولة: بيبعت الطلب للأدمن وبيعرّفني
+  /// بالنتيجة — اتبعت، أو طلبته قبل كده، أو مفعّلة أصلاً.
   Future<void> _request(String feature) async {
     final result = await store.requestFeature(feature);
     if (!mounted) return;
@@ -119,6 +125,10 @@ class _LockedFeaturesScreenState extends State<LockedFeaturesScreen> {
                     ...group.features.map((feature) {
                       final enabled = store.hasFeature(me, feature);
                       final pending = store.pendingFeatureRequestFor(feature);
+                      // أحدث طلب للميزة دي (أي حالة) — عشان المستخدم
+                      // يشوف رد الأدمن عليه والسبب حتى بعد القرار.
+                      final latest =
+                          store.latestFeatureRequestFor(feature);
                       final icon = AppConstants.featureIcons[feature] ?? '✨';
                       return Card(
                         margin: const EdgeInsets.only(bottom: 8),
@@ -143,8 +153,36 @@ class _LockedFeaturesScreenState extends State<LockedFeaturesScreen> {
                             AppConstants.featureNames[feature] ?? feature,
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),
-                          subtitle: Text(
-                              AppConstants.featureDescriptions[feature] ?? ''),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(AppConstants.featureDescriptions[feature] ??
+                                  ''),
+                              // سطر حالة الطلب: معلّق / اتقبل / اترفض
+                              // أو اتجاهل + سبب الأدمن (لو كتبه).
+                              if (latest != null) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  latest.status == 'pending'
+                                      ? 'طلبتها ⏳ مستني رد الأدمن'
+                                      : latest.status == 'approved'
+                                          ? 'الأدمن وافق عليها ✅'
+                                          : latest.status == 'ignored'
+                                              ? 'الأدمن تجاهل طلبك ⏭️${latest.adminReply != null ? ' — السبب: ${latest.adminReply}' : ''}'
+                                              : 'الأدمن رفض طلبك ❌${latest.adminReply != null ? ' — السبب: ${latest.adminReply}' : ''}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: latest.status == 'approved'
+                                        ? Colors.green
+                                        : latest.status == 'pending'
+                                            ? Colors.brown
+                                            : Colors.red,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                           trailing: enabled
                               ? Container(
                                   padding: const EdgeInsets.symmetric(

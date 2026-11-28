@@ -2,17 +2,23 @@
 // الخط Cairo محلي، والاتجاه RTL بيتظبط من MaterialApp.
 import 'package:flutter/material.dart';
 
+/// ألوان وثيم التطبيق: اللون الأساسي التركوازي الغامق ولون التنبيهات
+/// الكهرماني وألوان فقاعات الرسايل، مع ثيم فاتح وثيم ليلي.
+/// لون الأدمن/المستخدم المخصّص بيتبعت كـ primaryColor وبيغيّر
+/// الثيم كله فوراً من غير ما يغيّر باقي الألوان.
 class AppTheme {
   AppTheme._();
 
   static const Color primary = Color(0xFF00796B); // تركوازي غامق
-  static const Color primaryLight = Color(0xFFE0F2F1);
+  static const Color primaryLight = Color(0xFFE0F2F1); // تركوازي فاتح (خلفيات خفيفة)
   static const Color accent = Color(0xFFFFA000); // كهرماني للتنبيهات
   static const Color myBubble = Color(0xFFDCF8C6); // فقاعة رسايلي
   static const Color otherBubble = Colors.white; // فقاعة الطرف التاني
-  static const Color background = Color(0xFFF0F2F5);
+  static const Color background = Color(0xFFF0F2F5); // خلفية الشاشات الفاتحة
   static const Color readBlue = Color(0xFF53BDEB); // لون علامة "مقروءة"
 
+  /// الثيم الفاتح: اللون الأساسي بيبقى لون الأدمن/المستخدم لو اتبعت،
+  /// وإلا التركوازي الغامق الافتراضي — مع خط Cairo وخلفيات فاتحة.
   static ThemeData light({Color? primaryColor}) {
     final primary = primaryColor ?? AppTheme.primary;
     return ThemeData(

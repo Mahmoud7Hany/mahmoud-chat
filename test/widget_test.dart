@@ -7,8 +7,14 @@ import 'package:chat_app/data/chat_store.dart';
 import 'package:chat_app/data/support_ai.dart';
 import 'package:chat_app/logic/chat_logic.dart';
 import 'package:chat_app/models/models.dart';
+import 'package:chat_app/screens/admin_login_screen.dart';
 import 'package:chat_app/screens/admin_screen.dart';
+import 'package:chat_app/screens/home_screen.dart';
+import 'package:chat_app/screens/new_chat_screen.dart';
 import 'package:chat_app/screens/notifications_screen.dart';
+import 'package:chat_app/screens/points_screen.dart';
+import 'package:chat_app/screens/profile_screen.dart';
+import 'package:chat_app/screens/users_screen.dart';
 import 'package:chat_app/widgets/badge_chip.dart';
 import 'package:chat_app/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
@@ -522,6 +528,267 @@ void main() {
     });
   });
 
+  group('الحظر من البلاغ: كل إمكانيات الحظر', () {
+    Future<ChatStore> storeWithReportOnOmar() async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+          'ok');
+      await store.createReport(
+        targetType: 'message',
+        targetId: 'm1',
+        targetUserId: 'omar',
+        messageText: 'رسالة مخالفة',
+        reason: 'إساءة',
+        description: 'شتم في الشات',
+      );
+      return store;
+    }
+
+    test('حل البلاغ بحظر مؤقت 7 أيام + قفل الدعم', () async {
+      final store = await storeWithReportOnOmar();
+      final report = store.reports.first;
+      await store.resolveReport(
+        report.id,
+        decision: 'ban',
+        banReason: 'بلاغ مقبول: إساءة',
+        banDurationDays: 7,
+        blockSupport: true,
+        adminReply: 'تم حظر المخالف، شكراً لإبلاغك',
+      );
+      final omar = store.userById('omar');
+      expect(omar.isBanned, isTrue);
+      expect(omar.banUntil, isNotNull);
+      expect(omar.banUntil!.isAfter(DateTime.now().add(const Duration(days: 6))),
+          isTrue);
+      expect(omar.supportBlocked, isTrue);
+      expect(report.status, 'resolved');
+      expect(report.actionTaken, contains('مؤقتاً'));
+      expect(report.actionTaken, contains('الدعم مقفول عليه'));
+    });
+
+    test('حل البلاغ بحظر جهاز شامل دائم (الحساب نفسه مش محظور)', () async {
+      final store = await storeWithReportOnOmar();
+      final report = store.reports.first;
+      await store.resolveReport(
+        report.id,
+        decision: 'ban',
+        banDevice: true,
+        banReason: 'بلاغ مقبول: إساءة',
+      );
+      expect(store.userDeviceBan(store.userById('omar'))?.isActive, isTrue);
+      expect(store.userById('omar').isBanned, isFalse);
+      expect(report.status, 'resolved');
+      expect(report.actionTaken, contains('جهاز'));
+      expect(report.actionTaken, contains('نهائياً'));
+    });
+
+    testWidgets('حوار الحظر من البلاغ: كل الخيارات ظاهرة + مؤقت مع قفل الدعم',
+        (tester) async {
+      final store = await storeWithReportOnOmar();
+      await tester.pumpWidget(MaterialApp(home: AdminScreen(store: store)));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('البلاغات').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('البلاغات').first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('بلاغ على عمر'), findsOneWidget);
+      await tester.tap(find.text('حظر المستخدم'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('حظر عمر'), findsOneWidget);
+      expect(find.text('مؤقت على الحساب ⏱️'), findsOneWidget);
+      expect(find.text('دائم على الحساب 🔒'), findsOneWidget);
+      expect(find.text('حظر جهاز شامل 📵'), findsOneWidget);
+      expect(find.text('7 أيام'), findsOneWidget);
+      expect(find.text('امنعه من التواصل مع الدعم 🚫🎧'), findsOneWidget);
+      // التشيك بوكس تحت في الحوار (المحتوى بيسكرول) — لازم
+      // نجيبه للشاشة الأول قبل الضغط عليه.
+      await tester.ensureVisible(find.text('امنعه من التواصل مع الدعم 🚫🎧'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('امنعه من التواصل مع الدعم 🚫🎧'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('تأكيد الحظر 🚫'));
+      await tester.pumpAndSettle();
+      final omar = store.userById('omar');
+      expect(omar.isBanned, isTrue);
+      expect(omar.supportBlocked, isTrue);
+      expect(omar.banUntil, isNotNull);
+      expect(store.reports.first.status, 'resolved');
+    });
+
+    testWidgets('حوار الحظر من البلاغ: حظر جهاز شامل دائم', (tester) async {
+      final store = await storeWithReportOnOmar();
+      await tester.pumpWidget(MaterialApp(home: AdminScreen(store: store)));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('البلاغات').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('البلاغات').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('حظر المستخدم'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('حظر جهاز شامل 📵'));
+      await tester.pumpAndSettle();
+      // قفل الدعم بيختفي مع حظر الجهاز (الجهاز كله مقفول أصلاً).
+      expect(find.text('امنعه من التواصل مع الدعم 🚫🎧'), findsNothing);
+      await tester.ensureVisible(find.text('دائم'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('دائم'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('تأكيد الحظر 🚫'));
+      await tester.pumpAndSettle();
+      expect(store.userDeviceBan(store.userById('omar'))?.isActive, isTrue);
+      expect(store.userById('omar').isBanned, isFalse);
+      expect(store.reports.first.actionTaken, contains('جهاز'));
+    });
+  });
+
+  group('إصلاحات مراجعة الأدمن: حماية وحفظ وصلاحيات', () {
+    Future<ChatStore> ownerStore() async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+          'ok');
+      return store;
+    }
+
+    test('أ1: الشات العالمي مينفعش يتحذف', () async {
+      final store = await ownerStore();
+      expect(store.conversations.any((c) => c.id == 'c_global'), isTrue);
+      await store.deleteConversation('c_global');
+      expect(store.conversations.any((c) => c.id == 'c_global'), isTrue);
+    });
+
+    test('أ3: مينفعش حد يترقّى لمالك', () async {
+      final store = await ownerStore();
+      expect(await store.setUserRole('ahmed', UserRole.superAdmin), isFalse);
+      expect(store.userById('ahmed').role, UserRole.user);
+      // الترقية لأدمن عادية لسه شغالة.
+      expect(await store.setUserRole('ahmed', UserRole.admin), isTrue);
+      expect(store.userById('ahmed').role, UserRole.admin);
+    });
+
+    test('أ4: المشرف مينفعش يبعت بث ولا إجباري — والموجَّه لشخص مسموح',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(await store.login(username: 'sara', password: '1234'), 'ok');
+      expect(
+          await store.sendNotification(
+              title: 'تنبيه', body: 'للكل', forced: true),
+          isFalse);
+      expect(await store.sendNotification(title: 'تنبيه', body: 'للكل'),
+          isFalse);
+      expect(
+          await store.sendNotification(
+              title: 'تنبيه', body: 'لأحمد بس', targetUserId: 'ahmed'),
+          isTrue);
+      // المالك يقدر إجباري وللكل.
+      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+          'ok');
+      expect(
+          await store.sendNotification(
+              title: 'تنبيه', body: 'للكل', forced: true),
+          isTrue);
+    });
+
+    test('أ5: النسخة الاحتياطية بترجع كل حاجة (جهاز/مكافآت/نقاط/صلاحيات)',
+        () async {
+      final store = await ownerStore();
+      expect(await store.banDeviceForUser(userId: 'omar', reason: 'اختبار'),
+          'ok');
+      expect(
+          await store.createReward(Reward(
+              id: 'r_test',
+              title: 'مكافأة اختبار',
+              cost: 50,
+              rewardType: 'feature',
+              rewardValue: 'voiceMessages')),
+          isTrue);
+      expect(await store.setPointsSettings(perMessage: 3), isTrue);
+      expect(
+          await store.updateRolePermission(
+              UserRole.admin, Permissions.banUsers, false),
+          isTrue);
+      final json = store.exportBackupJson();
+      SharedPreferences.setMockInitialValues({});
+      final store2 = ChatStore();
+      await store2.load();
+      expect(await store2.restoreFromBackup(json), isTrue);
+      expect(store2.userDeviceBan(store2.userById('omar'))?.isActive, isTrue);
+      expect(store2.rewards.any((r) => r.id == 'r_test'), isTrue);
+      expect(store2.pointsPerMessage, 3);
+      expect(store2.rolePermissions['admin']!['banUsers'], isFalse);
+    });
+
+    test('ج5: المشرف عنده إدارة البلاغات والأرشيف في الافتراضي', () {
+      final defs = Permissions.defaults();
+      expect(defs['moderator']!['manageReports'], isTrue);
+      expect(defs['moderator']!['viewArchive'], isTrue);
+    });
+
+    test('ب1: تعديل شارة موجودة بيغيّر لونها ومزاياها', () async {
+      final store = await ownerStore();
+      final badge = store.badgeDefs.firstWhere((b) => b.id == 'b_bronze');
+      final updated = BadgeDef(
+        id: badge.id,
+        name: 'البرونزي المعدّل',
+        icon: badge.icon,
+        colorValue: 0xFF1565C0,
+        shape: badge.shape,
+        conditionType: badge.conditionType,
+        conditionValue: badge.conditionValue,
+        perks: {...badge.perks, 'voiceMessages': true},
+        nameStyle: badge.nameStyle,
+      );
+      expect(await store.updateBadge(updated), isTrue);
+      final after = store.badgeDefs.firstWhere((b) => b.id == 'b_bronze');
+      expect(after.name, 'البرونزي المعدّل');
+      expect(after.colorValue, 0xFF1565C0);
+      expect(after.perks['voiceMessages'], isTrue);
+      expect(await store.updateBadge(BadgeDef(id: 'b_missing', name: '؟')),
+          isFalse);
+    });
+
+    test('المصفوفة المحفوظة بتتقرا فعلاً: قفل حظر الأدمن بيمنعه يحظر',
+        () async {
+      final store = await ownerStore();
+      expect(
+          await store.createStaffAccount(
+              name: 'أدمن اختبار',
+              username: 'admin1',
+              password: '1234',
+              role: UserRole.admin),
+          isNull);
+      expect(await store.login(username: 'admin1', password: '1234'), 'ok');
+      final adminId = store.currentUserId;
+      expect(await store.banDeviceForUser(userId: 'omar', reason: 'اختبار'),
+          'ok');
+      // المالك يقفل صلاحية الحظر عن الأدمن — بتبديل المستخدم مباشرة
+      // من غير دخول تاني، لأن الجهاز المحظور في النسخة التجريبية
+      // هو نفس جهاز الاختبار فالدخول هيرجع 'deviceBanned'.
+      store.currentUserId = AppConstants.meId;
+      expect(
+          await store.updateRolePermission(
+              UserRole.admin, Permissions.banUsers, false),
+          isTrue);
+      store.currentUserId = adminId;
+      expect(await store.banDeviceForUser(userId: 'omar', reason: 'اختبار'),
+          'forbidden');
+    });
+
+    test('ج6: إشعار تغيير الميزة بيروح للمعرّف الصح', () async {
+      final store = await ownerStore();
+      expect(store.userById('ahmed').features['voiceMessages'], isNot(true));
+      await store.setUserFeature('ahmed', 'voiceMessages', true);
+      final notif = store.notifications
+          .firstWhere((n) => n.title.contains('اتفتحت لك ميزة'));
+      expect(notif.targetUserId, 'ahmed');
+    });
+  });
+
   group('تقسيم الإشعارات: إشعاراتي وإشعارات الإدارة', () {
     test('إشعار الطاقم بيظهر للمشرف والمالك بس، مش للمستخدم العادي', () async {
       SharedPreferences.setMockInitialValues({});
@@ -652,7 +919,7 @@ void main() {
       // الأدمن يوافق → المتجر بيتفتح لأحمد.
       store.currentUserId = AppConstants.meId;
       final req = store.featureRequests.first;
-      await store.decideFeatureRequest(req.id, true);
+      await store.decideFeatureRequest(req.id, approve: true);
       store.currentUserId = 'ahmed';
       expect(
           store.hasFeature(store.me, AppConstants.featureCustomTheme), isTrue);
@@ -670,7 +937,8 @@ void main() {
       store.currentUserId = 'ahmed';
       expect(await store.requestFeature(AppConstants.featureGroups), 'ok');
       store.currentUserId = AppConstants.meId;
-      await store.decideFeatureRequest(store.featureRequests.first.id, false);
+      await store.decideFeatureRequest(store.featureRequests.first.id,
+          approve: false);
       store.currentUserId = 'ahmed';
       expect(
           store.notificationsForMe.any((n) => n.title.contains('رفض')), isTrue);
@@ -759,6 +1027,711 @@ void main() {
         AppConstants.featurePin,
         AppConstants.featureEphemeral,
       });
+    });
+  });
+
+  group('النقاط والمكافآت', () {
+    test('الرسايل بتدي نقاط بسقف يومي', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      expect(await store.setPointsSettings(dailyCap: 2), isTrue);
+      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      // مكافأة الدخول اليومي +5 (مش من السقف)، وبعدها رسالتين بس.
+      expect(store.me.points, 5);
+      expect(store.me.pointsToday, 0);
+      final global = store.conversations.firstWhere((c) => c.isGlobal);
+      await store.sendMessage(conversationId: global.id, text: 'نقطة 1');
+      await store.sendMessage(conversationId: global.id, text: 'نقطة 2');
+      await store.sendMessage(conversationId: global.id, text: 'نقطة 3');
+      expect(store.me.points, 7);
+      expect(store.me.pointsToday, 2);
+    });
+
+    test('مكافأة الدخول اليومي مرة واحدة في اليوم', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(store.me.points, 5);
+      await store.logout();
+      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(store.me.points, 5);
+    });
+
+    test('استبدال مكافأة: خصم + منح الميزة، والتكرار مرفوض', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      expect(await store.adjustPoints('ahmed', 200, 'اختبار'), isTrue);
+      // الميزة الصوتية مقفولة عالمياً هنا عشان الاستبدال يبقى له معنى
+      // (المفتاح العام لوحده ما يعتبرش ملكية شخصية).
+      await store.setGlobalFeature(AppConstants.featureVoice, false);
+      store.currentUserId = 'ahmed';
+      expect(store.me.points, 200);
+      expect(await store.redeemReward('r_voice'), 'ok');
+      expect(store.me.points, 50);
+      expect(store.me.features[AppConstants.featureVoice], isTrue);
+      expect(await store.redeemReward('r_voice'), 'alreadyOwned');
+      expect(store.me.points, 50);
+      expect(await store.redeemReward('r_bronze'), 'notEnough');
+    });
+
+    test('استبدال شارة برونزية لعمر بتمنح الشارة', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      expect(await store.adjustPoints('omar', 100, 'اختبار'), isTrue);
+      store.currentUserId = 'omar';
+      expect(await store.redeemReward('r_bronze'), 'ok');
+      expect(store.me.badgeIds.contains('b_bronze'), isTrue);
+      expect(store.me.points, 0);
+    });
+
+    test('المتصدرون مترتبين حسب النقاط', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      expect(await store.adjustPoints('ahmed', 100, 'اختبار'), isTrue);
+      expect(await store.adjustPoints('omar', 300, 'اختبار'), isTrue);
+      expect(await store.adjustPoints('laila', 50, 'اختبار'), isTrue);
+      final board = store.leaderboard;
+      expect(board.first.id, 'omar');
+      expect(board[1].id, 'ahmed');
+    });
+
+    test('مستويات النقاط: الحدود والتقدم', () {
+      expect(pointsLevel(0).label, 'جديد');
+      expect(pointsLevel(99).label, 'جديد');
+      expect(pointsLevel(100).label, 'نشط');
+      expect(pointsLevel(299).label, 'نشط');
+      expect(pointsLevel(300).label, 'مميز');
+      expect(pointsLevel(600).label, 'خبير');
+      expect(pointsLevel(1000).label, 'أسطورة');
+      expect(pointsLevel(5000).progress, 1.0);
+    });
+
+    test('تعديل النقاط والإعدادات والمكافآت للأدمن بس', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      expect(await store.adjustPoints('ahmed', 10, 'اختبار'), isTrue);
+      expect(await store.setPointsSettings(perMessage: 2), isTrue);
+      store.currentUserId = 'ahmed';
+      expect(await store.adjustPoints('omar', 10, 'اختبار'), isFalse);
+      expect(await store.setPointsSettings(perMessage: 5), isFalse);
+      expect(
+          await store.createReward(Reward(
+            id: 'r_test',
+            title: 'اختبار',
+            cost: 10,
+            rewardType: 'badge',
+            rewardValue: 'b_bronze',
+          )),
+          isFalse);
+    });
+
+    test('إنشاء مجموعة بيدي نقاط', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      await store.setUserFeature(
+          'ahmed', AppConstants.featureGroups, true);
+      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(store.me.points, 5);
+      final conv = await store.createGroup('مجموعة اختبار', ['sara']);
+      expect(conv, isNotNull);
+      expect(store.me.points, 15);
+    });
+  });
+
+  group('الحظر الشامل للجهاز (بصمة)', () {
+    test('حظر جهاز مستخدم بيمنعه يفتح التطبيق أو يسجل حساب جديد', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      expect(
+          await store.banDeviceForUser(
+              userId: 'ahmed', reason: 'إساءة متكررة'),
+          'ok');
+      expect(store.isDeviceCurrentlyBanned, isTrue);
+      expect(store.deviceBanReason, 'إساءة متكررة');
+      expect(store.deviceBanUserName, 'أحمد محمد');
+      expect(await store.login(username: 'ahmed', password: '1234'),
+          'deviceBanned');
+      expect(
+          await store.register(
+            name: 'حساب جديد',
+            username: 'newuser1',
+            password: '1234',
+            confirmPassword: '1234',
+          ),
+          'الجهاز ده محظور من استخدام التطبيق');
+      final ban = store.deviceBans.first;
+      expect(await store.unbanDeviceById(ban.id), isTrue);
+      expect(store.isDeviceCurrentlyBanned, isFalse);
+      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+    });
+
+    test('حظر النفس وتكرار الحظر مرفوضان، والمنتهي بيفك لوحده', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      expect(
+          await store.banDeviceForUser(
+              userId: AppConstants.meId, reason: 'نفسي'),
+          'self');
+      expect(
+          await store.banDeviceForUser(userId: 'ahmed', reason: 'إساءة'),
+          'ok');
+      expect(
+          await store.banDeviceForUser(userId: 'ahmed', reason: 'تاني'),
+          'already');
+      expect(store.isDeviceCurrentlyBanned, isTrue);
+      await store.unbanDeviceById(store.deviceBans.first.id);
+      expect(store.isDeviceCurrentlyBanned, isFalse);
+      // حظر منتهي على نفس الجهاز: الجهاز مش محظور.
+      store.deviceBans.add(DeviceBan(
+        id: 'db_old',
+        deviceId: store.deviceId,
+        reason: 'قديم',
+        bannedUntil: DateTime.now().subtract(const Duration(days: 1)),
+      ));
+      expect(store.isDeviceCurrentlyBanned, isFalse);
+    });
+  });
+
+  group('طلب الميزة: تذكرة دعم + قرار الأدمن', () {
+    test('الطلب بيعمل تذكرة دعم مرتبطة + إشعار للطاقم بيفتحها', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      await store.setGlobalFeature(AppConstants.featureGroups, false);
+      store.currentUserId = 'ahmed';
+      expect(await store.requestFeature(AppConstants.featureGroups), 'ok');
+      final req = store.featureRequests.first;
+      expect(req.ticketId, isNotNull);
+      final ticket = store.tickets.firstWhere((t) => t.id == req.ticketId);
+      expect(ticket.category, 'طلب ميزة');
+      expect(ticket.featureRequestId, req.id);
+      expect(ticket.messages.first.text, contains('إنشاء المجموعات'));
+      // إيصال للمستخدم + إشعار للطاقم بيفتح التذكرة.
+      expect(
+          store.notificationsForMe.any((n) =>
+              n.title.contains('تم استلام طلبك') &&
+              n.targetId == ticket.id),
+          isTrue);
+      // إشعارات الطاقم بتظهر للطاقم بس — نبدّل للمالك ونتأكد.
+      store.currentUserId = AppConstants.meId;
+      expect(
+          store.staffNotificationsForMe.any((n) =>
+              n.title.contains('طلب تفعيل ميزة') &&
+              n.targetId == ticket.id),
+          isTrue);
+    });
+
+    test('الموافقة بتمنح الميزة + إشعار + بتقفل التذكرة بالقرار والسبب',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      await store.setGlobalFeature(AppConstants.featureCustomTheme, false);
+      store.currentUserId = 'ahmed';
+      expect(store.hasFeature(store.me, AppConstants.featureCustomTheme),
+          isFalse);
+      store.currentUserId = AppConstants.meId;
+      await store.setGlobalFeature(AppConstants.featureCustomTheme, true);
+      await store.setUserFeature(
+          'ahmed', AppConstants.featureCustomTheme, false);
+      store.currentUserId = 'ahmed';
+      expect(await store.requestFeature(AppConstants.featureCustomTheme), 'ok');
+      final req = store.featureRequests.first;
+      store.currentUserId = AppConstants.meId;
+      expect(
+          await store.decideFeatureRequest(req.id,
+              approve: true, reason: 'تستاهل 🎉'),
+          isTrue);
+      expect(req.status, 'approved');
+      expect(req.adminReply, 'تستاهل 🎉');
+      store.currentUserId = 'ahmed';
+      expect(store.hasFeature(store.me, AppConstants.featureCustomTheme),
+          isTrue);
+      expect(store.notificationsForMe.any((n) => n.title.contains('وافق')),
+          isTrue);
+      final ticket = store.tickets.firstWhere((t) => t.id == req.ticketId);
+      expect(ticket.status, TicketStatus.resolved);
+      expect(ticket.messages.last.fromSupport, isTrue);
+      expect(ticket.messages.last.text, contains('وافق الأدمن'));
+    });
+
+    test('الرفض مع سبب: الإشعار فيه السبب + يظهر في «المزايا» + إعادة الطلب مسموحة',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      await store.setGlobalFeature(AppConstants.featureGroups, false);
+      store.currentUserId = 'ahmed';
+      expect(await store.requestFeature(AppConstants.featureGroups), 'ok');
+      final req = store.featureRequests.first;
+      store.currentUserId = AppConstants.meId;
+      expect(
+          await store.decideFeatureRequest(req.id,
+              approve: false, reason: 'الميزة دي للمشتركين بس'),
+          isTrue);
+      expect(req.status, 'rejected');
+      expect(req.adminReply, 'الميزة دي للمشتركين بس');
+      store.currentUserId = 'ahmed';
+      final notice = store.notificationsForMe
+          .firstWhere((n) => n.title.contains('رفض'));
+      expect(notice.body, contains('الميزة دي للمشتركين بس'));
+      final latest =
+          store.latestFeatureRequestFor(AppConstants.featureGroups);
+      expect(latest?.id, req.id);
+      expect(latest?.adminReply, 'الميزة دي للمشتركين بس');
+      final ticket = store.tickets.firstWhere((t) => t.id == req.ticketId);
+      expect(ticket.status, TicketStatus.resolved);
+      // إعادة الطلب بعد الرفض مسموحة (مفيش طلب معلّق).
+      expect(await store.requestFeature(AppConstants.featureGroups), 'ok');
+    });
+
+    test('التجاهل بيسجّل الحالة + إشعار للمستخدم', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      await store.setGlobalFeature(AppConstants.featureGroups, false);
+      store.currentUserId = 'ahmed';
+      expect(await store.requestFeature(AppConstants.featureGroups), 'ok');
+      final req = store.featureRequests.first;
+      store.currentUserId = AppConstants.meId;
+      expect(
+          await store.decideFeatureRequest(req.id,
+              ignore: true, reason: 'هنراجع بعدين'),
+          isTrue);
+      expect(req.status, 'ignored');
+      expect(req.adminReply, 'هنراجع بعدين');
+      store.currentUserId = 'ahmed';
+      expect(store.notificationsForMe.any((n) => n.title.contains('تجاهل')),
+          isTrue);
+      final ticket = store.tickets.firstWhere((t) => t.id == req.ticketId);
+      expect(ticket.status, TicketStatus.resolved);
+    });
+
+    test('المستخدم العادي والمشرف ما يقدروش يقرروا طلب ميزة', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      await store.setGlobalFeature(AppConstants.featureGroups, false);
+      store.currentUserId = 'ahmed';
+      expect(await store.requestFeature(AppConstants.featureGroups), 'ok');
+      final req = store.featureRequests.first;
+      expect(await store.decideFeatureRequest(req.id, approve: true), isFalse);
+      expect(req.status, 'pending');
+      store.currentUserId = 'sara';
+      expect(await store.decideFeatureRequest(req.id, approve: true), isFalse);
+      expect(req.status, 'pending');
+    });
+  });
+
+  group('مظهر المالك للمالك بس', () {
+    test('avatarFrameLook: الأدمن المعيّن أزرق مش ذهبي حتى لو مختار ذهبي', () {
+      final admin = _user('a1', 'أدمن')
+        ..role = UserRole.admin
+        ..avatarFrame = 'gold';
+      expect(avatarFrameLook(admin).badge, const Color(0xFF1565C0));
+      final owner = _user('o1', 'محمود')
+        ..role = UserRole.superAdmin
+        ..avatarFrame = 'gold';
+      expect(avatarFrameLook(owner).badge, const Color(0xFFFFA000));
+      expect(avatarFrameLook(owner).gradient.first, const Color(0xFFFFD54F));
+      final mod = _user('m1', 'سارة')
+        ..role = UserRole.moderator
+        ..avatarFrame = 'gold';
+      expect(avatarFrameLook(mod).badge, const Color(0xFF6A1B9A));
+    });
+
+    test('roleAccent: ذهبي للمالك، أزرق للأدمن، بنفسجي للمشرف', () {
+      expect(roleAccent(UserRole.superAdmin), const Color(0xFFB8860B));
+      expect(roleAccent(UserRole.admin), const Color(0xFF1565C0));
+      expect(roleAccent(UserRole.moderator), const Color(0xFF6A1B9A));
+    });
+
+    test('updateMyProfile كأدمن معيّن ما يغيّرش الإطار لذهبي', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      expect(await store.setUserRole('ahmed', UserRole.admin), isTrue);
+      store.currentUserId = 'ahmed';
+      await store.updateMyProfile(avatarFrame: 'gold');
+      expect(store.me.avatarFrame, 'auto');
+    });
+
+    test('شارة المؤسس للمالك وحده', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      await store.grantBadge('ahmed', 'b_founder');
+      expect(store.userById('ahmed').badgeIds.contains('b_founder'), isFalse);
+      await store.grantBadge('ahmed', 'b_bronze');
+      expect(store.userById('ahmed').badgeIds.contains('b_bronze'), isTrue);
+    });
+
+    testWidgets('صورة الأدمن المعيّن من غير تاج، والمالك بتاج',
+        (tester) async {
+      final admin = _user('a1', 'أدمن')..role = UserRole.admin;
+      await tester.pumpWidget(
+          MaterialApp(home: Scaffold(body: UserAvatar(user: admin))));
+      expect(find.byIcon(Icons.workspace_premium), findsNothing);
+      final owner = _user('o1', 'محمود')..role = UserRole.superAdmin;
+      await tester.pumpWidget(
+          MaterialApp(home: Scaffold(body: UserAvatar(user: owner))));
+      expect(find.byIcon(Icons.workspace_premium), findsOneWidget);
+    });
+  });
+
+  group('ظهور المالك في القوائم + إخفاؤه (مالك بس)', () {
+    test('المستخدم العادي ما يقدرش يغيّر علامة إخفاء المالك', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      await store.setHideFromUsers(true);
+      expect(store.me.isHiddenFromUsers, isTrue);
+      store.currentUserId = 'ahmed';
+      await store.setHideFromUsers(false);
+      expect(store.userById('ahmed').isHiddenFromUsers, isFalse);
+      // والمالك لسه مخفي (أحمد ما غيّرش علامته).
+      expect(store.userById(AppConstants.meId).isHiddenFromUsers, isTrue);
+    });
+
+    test('المالك المخفي بيختفي عند العادي وبيظهر لنفسه', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      await store.setHideFromUsers(true);
+      store.currentUserId = 'ahmed';
+      expect(
+          visibleUsersFor(store.users, store.me)
+              .any((u) => u.id == AppConstants.meId),
+          isFalse);
+      store.currentUserId = AppConstants.meId;
+      expect(
+          visibleUsersFor(store.users, store.me)
+              .any((u) => u.id == AppConstants.meId),
+          isTrue);
+    });
+
+    testWidgets('قائمة كل المستخدمين فيها المالك نفسه (أنت)',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      await tester.pumpWidget(MaterialApp(home: UsersScreen(store: store)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('محمود'), findsOneWidget);
+    });
+
+    testWidgets('محادثة جديدة فيها المالك نفسه، والمستخدم العادي مش شايف نفسه',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      await tester.pumpWidget(MaterialApp(home: NewChatScreen(store: store)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('محمود'), findsOneWidget);
+      // كمستخدم عادي: أحمد مش شايف نفسه، بس شايف المالك.
+      store.currentUserId = 'ahmed';
+      await tester.pumpWidget(MaterialApp(home: NewChatScreen(store: store)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('أحمد محمد'), findsNothing);
+      expect(find.textContaining('محمود'), findsOneWidget);
+    });
+  });
+
+  group('الإشعارات: عدّادات + إذن المتصفح', () {
+    test('عدّاد الرسائل غير المقروءة للمحادثات والمجموعات', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      final dm = store.conversations.firstWhere(
+          (c) => !c.isGroup && !c.isGlobal && c.memberIds.contains('ahmed'));
+      final before = store.totalUnreadMessages;
+      dm.messages.add(ChatMessage(
+        id: 'm_test1',
+        senderId: dm.memberIds.firstWhere((id) => id != 'ahmed'),
+        text: 'رسالة اختبار',
+        time: DateTime.now(),
+        status: MessageStatus.delivered,
+      ));
+      expect(store.totalUnreadMessages, before + 1);
+      await store.markConversationRead(dm.id);
+      expect(store.unreadCount(dm.id), 0);
+      final group =
+          store.conversations.firstWhere((c) => c.isGroup && !c.isGlobal);
+      final beforeG = store.totalUnreadGroups;
+      group.messages.add(ChatMessage(
+        id: 'm_test2',
+        senderId: 'sara',
+        text: 'رسالة مجموعة',
+        time: DateTime.now(),
+        status: MessageStatus.delivered,
+      ));
+      expect(store.totalUnreadGroups, beforeG + 1);
+    });
+
+    test('طلب إذن المتصفح: على غير الويب بيرجع false وبيسجّل إنه اتسأل',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(store.notificationPermissionAsked, isFalse);
+      expect(await store.requestBrowserNotifications(), isFalse);
+      expect(store.notificationPermissionAsked, isTrue);
+      expect(store.browserNotificationsEnabled, isFalse);
+      await store.dismissNotificationPermission();
+      expect(store.notificationPermissionAsked, isTrue);
+      await store.setBrowserNotificationsEnabled(true);
+      expect(store.browserNotificationsEnabled, isFalse);
+      expect(store.notificationPermissionAsked, isTrue);
+    });
+
+    testWidgets('سويتش الدعوة الإجباري في صفحة دخول الأدمن',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      expect(store.inviteRequired, isTrue);
+      await tester.pumpWidget(
+          MaterialApp(home: AdminLoginScreen(store: store)));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('كود الدعوة إجباري'), findsOneWidget);
+      await tester.tap(find.textContaining('كود الدعوة إجباري'));
+      await tester.pumpAndSettle();
+      expect(store.inviteRequired, isFalse);
+    });
+
+    testWidgets('شاشة نقاطي بتعرض الرصيد والمكافآت', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      expect(await store.adjustPoints('ahmed', 200, 'اختبار'), isTrue);
+      store.currentUserId = 'ahmed';
+      await tester.pumpWidget(MaterialApp(home: PointsScreen(store: store)));
+      await tester.pumpAndSettle();
+      expect(find.text('200 نقطة'), findsOneWidget);
+      expect(find.textContaining('شارة البرونزي'), findsOneWidget);
+    });
+  });
+
+  group('الوضع الليلي وحوار إذن الإشعارات وأقسام الأدمن', () {
+    testWidgets('حوار إذن الإشعارات يظهر أول مرة أدخل الرئيسية',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      expect(store.notificationPermissionAsked, isFalse);
+      await tester.pumpWidget(MaterialApp(home: HomeScreen(store: store)));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.text('فعّل الإشعارات 🔔'), findsOneWidget);
+    });
+
+    testWidgets('سويتش الوضع الليلي في البروفايل بيغيّر الثيم',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      expect(store.darkMode, isFalse);
+      await tester.pumpWidget(
+          MaterialApp(home: ProfileScreen(store: store, user: store.me)));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('الوضع الليلي 🌙'), 300);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('الوضع الليلي 🌙'));
+      await tester.pumpAndSettle();
+      expect(store.darkMode, isTrue);
+    });
+
+    testWidgets('أقسام لوحة التحكم بتفتح من الداشبورد', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      await tester.pumpWidget(MaterialApp(home: AdminScreen(store: store)));
+      await tester.pumpAndSettle();
+      // قسم «النقاط والمكافآت» من صفوف الداشبورد.
+      await tester.ensureVisible(find.text('النقاط والمكافآت').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('النقاط والمكافآت').first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('إنشاء مكافأة'), findsWidgets);
+      // رجوع للداشبورد بزر الرجوع في الـ AppBar ثم قسم المزايا.
+      await tester.tap(find.byTooltip('رجوع للوحة الرئيسية'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('أهلاً يا'), findsOneWidget);
+      await tester.ensureVisible(find.text('المزايا').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('المزايا').first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('طلبات تفعيل المزايا'), findsOneWidget);
+      // بطاقة «المزايا العامة» تحت في القائمة (ListView كسولة —
+      // العناصر البعيدة ما بتتبنيش غير لما نسكرول لها).
+      for (int i = 0; i < 5; i++) {
+        if (find.textContaining('المزايا العامة').evaluate().isNotEmpty) {
+          break;
+        }
+        await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+        await tester.pumpAndSettle();
+      }
+      expect(find.textContaining('المزايا العامة'), findsOneWidget);
+      expect(find.textContaining('إرسال الصور'), findsWidgets);
+    });
+  });
+
+  group('إصلاحات واجهة لوحة الأدمن (المراجعة)', () {
+    Future<ChatStore> loggedInStore(String username, String password) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(await store.login(username: username, password: password), 'ok');
+      return store;
+    }
+
+    Future<void> openAdminSection(
+        WidgetTester tester, ChatStore store, String label) async {
+      await tester.pumpWidget(MaterialApp(home: AdminScreen(store: store)));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(label).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label).first);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('أ3: قائمة الأدوار مفيهاش خيار مالك', (tester) async {
+      final store = await loggedInStore('mahmoud', 'admin123');
+      await openAdminSection(tester, store, 'المستخدمون');
+      // افتح ديالوج أحمد (مستخدم عادي) من بطاقته — القايمة Lazy
+      // فبنعمل سكرول لحد ما البطاقة تتبني الأول (الـ subtitle فريد
+      // في التبويب: '@ahmed • مستخدم عادي').
+      for (var i = 0;
+          i < 10 &&
+              find.text('@ahmed • مستخدم عادي').evaluate().isEmpty;
+          i++) {
+        await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('@ahmed • مستخدم عادي').first);
+      await tester.pumpAndSettle();
+      // الديالوج فيه قايمة الدور — بنحددها جوّه الـ AlertDialog
+      // عشان نموذج إنشاء الطاقم في التبويب تحته فيه قايمة دور تانية.
+      final roleDropdown = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(DropdownButton<UserRole>),
+      );
+      expect(roleDropdown, findsOneWidget);
+      await tester.tap(roleDropdown);
+      await tester.pumpAndSettle();
+      // مفيش خيار مالك في القايمة (roleLabel للمالك «أدمن رئيسي 👑»).
+      expect(find.text('أدمن رئيسي 👑'), findsNothing);
+      expect(find.text('مشرف'), findsWidgets);
+      expect(find.text('مستخدم عادي'), findsWidgets);
+    });
+
+    testWidgets('ب1: زرار تعديل الشارة بيفتح النموذج معبّى ببياناتها',
+        (tester) async {
+      final store = await loggedInStore('mahmoud', 'admin123');
+      await openAdminSection(tester, store, 'الشارات');
+      // كروت الشارات تحت النموذج في قايمة Lazy — سكرول لحد ما
+      // زرار التعديل يتبني.
+      for (var i = 0;
+          i < 10 && find.text('تعديل ✏️').evaluate().isEmpty;
+          i++) {
+        await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('تعديل ✏️'), findsWidgets);
+      await tester.tap(find.text('تعديل ✏️').first);
+      await tester.pumpAndSettle();
+      // النموذج بقى في وضع التعديل والاسم معبّى باسم أول شارة.
+      expect(find.text('حفظ التعديلات 💾'), findsOneWidget);
+      expect(find.text('إلغاء التعديل'), findsOneWidget);
+      expect(find.text('المؤسس 👑'), findsOneWidget);
+      // منتقي اللون ومزايا الشارة ظاهرين في النموذج.
+      expect(find.text('لون الشارة:'), findsOneWidget);
+      expect(find.text('إرسال الصور 🖼️'), findsOneWidget);
+    });
+
+    testWidgets('أ4: المشرف مش شايف خيار البث ولا الإجباري في نموذج الإشعارات',
+        (tester) async {
+      final store = await loggedInStore('sara', '1234');
+      await openAdminSection(tester, store, 'الإشعارات');
+      expect(find.text('📣 إرسال إشعار جديد'), findsOneWidget);
+      expect(find.text('إشعار إجباري 📢'), findsNothing);
+      // افتح قائمة المستلم: «للكل» مش موجودة، والطاقم موجود.
+      await tester.tap(find.byType(DropdownButton<String?>).first);
+      await tester.pumpAndSettle();
+      expect(find.text('👥 للتطبيق كله'), findsNothing);
+      expect(find.text('👑 للطاقم بس (المشرفين والمالك)'), findsOneWidget);
+    });
+
+    testWidgets('أ4: المالك شايف خيار البث والإجباري في نموذج الإشعارات',
+        (tester) async {
+      final store = await loggedInStore('mahmoud', 'admin123');
+      await openAdminSection(tester, store, 'الإشعارات');
+      expect(find.text('إشعار إجباري 📢'), findsOneWidget);
+      await tester.tap(find.byType(DropdownButton<String?>).first);
+      await tester.pumpAndSettle();
+      // «للكل» ظاهرة مرتين: في زرار القايمة (القيمة المختارة)
+      // وفي عنصر القايمة المفتوحة.
+      expect(find.text('👥 للتطبيق كله'), findsWidgets);
     });
   });
 }

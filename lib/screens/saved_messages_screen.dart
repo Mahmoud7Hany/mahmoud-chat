@@ -8,9 +8,13 @@ import '../data/chat_store.dart';
 import '../models/models.dart';
 import 'chat_screen.dart';
 
+/// شاشة "الرسائل المحفوظة": أي رسالة المستخدم يحفظها (بالنجمة ⭐
+/// من الضغط المطوّل) تظهر هنا مع اسم المحادثة ووقتها، والضغط
+/// عليها يفتح المحادثة الأصلية. النجمة في كل صف بتلغي الحفظ.
 class SavedMessagesScreen extends StatelessWidget {
   const SavedMessagesScreen({super.key, required this.store});
 
+  /// مخزن الشات: منه الرسايل المحفوظة وأسماء المستخدمين.
   final ChatStore store;
 
   @override
@@ -35,13 +39,12 @@ class SavedMessagesScreen extends StatelessWidget {
                 final msg = starred[index];
                 final conv = _findConversation(msg);
                 return Card(
-                  margin: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 6),
+                  margin:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   child: ListTile(
                     leading: const CircleAvatar(
                       backgroundColor: AppTheme.primaryLight,
-                      child:
-                          Icon(Icons.star, color: Colors.amber),
+                      child: Icon(Icons.star, color: Colors.amber),
                     ),
                     title: Text(msg.displayText),
                     subtitle: Text(
@@ -50,15 +53,17 @@ class SavedMessagesScreen extends StatelessWidget {
                       '${msg.time.day}/${msg.time.month}/${msg.time.year}',
                     ),
                     trailing: IconButton(
-                      icon: const Icon(Icons.star,
-                          color: Colors.amber),
+                      icon: const Icon(Icons.star, color: Colors.amber),
                       tooltip: 'إلغاء الحفظ',
                       onPressed: () async {
+                        // إلغاء الحفظ من المحادثة الأصلية (مش من هنا بس).
                         if (conv != null) {
                           await store.toggleStar(conv.id, msg.id);
                         }
                       },
                     ),
+                    // الضغط على الصف بيفتح المحادثة الأصلية؛ لو المحادثة
+                    // اتمسحت (conv == null) الصف مش قابل للضغط.
                     onTap: conv == null
                         ? null
                         : () async {
@@ -76,6 +81,9 @@ class SavedMessagesScreen extends StatelessWidget {
     );
   }
 
+  /// بيلاقي المحادثة اللي الرسالة دي جواها (بمعرّف الرسالة) —
+  /// عشان الضغط عليها يفتح المحادثة الأصلية. بيرجع null لو
+  /// الرسالة مش في أي محادثة حالية (اتمسحت مثلاً).
   Conversation? _findConversation(ChatMessage msg) {
     for (final conv in store.conversations) {
       if (conv.messages.any((m) => m.id == msg.id)) return conv;

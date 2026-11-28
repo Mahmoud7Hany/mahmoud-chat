@@ -6,11 +6,17 @@ import 'package:flutter/material.dart';
 import '../core/constants.dart';
 import '../data/chat_store.dart';
 
+/// شاشة متجر الثيمات: لون التطبيق + شكل الفقاعات + الوضع الليلي.
+/// التغيير بيتحفظ وبيتطبق فوراً على كل الشاشات. لو الأدمن قافل
+/// المتجر عند المستخدم، بيظهر بانر القفل وزر طلب التفعيل بدل
+/// ما الضغط على الألوان ميعملش حاجة.
 class ThemeStoreScreen extends StatelessWidget {
   const ThemeStoreScreen({super.key, required this.store});
 
+  /// مخزن الشات: منه حالة القفل ولون المستخدم الحالي والتفضيلات.
   final ChatStore store;
 
+  /// ألوان التطبيق المتاحة (القيمة → الاسم العربي المعروض).
   static const _colors = <int, String>{
     0xFF00796B: 'تركوازي (الافتراضي)',
     0xFF1565C0: 'أزرق',
@@ -62,6 +68,8 @@ class ThemeStoreScreen extends StatelessWidget {
                           final result = await store
                               .requestFeature(AppConstants.featureCustomTheme);
                           if (!context.mounted) return;
+                          // نتيجة طلب التفعيل: 'ok' اتبعت، 'already' طلب
+                          // سابق مستني الرد، 'enabled' المتجر مفتوح أصلاً.
                           final msg = switch (result) {
                             'ok' =>
                               '✅ الطلب اتبعت للأدمن — هيرد عليك في الإشعارات',
@@ -88,6 +96,7 @@ class ThemeStoreScreen extends StatelessWidget {
                 spacing: 12,
                 runSpacing: 12,
                 children: _colors.entries.map((entry) {
+                  // الدائرة المختارة حالياً عليها علامة صح وإطار أسود.
                   final selected = store.userThemeColorValue == entry.key;
                   return GestureDetector(
                     onTap: () async {

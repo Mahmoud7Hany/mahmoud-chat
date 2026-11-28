@@ -15,12 +15,20 @@ import '../widgets/badge_chip.dart';
 import '../widgets/report_dialog.dart';
 import '../widgets/user_avatar.dart';
 import 'chat_screen.dart';
+import 'leaderboard_screen.dart';
 import 'locked_features_screen.dart';
 import 'my_badges_screen.dart';
 import 'my_reports_screen.dart';
+import 'points_screen.dart';
 import 'support_screen.dart';
 import 'theme_store_screen.dart';
 
+/// شاشة البروفايل: بتعرض بروفايل أي مستخدم (صورة كبيرة
+/// بإطار مميز حسب الشارة/الدور، شارات، إحصائيات، آخر نشاط)،
+/// ولو بروفايلي أنا بتتحول لصفحة «حسابي» — تعديل البروفايل
+/// وكلمة السر واسم المستخدم، إعدادات (ليلي/ثيمات/إشعارات)،
+/// خصوصية، إشعارات كل محادثة، نقاطي، مزاياي، محظوريني،
+/// الأرشيف، وخدمة العملاء والبلاغات.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, required this.store, required this.user});
 
@@ -36,6 +44,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   ChatUser get user => widget.user;
   bool get _isMe => user.id == store.currentUserId;
 
+  // «الأصدقاء» هنا = كل المستخدمين التانيين (مفيش قائمة أصدقاء منفصلة).
   int get _friendsCount => store.users.length - 1;
 
   int get _groupsCount => store.conversations
@@ -44,6 +53,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   int get _messagesCount => store.messageCountByUser[user.id] ?? 0;
 
+  /// سطر «آخر نشاط» في بطاقة الإحصائيات — من آخر رسالة
+  /// بعتها (احتياطي لو مفيش «آخر ظهور» مسجّل)، أو «متصل
+  /// الآن» لو فاتح دلوقتي، أو «مخفي» لو قافل آخر ظهوره عني.
   String get _lastActivity {
     // آخر رسالة بعتها (احتياطي لو مفيش "آخر ظهور" مسجّل).
     DateTime? lastMsg;
@@ -65,6 +77,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// نافذة شرح شارة (أو صح التوثيق): إيه الشارة دي وبتتاخد إزاي.
   void _showBadgeInfo(String badgeKey) {
     showDialog<void>(
       context: context,
@@ -81,6 +94,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// نافذة تعديل بروفايلي: الاسم والنبذة ولون الصورة —
+  /// وشكل الإطار الفخم للمالك وحده (الأدمن والمشرف ليهم
+  /// لون دورهم ومش بيختاروا).
   Future<void> _editProfile() async {
     final nameCtrl = TextEditingController(text: user.name);
     final bioCtrl = TextEditingController(text: user.bio);
@@ -135,8 +151,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   );
                 }).toList(),
               ),
-              // شكل الإطار الفخم حوالين الصورة (للمالك وطاقم الإدارة).
-              if (user.role != UserRole.user) ...[
+              // شكل الإطار الفخم حوالين الصورة (للمالك وحده 👑 —
+              // الأدمن المعيّن والمشرف ليهم لون دورهم ومش بيختاروا).
+              if (user.role == UserRole.superAdmin) ...[
                 const SizedBox(height: 12),
                 const Align(
                   alignment: Alignment.centerRight,
@@ -148,7 +165,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   runSpacing: 8,
                   children: avatarFrameOptions.map((opt) {
                     final look = avatarFrameLook(
-                      ChatUser(id: 'preview', name: 'X', avatarFrame: opt.key),
+                      // المعاينة بصورة المالك عشان توري شكله الفخم فعلاً.
+                      ChatUser(
+                          id: 'preview',
+                          name: 'X',
+                          role: UserRole.superAdmin,
+                          avatarFrame: opt.key),
                     );
                     final selected = frame == opt.key;
                     return GestureDetector(
@@ -206,6 +228,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  /// تغيير كلمة سر حسابي: الحالية + الجديدة — لازم الحالية
+  /// تكون صح والجديدة مش قصيرة، وإلا بيظهر سبب الرفض.
   Future<void> _changePassword() async {
     final oldCtrl = TextEditingController();
     final newCtrl = TextEditingController();
@@ -257,6 +281,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  /// الإبلاغ عن المستخدم ده: السبب + وصف المشكلة بيروحوا
+  /// للدعم، والرد بيوصلني أنا بس في الإشعارات.
   Future<void> _reportUser() async {
     final form = await showReportForm(
       context,
@@ -301,6 +327,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  // ================= واجهة البروفايل =================
+  // فوق: الصورة الكبيرة + الاسم + الشارات + بانر الطاقم +
+  // شارة المستوى + بطاقة الإحصائيات.
+  // لو بروفايل حد تاني: بانر الحظر + أزرار مراسلة/حظر/بلاغ.
+  // لو «حسابي»: أقسام الإعدادات (مظهري/شاراتي/الإعدادات/
+  // الخصوصية/إشعارات المحادثات/النقاط/المزايا/المحظورين/
+  // الأرشيف/الدعم والبلاغ).
   @override
   Widget build(BuildContext context) {
     final level = userLevel(_messagesCount);
@@ -659,6 +692,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       if (mounted) setState(() {});
                     },
                   ),
+                  SwitchListTile(
+                    title: const Text('ظاهر للجميع 👑'),
+                    subtitle: const Text(
+                        'لما تكون ظاهر، كل المستخدمين يشوفوك في «كل المستخدمين» و«محادثة جديدة» بشكل فخم 👑 — ولما تخفي نفسك، محدش يشوفك في القوائم (لكن رسايلك ومحادثاتك بتفضل ظاهرة، وطاقم الإدارة بيفضل شايفك بعلامة «مخفي»).'),
+                    value: !user.isHiddenFromUsers,
+                    activeColor: AppTheme.primary,
+                    onChanged: (v) async {
+                      await store.setHideFromUsers(!v);
+                      if (mounted) setState(() {});
+                    },
+                  ),
                 ],
                 _sectionTitle('شاراتي'),
                 ListTile(
@@ -704,6 +748,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   value: store.notificationsEnabled,
                   onChanged: (v) async {
                     await store.setNotificationsEnabled(v);
+                  },
+                ),
+                SwitchListTile(
+                  title: const Text('إشعارات المتصفح 🔔'),
+                  subtitle: const Text(
+                      'إشعار نظام لما توصلك رسالة وأنت في تبويب تاني — بيطلب إذن المتصفح أول مرة.'),
+                  value: store.browserNotificationsEnabled,
+                  onChanged: (v) async {
+                    await store.setBrowserNotificationsEnabled(v);
+                    if (mounted) setState(() {});
                   },
                 ),
                 ListTile(
@@ -803,6 +857,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     },
                   );
                 }),
+                _sectionTitle('النقاط والمكافآت ⭐'),
+                ListTile(
+                  leading: const Icon(Icons.stars, color: Colors.amber),
+                  title: const Text('نقاطي ⭐'),
+                  subtitle: Text(
+                      'عندك ${store.me.points} نقطة • مستوى ${pointsLevel(store.me.points).label} ${pointsLevel(store.me.points).icon} — شوف المكافآت واستبدل'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => PointsScreen(store: store),
+                      ),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                ),
+                ListTile(
+                  leading:
+                      const Icon(Icons.emoji_events, color: Colors.amber),
+                  title: const Text('المتصدرون 🏆'),
+                  subtitle: const Text(
+                      'ترتيب المستخدمين حسب النقاط — مين الأول؟'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => LeaderboardScreen(store: store),
+                      ),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                ),
                 _sectionTitle('المزايا 🔓'),
                 ListTile(
                   leading: const Icon(Icons.lock, color: Colors.amber),
@@ -917,6 +1003,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// صف إحصائية واحد في بطاقة البروفايل (التسمية رمادي
+  /// والقيمة عريضة على الطرف التاني).
   Widget _infoRow(String label, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -930,6 +1018,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// عنوان قسم في صفحة «حسابي» (شاراتي / الإعدادات / الخصوصية...).
   Widget _sectionTitle(String title) {
     return Padding(
       padding: const EdgeInsets.only(top: 20, bottom: 4),
@@ -944,6 +1033,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// صف خصوصية واحد (صورتي / حالتي / آخر ظهور) بقائمة
+  /// منسدلة: الكل / جهات اتصالي بس / لا أحد.
   Widget _privacyTile(
     String label,
     String current,

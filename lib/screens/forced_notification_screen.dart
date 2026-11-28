@@ -8,6 +8,11 @@ import 'package:flutter/material.dart';
 import '../data/chat_store.dart';
 import '../models/models.dart';
 
+/// إشعار إجباري بملء الشاشة: بيوقف أي حاجة مفتوحة (حتى لو المستخدم
+/// في شات أو أي صفحة)، ولازم يقراه ويضغط تأكيد عشان يكمل استخدام
+/// التطبيق. بيظهر للإشعارات اللي الأدمن بعتها بعلامة "إجباري" —
+/// لشخص واحد أو للتطبيق كله — وبيفضل كمان في قائمة الإشعارات
+/// بعد التأكيد. الخلفية البني الغامق والأصفر عشان يبان "تنبيه" مش شاشة عادية.
 class ForcedNotificationScreen extends StatelessWidget {
   const ForcedNotificationScreen({
     super.key,
@@ -15,7 +20,10 @@ class ForcedNotificationScreen extends StatelessWidget {
     required this.notification,
   });
 
+  /// مخزن الشات: منه تأكيد قراءة الإشعار الإجباري.
   final ChatStore store;
+
+  /// الإشعار الإجباري المعروض (العنوان + النص).
   final AppNotification notification;
 
   @override
@@ -78,6 +86,8 @@ class ForcedNotificationScreen extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                     onPressed: () async {
+                      // التأكيد بيشيل الإشعار الإجباري من الشاشة بس —
+                      // الإشعار نفسه بيفضل في قائمة الإشعارات.
                       await store.dismissForcedNotification(notification.id);
                     },
                     child: const Text(

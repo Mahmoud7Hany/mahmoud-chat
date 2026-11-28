@@ -5,9 +5,13 @@ import 'package:flutter/material.dart';
 
 import '../data/chat_store.dart';
 
+/// شاشة الحالات (24 ساعة): عرض الحالات النشطة ونشر حالة جديدة
+/// (نص بخلفية ملوّنة) — الحالة بتختفي تلقائياً بعد 24 ساعة،
+/// وصاحبها بس اللي يقدر يمسحها قبل كده.
 class StatusesScreen extends StatefulWidget {
   const StatusesScreen({super.key, required this.store});
 
+  /// مخزن الشات: منه الحالات النشطة والنشر والمسح وصلاحية النشر.
   final ChatStore store;
 
   @override
@@ -15,7 +19,9 @@ class StatusesScreen extends StatefulWidget {
 }
 
 class _StatusesScreenState extends State<StatusesScreen> {
+  // لون الخلفية الافتراضي للحالة الجديدة (تركوازي) قبل ما يختار غيره.
   int _color = 0xFF00796B;
+  // ألوان الخلفية المتاحة للحالات — نفس لوحة ألوان متجر الثيمات تقريباً.
   static const List<int> _colors = [
     0xFF00796B,
     0xFF1565C0,
@@ -44,6 +50,7 @@ class _StatusesScreenState extends State<StatusesScreen> {
                   itemCount: statuses.length,
                   itemBuilder: (context, index) {
                     final status = statuses[index];
+                    // زر المسح بيظهر لصاحب الحالة بس — غيره يشوف الحالة بس.
                     final isMine = status.userId == store.currentUserId;
                     return Card(
                       margin: const EdgeInsets.symmetric(vertical: 6),
@@ -55,7 +62,8 @@ class _StatusesScreenState extends State<StatusesScreen> {
                               backgroundColor: Color(status.colorValue),
                               child: Text(
                                 status.userName.isNotEmpty
-                                    ? String.fromCharCode(status.userName.runes.first)
+                                    ? String.fromCharCode(
+                                        status.userName.runes.first)
                                     : '؟',
                                 style: const TextStyle(
                                     color: Colors.white,
@@ -63,6 +71,7 @@ class _StatusesScreenState extends State<StatusesScreen> {
                               ),
                             ),
                             title: Text(status.userName),
+                            // الساعات المتبقية قبل اختفاء الحالة (من expiresAt).
                             subtitle: Text(
                               'من ${status.createdAt.hour}:${status.createdAt.minute.toString().padLeft(2, '0')} • '
                               'تختفي بعد ${status.hoursLeft} ساعة ⏳',
@@ -72,8 +81,7 @@ class _StatusesScreenState extends State<StatusesScreen> {
                                     icon: const Icon(Icons.delete,
                                         color: Colors.red),
                                     onPressed: () async {
-                                      await store
-                                          .deleteStatus(status.id);
+                                      await store.deleteStatus(status.id);
                                     },
                                   )
                                 : null,
@@ -102,6 +110,8 @@ class _StatusesScreenState extends State<StatusesScreen> {
                     );
                   },
                 ),
+          // زر النشر بيظهر بس لو ميزة الحالات مفعّلة عند المستخدم —
+          // لو مقفولة مفيش زر أصلاً (مش زر معطّل).
           floatingActionButton: store.canPostStatus
               ? FloatingActionButton.extended(
                   onPressed: () => _newStatus(context),
@@ -114,6 +124,9 @@ class _StatusesScreenState extends State<StatusesScreen> {
     );
   }
 
+  /// بيفتح نافذة نشر حالة جديدة: نص + اختيار لون الخلفية.
+  /// حالة فاضية (مسافات بس) مبتتنشرش، ولو النشر اترفض (الميزة
+  /// مقفولة عند المستخدم) بيظهر تنبيه يطلب التفعيل من الأدمن.
   void _newStatus(BuildContext context) {
     final ctrl = TextEditingController();
     showDialog<void>(
@@ -137,6 +150,7 @@ class _StatusesScreenState extends State<StatusesScreen> {
                 child: Text('لون الخلفية:'),
               ),
               const SizedBox(height: 6),
+              // لون الخلفية المختار — الإطار الأسود بيميز اللون الحالي.
               Wrap(
                 spacing: 8,
                 children: _colors.map((c) {
@@ -167,13 +181,12 @@ class _StatusesScreenState extends State<StatusesScreen> {
               onPressed: () async {
                 if (ctrl.text.trim().isEmpty) return;
                 Navigator.of(ctx).pop();
-                final ok = await widget.store
-                    .postStatus(ctrl.text, _color);
+                final ok = await widget.store.postStatus(ctrl.text, _color);
                 if (!ok && context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text(
-                          '🔒 ميزة الحالات مقفولة عندك — كلّم الأدمن'),
+                      content:
+                          Text('🔒 ميزة الحالات مقفولة عندك — كلّم الأدمن'),
                     ),
                   );
                 }

@@ -17,9 +17,13 @@ import '../data/chat_store.dart';
 import '../models/models.dart';
 import 'admin_screen.dart';
 
+/// شاشة دخول لوحة التحكم بكلمة سر الأدمن (الافتراضية: 1234).
+/// مخفية عن المستخدمين العاديين: حساب غير أدمن مبيشوفش حتى
+/// حقل كلمة السر — بيترفض فوراً والمحاولة بتتسجل في سجل النشاط.
 class AdminLoginScreen extends StatefulWidget {
   const AdminLoginScreen({super.key, required this.store});
 
+  /// مخزن الشات: منه صلاحية دخول اللوحة وكلمة السر والتسجيل.
   final ChatStore store;
 
   @override
@@ -29,6 +33,7 @@ class AdminLoginScreen extends StatefulWidget {
 class _AdminLoginScreenState extends State<AdminLoginScreen> {
   final TextEditingController _password = TextEditingController();
   String? _error;
+  // عشان محاولة الدخول المرفوضة تتسجل مرة واحدة بس رغم إعادة البناء.
   bool _deniedLogged = false;
 
   @override
@@ -37,6 +42,8 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     super.dispose();
   }
 
+  /// بيقارن كلمة السر المدخلة بكلمة سر الأدمن: صح → بيفتح اللوحة
+  /// وبيستبدل الشاشة دي بيها، غلط → رسالة خطأ تحت الحقل.
   void _login() {
     if (_password.text == widget.store.adminPassword) {
       Navigator.of(context).pushReplacement(
@@ -57,6 +64,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
     if (!store.canAccessAdminPanel) {
       if (!_deniedLogged) {
         _deniedLogged = true;
+        // التسجيل بعد أول إطار عشان ميتعملش أثناء البناء نفسه.
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => store.logUnauthorizedAdminAttempt(),
         );
@@ -92,6 +100,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
         ),
       );
     }
+    // وسم الدور المعروض في عنوان الشاشة (مالك/أدمن/مشرف).
     final role = store.me.role;
     final roleLabel = role == UserRole.superAdmin
         ? 'الأدمن الرئيسي 👑'
@@ -137,6 +146,21 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                   onPressed: _login,
                   child: const Text('دخول'),
                 ),
+              ),
+              const SizedBox(height: 12),
+              // سويتش كود الدعوة إجباري/اختياري — مطلوب هنا كمان
+              // (زي صفحة الدعوات): الطاقم يقدر يقلبه من صفحة الدخول.
+              SwitchListTile(
+                title:
+                    const Text('كود الدعوة إجباري لإنشاء حساب ✉️'),
+                subtitle: Text(store.inviteRequired
+                    ? 'إجباري 🔒 — لازم كود دعوة صالح عشان إنشاء الحساب'
+                    : 'اختياري 🔓 — أي حد يقدر ينشئ حساب ويدخل'),
+                value: store.inviteRequired,
+                onChanged: (v) async {
+                  await store.setInviteRequired(v);
+                  if (mounted) setState(() {});
+                },
               ),
             ],
           ),

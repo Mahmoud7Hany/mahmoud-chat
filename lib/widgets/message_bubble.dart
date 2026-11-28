@@ -11,9 +11,14 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
+import '../logic/chat_logic.dart';
 import '../models/models.dart';
 import 'badge_chip.dart';
 
+/// فقاعة رسالة واحدة في الشات: الشكل واللون بيختلفوا حسب دور المُرسل
+/// (مالك ذهبي فخم، أدمن أزرق، مشرف بنفسجي، عادي أبيض/أخضر)، ومعاها
+/// شارة الدور والتوثيق والمستوى، والرد والريأكشن وعلامات القراءة
+/// وعلامة التعديل والرسالة المؤقتة والمحفوظة.
 class MessageBubble extends StatelessWidget {
   const MessageBubble({
     super.key,
@@ -27,24 +32,43 @@ class MessageBubble extends StatelessWidget {
     this.onTapBadge,
   });
 
+  /// الرسالة المعروضة (النص، الوقت، الحالة، الرد، الريأكشن...).
   final ChatMessage message;
+
+  /// true لو الرسالة دي بتاعتي أنا (بتأثر على جهة الفقاعة والصحين).
   final bool isMine;
+
+  /// المُرسل (دوره ولونه واسمه بيحددوا شكل الفقاعة والشارة).
   final ChatUser sender;
+
+  /// true لو اسم المُرسل يظهر فوق الرسالة (في الشات العام مثلاً).
   final bool showSender;
+
+  /// لقب مستوى المُرسل المعروض جنب اسمه — مثال: "نشط • فضي".
   final String? levelLabel; // مثال: "نشط • فضي"
+
+  /// الضغط المطوّل (بيفتح قائمة خيارات الرسالة: رد/حفظ/حذف...).
   final VoidCallback? onLongPress;
+
+  /// الضغط على الاقتباس (بينط للرسالة الأصلية اللي اترد عليها).
   final VoidCallback? onTapReply;
+
+  /// الضغط على شارة الدور جنب الاسم — بيشرح الشارة دي.
   final VoidCallback? onTapBadge; // الضغط على الشارة يشرحها
 
+  /// رسالة إدارية: من أدمن معيّن، أو إعلان (announcement) من أي حد.
+  /// الإعلان بيتعامل معاملة رسالة الأدمن في الشكل حتى لو مرسله عادي.
   bool get _isAdmin =>
       sender.role == UserRole.admin || message.type == MessageType.announcement;
 
-  /// رسالة المالك (الأدمن الرئيسي): مختلفة تماماً عن الكل.
-  bool get _isOwner => sender.role == UserRole.superAdmin;
+  /// رسالة المالك (الأدمن الرئيسي): مختلفة تماماً عن الكل —
+  /// إلا لو هو نفسه خفى مظهره الفخم (رسايله بتبقى عادية).
+  bool get _isOwner => ownerLuxuryVisible(sender);
 
   /// رسالة المشرف: بنفسجية فخمة مميزة عن رسايل المستخدمين العاديين.
   bool get _isModerator => sender.role == UserRole.moderator;
 
+  /// وقت الرسالة بصيغة 12 ساعة عربي (مثال: 3:05 م).
   String get _timeLabel {
     final t = message.time;
     final hour = t.hour % 12 == 0 ? 12 : t.hour % 12;
@@ -71,12 +95,13 @@ class MessageBubble extends StatelessWidget {
     final alignment = isMine && !_isAdmin && !_isOwner
         ? Alignment.centerLeft
         : Alignment.centerRight;
-    // ألوان الفقاعة حسب النوع: أدمن = ذهبي فخم، مشرف = بنفسجي فخم،
-    // أنا = أخضر فاتح، غيري = أبيض.
+    // ألوان الفقاعة حسب النوع: المالك ذهبي فخم 👑، الأدمن أزرق
+    // فولاذي، مشرف = بنفسجي فخم، أنا = أخضر فاتح، غيري = أبيض.
+    // (الذهبي للمالك بس — الأدمن المعيّن لونه أزرق مش ذهبي.)
     final Color bubbleColor = message.isDeleted
         ? Colors.grey.shade200
         : _isAdmin
-            ? const Color(0xFFFFF3C4) // ذهبي فاتح فخم
+            ? const Color(0xFFE3F2FD) // أزرق فاتح
             : _isModerator
                 ? const Color(0xFFF3E5F5) // بنفسجي فاتح فخم
                 : isMine
@@ -85,7 +110,7 @@ class MessageBubble extends StatelessWidget {
     final Border? border = _isOwner
         ? Border.all(color: const Color(0xFFB8860B), width: 2)
         : _isAdmin
-            ? Border.all(color: const Color(0xFFFFA000), width: 1.5)
+            ? Border.all(color: const Color(0xFF1565C0), width: 1.5)
             : _isModerator
                 ? Border.all(color: const Color(0xFF6A1B9A), width: 1.5)
                 : null;
@@ -161,7 +186,7 @@ class MessageBubble extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFFA000),
+                    color: const Color(0xFF1565C0),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: const Row(
@@ -182,6 +207,8 @@ class MessageBubble extends StatelessWidget {
                   ),
                 ),
               // اسم المُرسل + صح التوثيق + شارة المستوى.
+              // اسم الأدمن بيظهر دايماً حتى لو showSender مقفول،
+              // ورسايلي أنا مبيظهرش اسمي فوقها.
               if ((showSender || _isAdmin) && !isMine)
                 GestureDetector(
                   onTap: onTapBadge,
@@ -280,6 +307,9 @@ class MessageBubble extends StatelessWidget {
                     Text('رسالة صوتية • 0:12 (تجريبية)'),
                   ],
                 ),
+              // نص الرسالة: بيظهر لأي رسالة مش صورة/صوت، أو لأي رسالة
+              // محذوفة (displayText وقتها بيبقى "تم حذف هذه الرسالة").
+              // الصور والصوت ليهم عرض خاص فوق (أيقونة)، فالنص مبيتكررش.
               if (message.type != MessageType.image &&
                       message.type != MessageType.voice ||
                   message.isDeleted)
@@ -312,6 +342,7 @@ class MessageBubble extends StatelessWidget {
                         style: TextStyle(fontSize: 11, color: Colors.orange)),
                   if (message.isStarred)
                     const Icon(Icons.star, size: 13, color: Colors.amber),
+                  // علامات القراءة (صح/صحين) بتظهر على رسايلي أنا بس.
                   if (isMine && !message.isDeleted) ...[
                     const SizedBox(width: 4),
                     _ticks(),

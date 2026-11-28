@@ -20,6 +20,10 @@ import 'statuses_screen.dart';
 import 'support_screen.dart';
 import 'users_screen.dart';
 
+/// الشاشة الرئيسية: 4 تبويبات سفلية (المحادثات / المجموعات /
+/// الإشعارات / حسابي) + بحث وتنبيهات الأدمن والبث فوق القايمة.
+/// أي تغيير من الأدمن (حظر/ميزة/شارة/بث) بيسمّع هنا فوراً
+/// من غير إعادة تشغيل — عن طريق ChangeNotifier.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.store});
 
@@ -35,11 +39,61 @@ class _HomeScreenState extends State<HomeScreen> {
 
   ChatStore get store => widget.store;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeAskNotifications());
+  }
+
+  /// طلب إذن إشعارات المتصفح أول مرة يدخل فيها المستخدم —
+  /// مرة واحدة بس؛ لو قال «مش دلوقتي» ما نسألوش تاني إلا
+  /// من الإعدادات (بروفايلي ← إشعارات المتصفح).
+  /// مهلة 600 مللي بعد أول إطار عشان انتقال الدخول يستقر
+  /// قبل ما يطلع الحوار — من غيرها ممكن الحوار يتفتح ويتقفل
+  /// مع إعادة بناء شاشة الدخول (اتلاحظ حياً إنه ما بيظهرش).
+  Future<void> _maybeAskNotifications() async {
+    if (!mounted) return;
+    if (store.notificationPermissionAsked) return;
+    await Future.delayed(const Duration(milliseconds: 600));
+    if (!mounted) return;
+    if (store.notificationPermissionAsked) return;
+    final enable = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('فعّل الإشعارات 🔔'),
+        content: const Text(
+            'عشان توصلك الرسايل وردود الدعم والشارات حتى وأنت في تبويب تاني — هنطلب إذن المتصفح مرة واحدة.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('مش دلوقتي'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('تفعيل الإشعارات'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (enable == true) {
+      await store.requestBrowserNotifications();
+    } else if (enable == false) {
+      await store.dismissNotificationPermission();
+    }
+  }
+
   bool get _isStaff =>
       store.me.role == UserRole.superAdmin ||
       store.me.role == UserRole.admin ||
       store.me.role == UserRole.moderator;
 
+  /// قائمة المحادثات المعروضة في التبويب: بتستبعد الأرشيف
+  /// (الأرشيف في «حسابي» بس)، وبتفصل الشات العالمي عن
+  /// المجموعات — الشات العالمي بيظهر في تبويب المحادثات
+  /// مش المجموعات — وبتطبّق البحث (عنوان أو نص رسالة).
+  /// ولو الأدمن خفى قسم المجموعات عني، تبويب المجموعات
+  /// بيبقى فاضي.
   List<Conversation> _filtered(bool groupsOnly) {
     final q = _query.trim().toLowerCase();
     return store.conversations.where((conv) {
@@ -107,6 +161,8 @@ class _HomeScreenState extends State<HomeScreen> {
     return null; // خدت كل الشارات حسب الرسائل
   }
 
+  /// وقت آخر رسالة في القايمة: الساعة (ص/م) لو من النهاردة،
+  /// والتاريخ الكامل لو من يوم تاني.
   String _timeLabel(DateTime time) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
@@ -119,6 +175,8 @@ class _HomeScreenState extends State<HomeScreen> {
     return '${time.day}/${time.month}/${time.year}';
   }
 
+  /// بيفتح شاشة المحادثة — وبعد الرجوع منها بيحدّث القايمة
+  /// (عدادات المقروءة وحالات الرسايل) فوراً.
   Future<void> _openChat(Conversation conv) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
@@ -201,6 +259,34 @@ class _HomeScreenState extends State<HomeScreen> {
     if (ok == true) await _openChat(conv);
   }
 
+  /// أيقونة شريط سفلي بعدّاد أحمر (عدد الرسائل أو الإشعارات
+  /// غير المقروءة) — زي التطبيقات الشهيرة: الرقم على المكان نفسه.
+  Widget _badgedIcon(IconData icon, int count) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Icon(icon),
+        if (count > 0)
+          Positioned(
+            top: -4,
+            left: -6,
+            child: Container(
+              padding: const EdgeInsets.all(3),
+              decoration: const BoxDecoration(
+                color: Colors.red,
+                shape: BoxShape.circle,
+              ),
+              child: Text(
+                '$count',
+                style: const TextStyle(color: Colors.white, fontSize: 10),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // ================= الواجهة: الشريط العلوي + التبويبات =================
   @override
   Widget build(BuildContext context) {
     // التحديث الفوري: أي تغيير من الأدمن (حظر/ميزة/شارة/بث) بيسمّع هنا
@@ -290,38 +376,17 @@ class _HomeScreenState extends State<HomeScreen> {
             type: BottomNavigationBarType.fixed,
             onTap: (i) => setState(() => _tab = i),
             items: [
-              const BottomNavigationBarItem(
-                icon: Icon(Icons.chat),
+              BottomNavigationBarItem(
+                icon: _badgedIcon(Icons.chat, store.totalUnreadMessages),
                 label: 'المحادثات',
               ),
-              const BottomNavigationBarItem(
-                icon: Icon(Icons.group),
+              BottomNavigationBarItem(
+                icon: _badgedIcon(Icons.group, store.totalUnreadGroups),
                 label: 'المجموعات',
               ),
               BottomNavigationBarItem(
-                icon: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    const Icon(Icons.notifications),
-                    if (store.unreadNotifications > 0)
-                      Positioned(
-                        top: -4,
-                        left: -6,
-                        child: Container(
-                          padding: const EdgeInsets.all(3),
-                          decoration: const BoxDecoration(
-                            color: Colors.red,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Text(
-                            '${store.unreadNotifications}',
-                            style: const TextStyle(
-                                color: Colors.white, fontSize: 10),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+                icon: _badgedIcon(
+                    Icons.notifications, store.unreadNotifications),
                 label: 'الإشعارات',
               ),
               const BottomNavigationBarItem(
@@ -349,6 +414,10 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// تبويب المحادثات أو المجموعات: هيدر بيتمرر مع الصفحة
+  /// (بحث + دعم + ترحيب + اقتراح أصدقاء + حالات + تقدّم
+  /// الشارة + طلبات المراسلة + تنبيهات الأدمن + البث)،
+  /// وتحتها قائمة المحادثات — الضغط المطوّل كتم/أرشفة سريعة.
   Widget _buildListTab({required bool groupsOnly}) {
     final convs = _filtered(groupsOnly);
     final notices = store.noticesForMe;
@@ -486,9 +555,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               // شريط الحالات فوق (دوائر) — اضغط لمشاهدة الحالة.
+              // الارتفاع 80 (مش 76) عشان إطار الصورة الفخم بيزوّد
+              // قطر الصورة كام بكسل، فمن غير الـ 4 بكسل الزيادة
+              // ممكن يحصل فيض (overflow) 1 بكسل في بعض الخطوط.
               if (_tab == 0 && !groupsOnly)
                 Container(
-                  height: 76,
+                  height: 80,
                   margin: const EdgeInsets.symmetric(vertical: 4),
                   child: ListView.builder(
                     scrollDirection: Axis.horizontal,

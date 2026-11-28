@@ -1,10 +1,15 @@
 // demo_data.dart — بيانات تجريبية أولية عشان التطبيق يبان شغال فوراً
 // من غير سيرفر: مستخدمين بأدوار مختلفة، محادثات فردية وجماعية،
 // وتذكرة خدمة عملاء جاهزة. كلها بتتحفظ محلياً وأي تعديل عليها بيفضل.
+// ⛔ دي بيانات وهمية للتجربة بس — مش بيانات حقيقية: كلمات السر هنا
+// نص صريح (plaintext) من غير أي تشفير، والبيانات الحقيقية (حسابات
+// ورسايل وإشعارات) هتحتاج سيرفر وقاعدة بيانات وتشفير كلمات السر.
 import '../core/constants.dart';
 import '../models/models.dart';
 
-/// المستخدمين التجريبيين.
+/// المستخدمين التجريبيين (6 حسابات بأدوار مختلفة للتجربة فوراً).
+/// كلمات السر هنا نص صريح للتجربة بس — لازم تتشفر وتتنقل لسيرفر
+/// قبل أي نسخة حقيقية، ومحدش يستخدمها كحسابات فعلية.
 List<ChatUser> demoUsers() {
   return [
     ChatUser(
@@ -12,6 +17,7 @@ List<ChatUser> demoUsers() {
       name: 'محمود (أنت)',
       role: UserRole.superAdmin, // الأدمن الرئيسي الوحيد — محمي نهائياً
       isOnline: true,
+      lastSeenAt: DateTime.now(),
       username: 'mahmoud', // حساب الأدمن الرئيسي (منفصل ولا يمكن حذفه)
       password: 'admin123', // دخول الأدمن بكلمة سر لوحة التحكم 1234 كمان
       bio: 'صاحب التطبيق 👋',
@@ -30,6 +36,7 @@ List<ChatUser> demoUsers() {
       name: 'أحمد محمد',
       role: UserRole.user,
       isOnline: true,
+      lastSeenAt: DateTime.now(),
       username: 'ahmed',
       password: '1234',
       bio: 'بحب الكورة والقهوة ☕⚽',
@@ -46,6 +53,7 @@ List<ChatUser> demoUsers() {
       name: 'سارة علي',
       role: UserRole.moderator, // مشرفة: ترد على خدمة العملاء وتحذف رسايل
       isOnline: true,
+      lastSeenAt: DateTime.now(),
       username: 'sara',
       password: '1234',
       isVerified: true, // موثّقة (صح زرقاء) — مثال على التوثيق
@@ -64,6 +72,7 @@ List<ChatUser> demoUsers() {
       name: 'عمر خالد',
       role: UserRole.user,
       isOnline: false,
+      lastSeenAt: DateTime.now().subtract(const Duration(hours: 5)),
       username: 'omar',
       password: '1234',
       bio: 'مسافر كتير ✈️',
@@ -80,6 +89,7 @@ List<ChatUser> demoUsers() {
       name: 'ليلى حسن',
       role: UserRole.user,
       isOnline: true,
+      lastSeenAt: DateTime.now(),
       username: 'laila',
       password: '1234',
       bio: 'بحب القراءة والرسم 🎨',
@@ -96,6 +106,7 @@ List<ChatUser> demoUsers() {
       name: 'كريم سامي',
       role: UserRole.user,
       isOnline: false,
+      lastSeenAt: DateTime.now().subtract(const Duration(days: 1)),
       username: 'karim',
       password: '1234',
       bio: '...',
@@ -162,7 +173,7 @@ List<Conversation> demoConversations() {
         'ahmed',
         'sara',
         'omar',
-        'layla',
+        'laila',
         'karim',
       ],
       isGroup: true,
@@ -172,7 +183,8 @@ List<Conversation> demoConversations() {
           id: 'mg0',
           senderId: AppConstants.meId,
           senderName: 'محمود',
-          text: 'أهلاً بيكم في الشات العالمي 🌍 — دي غرفة عامة لكل المستخدمين، اتكلموا براحتكم باحترام!',
+          text:
+              'أهلاً بيكم في الشات العالمي 🌍 — دي غرفة عامة لكل المستخدمين، اتكلموا براحتكم باحترام!',
           time: now.subtract(const Duration(hours: 5)),
           status: MessageStatus.read,
           type: MessageType.announcement,
@@ -205,9 +217,10 @@ List<Conversation> demoConversations() {
         ),
         ChatMessage(
           id: 'mg4',
-          senderId: 'layla',
+          senderId: 'laila',
           senderName: 'ليلى حسن',
-          text: 'أيوه، بتفعّل "انشر كمجهول" قبل ما تبعت والرسالة بتظهر باسم مجهول — بس الأدمن بيعرف إنت مين 😉',
+          text:
+              'أيوه، بتفعّل "انشر كمجهول" قبل ما تبعت والرسالة بتظهر باسم مجهول — بس الأدمن بيعرف إنت مين 😉',
           time: now.subtract(const Duration(hours: 2, minutes: 45)),
           status: MessageStatus.read,
         ),
@@ -229,6 +242,8 @@ List<Conversation> demoConversations() {
           id: 'm2',
           senderId: AppConstants.meId,
           text: 'الحمد لله تمام، إنت عامل إيه؟',
+          // الدقايق السالبة هنا مقصودة: ساعتين ناقص 5 دقايق = قبل ساعة
+          // و55 دقيقة، عشان الرد يبان بعد رسالة أحمد (نفس الحيلة في m6 وm9).
           time: now.subtract(const Duration(hours: 2, minutes: -5)),
           status: MessageStatus.read,
         ),
@@ -347,7 +362,8 @@ List<SupportTicket> demoTickets() {
           id: 'tm1',
           senderId: 'ahmed',
           senderName: 'أحمد محمد',
-          text: 'السلام عليكم، كل ما أحاول أغيّر الصورة بيطلعلي خطأ، ممكن مساعدة؟',
+          text:
+              'السلام عليكم، كل ما أحاول أغيّر الصورة بيطلعلي خطأ، ممكن مساعدة؟',
           time: now.subtract(const Duration(hours: 6)),
         ),
       ],
@@ -484,7 +500,8 @@ List<AdminBroadcast> demoBroadcasts() {
   return [
     AdminBroadcast(
       id: 'bc0',
-      text: 'أهلاً بيكم في شات 👋 أي مشكلة كلّموا خدمة العملاء من التبويب اللي تحت.',
+      text:
+          'أهلاً بيكم في شات 👋 أي مشكلة كلّموا خدمة العملاء من التبويب اللي تحت.',
       createdAt: DateTime.now(),
       fromAdminName: 'محمود (أنت)',
     ),
@@ -500,6 +517,39 @@ List<AppNotification> demoNotifications() {
       body: 'جرّب تبعت رسالة لأحمد أو تفتح مجموعة شلة الأصحاب.',
       time: DateTime.now(),
       kind: 'system',
+    ),
+  ];
+}
+
+/// مكافآت تجريبية: شارة برونزية + فتح ميزتين بالنقاط.
+List<Reward> demoRewards() {
+  return [
+    Reward(
+      id: 'r_bronze',
+      title: 'شارة البرونزي 🥉',
+      description: 'شارة برونزية تظهر جنب اسمك في البروفايل والمحادثات.',
+      icon: '🥉',
+      cost: 100,
+      rewardType: 'badge',
+      rewardValue: 'b_bronze',
+    ),
+    Reward(
+      id: 'r_voice',
+      title: 'فتح الرسائل الصوتية 🎤',
+      description: 'ابعت رسايل صوتية في أي محادثة — من غير ما تستنى الأدمن.',
+      icon: '🎤',
+      cost: 150,
+      rewardType: 'feature',
+      rewardValue: 'voiceMessages',
+    ),
+    Reward(
+      id: 'r_images',
+      title: 'فتح إرسال الصور 🖼️',
+      description: 'ابعت صور في المحادثات — من غير ما تستنى الأدمن.',
+      icon: '🖼️',
+      cost: 150,
+      rewardType: 'feature',
+      rewardValue: 'sendImages',
     ),
   ];
 }

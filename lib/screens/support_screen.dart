@@ -10,6 +10,9 @@ import '../models/models.dart';
 import 'support_ai_screen.dart';
 import 'ticket_details_screen.dart';
 
+/// شاشة خدمة العملاء من جهة المستخدم: بطاقة المساعد الذكي فوق،
+/// وتحتها قائمة تذاكري (مفتوحة/مستنية الأدمن/مغلقة) — الضغط على
+/// تذكرة بيفتح تفاصيلها وردود الأدمن عليها.
 class SupportScreen extends StatefulWidget {
   const SupportScreen({super.key, required this.store});
 
@@ -134,6 +137,8 @@ class _SupportScreenState extends State<SupportScreen> {
     );
   }
 
+  /// بيفتح المساعد الذكي — الطريق الأساسي لفتح تذكرة جديدة
+  /// (المساعد بيجمع المشكلة الأول وبعدين يحوّلها للأدمن).
   void _openAi(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -142,6 +147,8 @@ class _SupportScreenState extends State<SupportScreen> {
     );
   }
 
+  /// تذكرة يدوية من غير المساعد: العنوان + وصف المشكلة —
+  /// لازم الاتنين يتمليوا، وإلا الزرار ما يبعتش حاجة.
   void _newTicket(BuildContext context) {
     final titleCtrl = TextEditingController();
     final msgCtrl = TextEditingController();
@@ -196,8 +203,8 @@ class _SupportScreenState extends State<SupportScreen> {
     );
   }
 
+  /// بيفتح تفاصيل التذكرة: كل الخطوات والردود + بانر رد الأدمن.
   void _openTicket(BuildContext context, SupportTicket ticket) {
-    // تفاصيل التذكرة: الخطوات والردود كاملة + بانر رد الأدمن.
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) =>

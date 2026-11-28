@@ -26,6 +26,8 @@ Color avatarBackgroundColor(ChatUser user) {
   ];
   var hash = 0;
   for (final unit in user.name.codeUnits) {
+    // مجموع أكواد حروف الاسم % عدد الألوان — نفس الاسم ياخد نفس
+    // اللون دايماً، من غير ما يتخزن حاجة.
     hash = (hash + unit) % colors.length;
   }
   return colors[hash];
@@ -43,10 +45,23 @@ const List<({String key, String label})> avatarFrameOptions = [
 ];
 
 /// شكل الإطار الفخم لطاقم الإدارة: تدرّج الحلقة + لون شارة التاج/الدرع
-/// + لون التوهج. 'auto' = حسب الدور (ذهبي للمالك والأدمن، بنفسجي للمشرف).
+/// + لون التوهج. 'auto' = حسب الدور.
+/// الذهبي واختيارات الإطارات الفخمة ملك للمالك وحده 👑: أي اختيار
+/// إطار مخزّن عند أدمن معيّن أو مشرف بيتجاهل، وبياخد لون دوره
+/// (أزرق فولاذي للأدمن، بنفسجي للمشرف) مهما كان المخزّن عنده.
 ({List<Color> gradient, Color badge, Color glow}) avatarFrameLook(
   ChatUser user,
 ) {
+  if (user.role != UserRole.superAdmin) {
+    final staffColor = user.role == UserRole.moderator
+        ? const Color(0xFF6A1B9A)
+        : const Color(0xFF1565C0);
+    return (
+      gradient: [staffColor.withOpacity(0.55), staffColor],
+      badge: staffColor,
+      glow: staffColor,
+    );
+  }
   switch (user.avatarFrame) {
     case 'gold':
       return (
@@ -86,25 +101,20 @@ const List<({String key, String label})> avatarFrameOptions = [
       );
     case 'auto':
     default:
-      // المالك: تدرّج ذهبي فخم؛ الأدمن: ذهبي؛ المشرف: بنفسجي.
-      if (user.role == UserRole.superAdmin) {
-        return (
-          gradient: const [Color(0xFFFFD54F), Color(0xFFB8860B)],
-          badge: const Color(0xFFFFA000),
-          glow: Colors.amber,
-        );
-      }
-      final staffColor = user.role == UserRole.moderator
-          ? const Color(0xFF6A1B9A)
-          : const Color(0xFFFFA000);
+      // المالك: تدرّج ذهبي فخم (الوصل هنا للمالك بس بعد حراسة الدور).
       return (
-        gradient: [staffColor, staffColor],
-        badge: staffColor,
-        glow: staffColor,
+        gradient: const [Color(0xFFFFD54F), Color(0xFFB8860B)],
+        badge: const Color(0xFFFFA000),
+        glow: Colors.amber,
       );
   }
 }
 
+/// أفاتار دائري بحرف أول الاسم ولون ثابت حسب الاسم (أو لون مختار
+/// من البروفايل)، بإطار فخم متدرّج لطاقم الإدارة (ذهبي للمالك،
+/// أزرق للأدمن، بنفسجي للمشرف) مع شارة تاج/درع/ترس، وإطار مستوى
+/// (ذهبي/فضي/برونزي) + ميدالية للمستخدمين العاديين، ونقطة خضرا
+/// لو أونلاين (لما showOnline يبقى true).
 class UserAvatar extends StatelessWidget {
   const UserAvatar({
     super.key,
@@ -114,11 +124,19 @@ class UserAvatar extends StatelessWidget {
     this.messageCount = 0, // عدد رسايل المستخدم — بيحدد إطار مستواه
   });
 
+  /// المستخدم اللي الأفاتار بتاعه.
   final ChatUser user;
+
+  /// نصف قطر الدايرة (الافتراضي 24).
   final double radius;
+
+  /// true لو نقطة "متصل الآن" الخضرا تظهر (لما المستخدم أونلاين).
   final bool showOnline;
+
+  /// عدد رسايل المستخدم — بيحدد إطار مستواه (ذهبي/فضي/برونزي/جديد).
   final int messageCount;
 
+  /// عضو طاقم إدارة (مالك/أدمن/مشرف) — مش مستخدم عادي.
   bool get _isStaff => user.role != UserRole.user;
 
   /// المالك (الأدمن الرئيسي) — إطاره أرقى من باقي الطاقم.
@@ -135,6 +153,8 @@ class UserAvatar extends StatelessWidget {
     final look = avatarFrameLook(user);
     // الإطار: طاقم الإدارة بتدرّج فخم من اختياره، والمستخدم العادي
     // بتدرّج مستواه (ذهبي/فضي/برونزي) — و"جديد" من غير إطار.
+    // ملاحظة: avatarFrameLook لغير المالك بيرجع لون دوره دايماً
+    // (بيتجاهل أي إطار مخزّن عنده)، فـ look هنا آمن لأي مستخدم.
     final List<Color>? frameGradient =
         _showFrame ? look.gradient : levelTierColors(_tier);
     final bool hasFrame = frameGradient != null;
@@ -234,6 +254,8 @@ class UserAvatar extends StatelessWidget {
                     ),
             ),
           ),
+        // نقطة "متصل الآن" الخضرا — بتظهر بس لو showOnline مفعّل
+        // والمستخدم أونلاين فعلاً (isOnline من المخزن).
         if (showOnline && user.isOnline)
           Positioned(
             bottom: 0,

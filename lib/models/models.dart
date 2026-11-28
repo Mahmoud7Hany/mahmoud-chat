@@ -1,8 +1,12 @@
-// models.dart — نماذج بيانات التطبيق (مستخدم، رسالة، محادثة، تذكرة، إشعار).
+// models.dart — نماذج بيانات التطبيق كلها: المستخدم والرسالة والمحادثة،
+// التذكرة والبلاغ والإشعار، الشارة والنقطة والمكافأة، الحظر وحظر الجهاز،
+// أكواد الدعوة والاستطلاع والحالة وطلبات المراسلة وتفعيل المزايا.
 // كل نموذج بيعرف يتحوّل لـ JSON ويرجع منه، عشان الحفظ المحلي.
 // ملاحظة: النسخة الحالية محاكاة محلية — نفس النماذج دي هي اللي هتتبعت
 // للسيرفر (مثلاً Firebase) بعدين من غير تغيير في الواجهة.
 import '../core/constants.dart';
+
+// ================= التعدادات (enums) والأقسام المخفية =================
 
 /// دور المستخدم وصلاحياته — هرم صلاحيات:
 /// superAdmin (أدمن رئيسي واحد فقط — محمود) > admin (معيّن) >
@@ -37,6 +41,8 @@ class HiddenSections {
     notifications: 'الإشعارات',
   };
 }
+
+// ================= المستخدم =================
 
 /// مستخدم من مستخدمي التطبيق.
 class ChatUser {
@@ -88,7 +94,16 @@ class ChatUser {
         dismissedBroadcastIds, // معرّفات بث شافه وقفله (البث بيظهر مرة واحدة بس)
     this.joinedViaInvite = false,
     this.inviteCodeUsed,
+    // --- بصمة الجهاز: آخر جهاز دخل منه المستخدم ---
+    // معرّف الجهاز اللي سجّل منه الدخول آخر مرة — الأدمن بيحظر
+    // الجهاز ده لما يختار "حظر جهازه" من صفحة المستخدم.
+    this.lastDeviceId,
     Map<String, bool>? features,
+    // --- النقاط والمكافآت ---
+    this.points = 0, // رصيد النقاط الحالي
+    this.pointsToday = 0, // نقاط الرسايل اللي اتجمعت النهاردة (للسقف اليومي)
+    this.pointsTodayDate, // تاريخ يوم pointsToday بصيغة yyyy-mm-dd
+    this.lastDailyBonusDate, // آخر يوم خد فيه مكافأة الدخول اليومي
   })  : joinedAt = joinedAt ?? DateTime(2026, 1, 1),
         personalBlockedIds = personalBlockedIds ?? [],
         unlockedGroupIds = unlockedGroupIds ?? [],
@@ -112,10 +127,10 @@ class ChatUser {
               AppConstants.featureStatuses: true,
             };
 
-  final String id;
-  String name;
-  UserRole role;
-  bool isOnline;
+  final String id; // معرّف ثابت مبيتغيّرش (بيتربط بيه كل حاجة: رسايل، حظر، شارات...)
+  String name; // الاسم الظاهر في المحادثات والقوائم (قابل للتغيير من البروفايل)
+  UserRole role; // الدور: أدمن رئيسي / أدمن / مشرف / مستخدم عادي
+  bool isOnline; // فاتح التطبيق دلوقتي ولا لأ (بيتحدث مع الدخول والخروج)
   DateTime? lastSeenAt; // آخر ظهور — بيتحدث مع كل دخول وكل رسالة
   // --- حساب الدخول (نسخة تجريبية محلية — كلمة السر نص عادي) ---
   // ملاحظة أمان: في نسخة الإنتاج لازم التشفير والسيرفر؛ هنا محلي للتجربة بس.
@@ -149,7 +164,13 @@ class ChatUser {
   List<String> dismissedBroadcastIds; // بث شافه المستخدم وقفله — مش هيظهر تاني
   bool joinedViaInvite; // دخل التطبيق بكود دعوة (بيظهر في بروفايله)
   String? inviteCodeUsed; // الكود اللي دخل بيه (لو فيه)
+  String? lastDeviceId; // آخر جهاز دخل منه (بصمة الجهاز المحلية)
   Map<String, bool> features; // المزايا المفعّلة ليه (صور/مجموعات/صوتي)
+  // --- النقاط والمكافآت ---
+  int points; // رصيد النقاط الحالي
+  int pointsToday; // نقاط الرسايل اللي اتجمعت النهاردة (للسقف اليومي)
+  String? pointsTodayDate; // تاريخ يوم pointsToday بصيغة yyyy-mm-dd
+  String? lastDailyBonusDate; // آخر يوم خد فيه مكافأة الدخول اليومي
 
   /// أول حرف من الاسم (للأفاتار).
   String get initial =>
@@ -198,7 +219,12 @@ class ChatUser {
         'dismissedBroadcastIds': dismissedBroadcastIds,
         'joinedViaInvite': joinedViaInvite,
         'inviteCodeUsed': inviteCodeUsed,
+        'lastDeviceId': lastDeviceId,
         'features': features,
+        'points': points,
+        'pointsToday': pointsToday,
+        'pointsTodayDate': pointsTodayDate,
+        'lastDailyBonusDate': lastDailyBonusDate,
       };
 
   factory ChatUser.fromJson(Map<String, dynamic> json) {
@@ -252,9 +278,167 @@ class ChatUser {
       badgeIds: (json['badgeIds'] as List? ?? []).cast<String>(),
       joinedViaInvite: json['joinedViaInvite'] as bool? ?? false,
       inviteCodeUsed: json['inviteCodeUsed'] as String?,
+      lastDeviceId: json['lastDeviceId'] as String?,
+      points: json['points'] as int? ?? 0,
+      pointsToday: json['pointsToday'] as int? ?? 0,
+      pointsTodayDate: json['pointsTodayDate'] as String?,
+      lastDailyBonusDate: json['lastDailyBonusDate'] as String?,
       features: (json['features'] as Map<String, dynamic>? ?? {}).map(
         (k, v) => MapEntry(k, v as bool),
       ),
+    );
+  }
+}
+
+// ================= النقاط والمكافآت =================
+
+/// مكافأة يعرّفها الأدمن ويبدّلها المستخدم بنقاطه:
+/// النوع إما شارة (rewardValue = معرّف الشارة) أو ميزة
+/// (rewardValue = مفتاح الميزة، زي sendImages).
+class Reward {
+  Reward({
+    required this.id,
+    required this.title,
+    this.description = '',
+    this.icon = '🎁',
+    required this.cost,
+    required this.rewardType, // 'badge' أو 'feature'
+    required this.rewardValue,
+    this.isActive = true,
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
+
+  final String id;
+  String title;
+  String description;
+  String icon;
+  int cost;
+  String rewardType;
+  String rewardValue;
+  bool isActive;
+  DateTime createdAt;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'description': description,
+        'icon': icon,
+        'cost': cost,
+        'rewardType': rewardType,
+        'rewardValue': rewardValue,
+        'isActive': isActive,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory Reward.fromJson(Map<String, dynamic> json) {
+    return Reward(
+      id: json['id'] as String,
+      title: json['title'] as String? ?? '',
+      description: json['description'] as String? ?? '',
+      icon: json['icon'] as String? ?? '🎁',
+      cost: json['cost'] as int? ?? 0,
+      rewardType: json['rewardType'] as String? ?? 'badge',
+      rewardValue: json['rewardValue'] as String? ?? '',
+      isActive: json['isActive'] as bool? ?? true,
+      createdAt: json['createdAt'] != null
+          ? DateTime.parse(json['createdAt'] as String)
+          : DateTime.now(),
+    );
+  }
+}
+
+/// قيد في سجل النقاط: كسب (+) أو صرف (−) أو تعديل أدمن.
+class PointsEntry {
+  PointsEntry({
+    required this.id,
+    required this.userId,
+    required this.amount, // موجب = كسب، سالب = صرف/خصم
+    required this.reason,
+    DateTime? time,
+  }) : time = time ?? DateTime.now();
+
+  final String id;
+  final String userId;
+  final int amount;
+  final String reason;
+  final DateTime time;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'userId': userId,
+        'amount': amount,
+        'reason': reason,
+        'time': time.toIso8601String(),
+      };
+
+  factory PointsEntry.fromJson(Map<String, dynamic> json) {
+    return PointsEntry(
+      id: json['id'] as String,
+      userId: json['userId'] as String? ?? '',
+      amount: json['amount'] as int? ?? 0,
+      reason: json['reason'] as String? ?? '',
+      time: json['time'] != null
+          ? DateTime.parse(json['time'] as String)
+          : DateTime.now(),
+    );
+  }
+}
+
+// ================= حظر الجهاز وسجل الحظر =================
+
+/// حظر جهاز شامل: بصمة جهاز مسجّلة مايقدرش صاحبها يفتح التطبيق
+/// تاني من نفس الجهاز ولا يعمل حساب جديد — حتى لو غيّر الحساب.
+/// [bannedUntil] null = دائم.
+class DeviceBan {
+  DeviceBan({
+    required this.id,
+    required this.deviceId,
+    this.userId = '',
+    this.userName = '',
+    required this.reason,
+    DateTime? bannedAt,
+    this.bannedUntil,
+    this.bannedBy = '',
+  }) : bannedAt = bannedAt ?? DateTime.now();
+
+  final String id;
+  final String deviceId; // بصمة الجهاز المحظور
+  final String userId; // المستخدم اللي اتحظر جهازه (فاضي = حظر جهاز مباشر)
+  final String userName;
+  final String reason;
+  final DateTime bannedAt;
+  final DateTime? bannedUntil;
+  final String bannedBy;
+
+  /// هل الحظر لسه ساري؟ (المؤقت بيفك لوحده لما مدته تعدّي).
+  bool get isActive =>
+      bannedUntil == null || DateTime.now().isBefore(bannedUntil!);
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'deviceId': deviceId,
+        'userId': userId,
+        'userName': userName,
+        'reason': reason,
+        'bannedAt': bannedAt.toIso8601String(),
+        'bannedUntil': bannedUntil?.toIso8601String(),
+        'bannedBy': bannedBy,
+      };
+
+  factory DeviceBan.fromJson(Map<String, dynamic> json) {
+    return DeviceBan(
+      id: json['id'] as String,
+      deviceId: json['deviceId'] as String? ?? '',
+      userId: json['userId'] as String? ?? '',
+      userName: json['userName'] as String? ?? '',
+      reason: json['reason'] as String? ?? '',
+      bannedAt: json['bannedAt'] != null
+          ? DateTime.parse(json['bannedAt'] as String)
+          : DateTime.now(),
+      bannedUntil: json['bannedUntil'] != null
+          ? DateTime.parse(json['bannedUntil'] as String)
+          : null,
+      bannedBy: json['bannedBy'] as String? ?? '',
     );
   }
 }
@@ -317,6 +501,8 @@ class BanRecord {
     );
   }
 }
+
+// ================= الرسايل والمحادثات =================
 
 /// رسالة واحدة داخل محادثة.
 class ChatMessage {
@@ -439,8 +625,8 @@ class Conversation {
         messages = messages ?? [];
 
   final String id;
-  String title;
-  List<String> memberIds;
+  String title; // اسم المحادثة الظاهر في القايمة (اسم الشخص أو اسم المجموعة)
+  List<String> memberIds; // معرّفات الأعضاء (في الفردية: اتنين، وفي المجموعة: الكل)
   bool isGroup;
   bool isGlobal; // true = الشات العالمي 🌍 (كل المستخدمين أعضاء فيه)
   List<ChatMessage> messages;
@@ -507,6 +693,8 @@ class Conversation {
   }
 }
 
+// ================= تذاكر خدمة العملاء =================
+
 /// رسالة داخل تذكرة خدمة عملاء.
 class TicketMessage {
   TicketMessage({
@@ -561,6 +749,7 @@ class SupportTicket {
     this.assignedToId,
     this.assignedToName,
     this.category, // نوع التذكرة: "اعتراض على الحظر"، "مشكلة عامة"... إلخ
+    this.featureRequestId, // طلب ميزة مرتبط (لو التذكرة دي طلب تفعيل ميزة)
   }) : messages = messages ?? [];
 
   final String id;
@@ -575,6 +764,7 @@ class SupportTicket {
   String? assignedToId; // المشرف اللي التذكرة متحولة ليه (لو فيه)
   String? assignedToName;
   String? category; // نوع التذكرة (مثلاً: اعتراض على الحظر)
+  String? featureRequestId; // id طلب الميزة المرتبط (إن وُجد)
 
   /// المستخدم بعت رسالته ولسه مستني رد الدعم: مايبعتش رسالة تانية
   /// في التذكرة دي لحد ما حد من المشرفين/المالك يرد عليه بنفسه.
@@ -602,6 +792,7 @@ class SupportTicket {
         'assignedToId': assignedToId,
         'assignedToName': assignedToName,
         'category': category,
+        'featureRequestId': featureRequestId,
       };
 
   factory SupportTicket.fromJson(Map<String, dynamic> json) {
@@ -623,9 +814,12 @@ class SupportTicket {
       assignedToId: json['assignedToId'] as String?,
       assignedToName: json['assignedToName'] as String?,
       category: json['category'] as String?,
+      featureRequestId: json['featureRequestId'] as String?,
     );
   }
 }
+
+// ================= الإشعارات =================
 
 /// إشعار داخل التطبيق (بيظهر في صفحة الإشعارات وجرس الرئيسية).
 /// [targetUserId]: null = الإشعار للكل، أو معرّف مستخدم واحد بس
@@ -690,6 +884,8 @@ class AppNotification {
   }
 }
 
+// ================= حظر محادثة بين اتنين =================
+
 /// حظر محادثة بين شخصين محددين: الاتنين ما يقدروش يكلموا بعض،
 //  حتى لو كل واحد فيهم يقدر يكلم باقي الناس عادي.
 class PairBlock {
@@ -737,6 +933,8 @@ class PairBlock {
     );
   }
 }
+
+// ================= تنبيهات وبث الأدمن =================
 
 /// تنبيه بارز من الأدمن يظهر على شاشة مستخدم معيّن (أو الكل):
 /// رسالة إجبارية باينة فوق كل حاجة لحد ما الأدمن يلغيها.
@@ -818,6 +1016,8 @@ class AdminBroadcast {
   }
 }
 
+// ================= البلاغات =================
+
 /// بلاغ من مستخدم عن رسالة أو شخص — الأدمن يراجعه ويقرر (حذف/حظر/تجاهل).
 class Report {
   Report({
@@ -893,6 +1093,8 @@ class Report {
   }
 }
 
+// ================= سجل النشاط =================
+
 /// سجل نشاط: كل إجراء يعمله الأدمن أو المشرف بيتسجل بالتاريخ.
 class ActivityLogEntry {
   ActivityLogEntry({
@@ -931,6 +1133,8 @@ class ActivityLogEntry {
     );
   }
 }
+
+// ================= الرسايل المجدولة =================
 
 /// رسالة مجدولة: إعلان يتبعت تلقائياً في وقت معيّن (للكل أو لمستخدم محدد).
 class ScheduledMessage {
@@ -974,6 +1178,8 @@ class ScheduledMessage {
     );
   }
 }
+
+// ================= الشارات =================
 
 /// تعريف شارة: اسم وأيقونة ولون وشكل وشروط الحصول عليها ومزاياها.
 //  الشروط: 'messages' (عدد رسائل)، 'days' (مدة عضوية بالأيام)،
@@ -1055,6 +1261,12 @@ class BadgeDef {
   }
 }
 
+// ================= أكواد الدعوة =================
+
+/// كود دعوة: بيدخّل مستخدم جديد للتطبيق (لو الدخول بالدعوة مطلوب)،
+/// وممكن يفتحله مزايا أو يمنحه شارة مبدئية من أول ما يدخل.
+/// الكود ليه حد استخدامات (maxUses) وتاريخ انتهاء اختياري،
+/// وبيتلغي لو الأدمن وقّفه أو خلصت استخداماته أو انتهى تاريخه.
 class InviteCode {
   InviteCode({
     required this.id,
@@ -1074,18 +1286,18 @@ class InviteCode {
         usedByNames = usedByNames ?? [];
 
   final String id;
-  final String code;
-  final String createdBy;
+  final String code; // الكود نفسه اللي المستخدم بيكتبه في شاشة الدخول (مثال: CHAT-2026)
+  final String createdBy; // اسم الأدمن اللي عمل الكود
   final DateTime createdAt;
-  bool isActive;
-  int maxUses;
-  int usesCount;
-  String? usedBy;
-  DateTime? usedAt;
-  Map<String, bool> features;
-  String? badgeId;
-  DateTime? expiresAt;
-  List<String> usedByNames;
+  bool isActive; // الأدمن يقدر يوقّف الكود من غير ما يمسحه
+  int maxUses; // أقصى عدد استخدامات مسموح (1 = لشخص واحد)
+  int usesCount; // كام مرة اتستخدم لحد دلوقتي
+  String? usedBy; // معرّف آخر مستخدم دخل بالكود (null = لسه ما اتستخدمش)
+  DateTime? usedAt; // إمتى اتستخدم آخر مرة (null = لسه ما اتستخدمش)
+  Map<String, bool> features; // مزايا بيفتحها الكود للي يدخل بيه
+  String? badgeId; // شارة مبدئية للي يدخل بالكود (null = من غير شارة)
+  DateTime? expiresAt; // تاريخ انتهاء الكود (null = من غير انتهاء)
+  List<String> usedByNames; // أسماء اللي استخدموا الكود (لصفحة الأدمن)
 
   /// هل الكود لشخص واحد ولا لمجموعة؟ (حسب عدد الاستخدامات المسموح).
   String get scopeLabel =>
@@ -1141,13 +1353,15 @@ class InviteCode {
   }
 }
 
+// ================= الاستطلاعات =================
+
 /// خيار واحد في الاستطلاع (نص + مين صوّت عليه).
 class PollOption {
   PollOption({required this.text, List<String>? voterIds})
       : voterIds = voterIds ?? [];
 
   final String text;
-  List<String> voterIds;
+  List<String> voterIds; // معرّفات المستخدمين اللي صوّتوا على الخيار ده
 
   Map<String, dynamic> toJson() => {'text': text, 'voterIds': voterIds};
 
@@ -1173,8 +1387,8 @@ class Poll {
   });
 
   final String id;
-  final String conversationId;
-  final String messageId;
+  final String conversationId; // المحادثة اللي الاستطلاع اتبعت فيها
+  final String messageId; // الرسالة اللي شايلة الاستطلاع (نوعها poll)
   final String question;
   List<PollOption> options;
   final String createdBy;
@@ -1219,6 +1433,8 @@ class Poll {
   }
 }
 
+// ================= الرسايل الإجبارية من الأدمن =================
+
 /// رسالة أدمن إجبارية: توقف الشاشة وتظهر بملء الشاشة بنص الأدمن،
 //  ولازم المستخدم يقراها ويضغط تأكيد عشان يكمل استخدام التطبيق.
 //  ممكن تتبعت لشخص معيّن أو للتطبيق كله.
@@ -1238,7 +1454,7 @@ class ForcedMessage {
   final String? targetUserId;
   final String? targetUserName;
   final DateTime createdAt;
-  final String createdBy;
+  final String createdBy; // اسم الأدمن اللي بعت الرسالة الإجبارية
   List<String> acknowledgedBy; // مين أكّد إنه قراها
 
   /// هل المستخدم ده لسه ما أكّدش الرسالة دي؟
@@ -1270,6 +1486,8 @@ class ForcedMessage {
   }
 }
 
+// ================= الحالات =================
+
 /// حالة (Story): نص بخلفية ملوّنة بتختفي لوحدها بعد 24 ساعة.
 class StatusPost {
   StatusPost({
@@ -1279,15 +1497,15 @@ class StatusPost {
     required this.text,
     this.colorValue = 0xFF00796B,
     required this.createdAt,
-  }) : expiresAt = createdAt.add(const Duration(hours: 24));
+  }) : expiresAt = createdAt.add(const Duration(hours: 24)); // الحالة بتعيش 24 ساعة بس من وقت إنشائها
 
   final String id;
   final String userId;
   final String userName;
   final String text;
-  final int colorValue;
+  final int colorValue; // لون خلفية الحالة
   final DateTime createdAt;
-  final DateTime expiresAt;
+  final DateTime expiresAt; // بتتحسب تلقائياً: وقت الإنشاء + 24 ساعة
 
   /// هل لسه سارية؟ (ما عدّاش عليها 24 ساعة).
   bool get isActive => DateTime.now().isBefore(expiresAt);
@@ -1315,6 +1533,8 @@ class StatusPost {
     );
   }
 }
+
+// ================= طلبات المراسلة =================
 
 /// حالة طلب المراسلة: مستني / اتقبل / اترفض بالحظر.
 enum ChatRequestStatus { pending, accepted, blocked }
@@ -1367,6 +1587,8 @@ class ChatRequest {
   }
 }
 
+// ================= سجل تغيير الأسماء =================
+
 /// سجل تغيير اسم مستخدم: الاسم القديم والجديد والتاريخ.
 /// الأدمن يشوفه في صفحة المستخدم عنده في لوحة التحكم.
 class NameChangeRecord {
@@ -1407,6 +1629,8 @@ class NameChangeRecord {
   }
 }
 
+// ================= طلبات تفعيل المزايا =================
+
 /// طلب تفعيل ميزة مقفولة: المستخدم بيطلبه من "حسابي"،
 /// والأدمن بيوافق أو بيرفض، والرد بيوصل للمستخدم في الإشعارات.
 /// (status: pending | approved | rejected)
@@ -1419,15 +1643,19 @@ class FeatureRequest {
     this.status = 'pending',
     required this.createdAt,
     this.decidedAt,
+    this.adminReply,
+    this.ticketId,
   });
 
   final String id;
   final String userId;
   final String userName;
   final String feature; // مفتاح الميزة (مثال: createGroups)
-  String status;
+  String status; // 'pending' | 'approved' | 'rejected' | 'ignored'
   final DateTime createdAt;
   DateTime? decidedAt;
+  String? adminReply; // رد الأدمن (سبب الرفض/التجاهل أو ملاحظة الموافقة)
+  String? ticketId; // تذكرة الدعم المرتبطة بالطلب
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -1437,6 +1665,8 @@ class FeatureRequest {
         'status': status,
         'createdAt': createdAt.toIso8601String(),
         'decidedAt': decidedAt?.toIso8601String(),
+        'adminReply': adminReply,
+        'ticketId': ticketId,
       };
 
   factory FeatureRequest.fromJson(Map<String, dynamic> json) {
@@ -1450,6 +1680,8 @@ class FeatureRequest {
       decidedAt: json['decidedAt'] == null
           ? null
           : DateTime.parse(json['decidedAt'] as String),
+      adminReply: json['adminReply'] as String?,
+      ticketId: json['ticketId'] as String?,
     );
   }
 }

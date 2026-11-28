@@ -6,13 +6,19 @@ import 'package:flutter/material.dart';
 
 import '../data/chat_store.dart';
 
+/// شاشة "بلاغاتي": كل البلاغات اللي بعتها (عن مستخدم أو رسالة
+/// أو مشكلة عامة) مع حالتها (معلّق/تمت المراجعة) ورد الأدمن.
+/// بتظهر بلاغاتي أنا بس — رد الأدمن بيوصلني في إشعار خاص بيا
+/// وبيظهر هنا، ومحدش غيري يشوف بلاغاتي.
 class MyReportsScreen extends StatelessWidget {
   const MyReportsScreen({super.key, required this.store});
 
+  /// مخزن الشات: منه كل البلاغات ومعرّف المستخدم الحالي.
   final ChatStore store;
 
   @override
   Widget build(BuildContext context) {
+    // فلترة: بلاغاتي أنا بس (reporterId == المستخدم الحالي).
     final mine = store.reports
         .where((r) => r.reporterId == store.currentUserId)
         .toList();
@@ -33,6 +39,7 @@ class MyReportsScreen extends StatelessWidget {
               itemCount: mine.length,
               itemBuilder: (context, index) {
                 final r = mine[index];
+                // أي حالة غير 'pending' تعتبر مراجعة تمت (تم الحل/الرفض...).
                 final resolved = r.status != 'pending';
                 return Card(
                   margin: const EdgeInsets.only(bottom: 12),
@@ -75,6 +82,7 @@ class MyReportsScreen extends StatelessWidget {
                         if (resolved) ...[
                           const SizedBox(height: 8),
                           Text(
+                            // القرار لو مفيش إجراء مسجّل: "تمت المراجعة" بس.
                             'القرار: ${r.actionTaken ?? 'تمت المراجعة'}',
                             style: const TextStyle(fontWeight: FontWeight.bold),
                           ),

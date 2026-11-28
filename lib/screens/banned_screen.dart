@@ -10,11 +10,16 @@ import '../logic/chat_logic.dart';
 import '../models/models.dart';
 import 'support_ai_screen.dart';
 
+/// شاشة «تم حظرك»: بتقفل التطبيق كله على المحظور — بتعرض سبب
+/// الحظر ومدته (مؤقت/دائم)، وبتسيب له طريق واحد بس: الاعتراض
+/// على الحظر من خدمة العملاء (إلا لو الأدمن قفل عليه الدعم).
 class BannedScreen extends StatelessWidget {
   const BannedScreen({super.key, required this.store});
 
   final ChatStore store;
 
+  /// سطر مدة الحظر: «الحظر دائم» لو مفيش تاريخ نهاية،
+  /// أو تاريخ انتهاء الحظر المؤقت باليوم/الشهر/السنة.
   String _untilLabel(ChatUser user) {
     if (user.banUntil == null) return 'الحظر دائم';
     final until = user.banUntil!;
@@ -131,8 +136,7 @@ class BannedScreen extends StatelessWidget {
                       title: const Text('تبديل الحساب (تجريبي)'),
                       children: users
                           .map((u) => SimpleDialogOption(
-                                onPressed: () =>
-                                    Navigator.of(ctx).pop(u.id),
+                                onPressed: () => Navigator.of(ctx).pop(u.id),
                                 child: Text(u.name),
                               ))
                           .toList(),
@@ -148,8 +152,7 @@ class BannedScreen extends StatelessWidget {
               const SizedBox(height: 8),
               const Text(
                 'الأدمن يقدر يفك الحظر من: لوحة التحكم ← تبويب الحظر',
-                style: TextStyle(
-                    fontSize: 12, color: AppTheme.primary),
+                style: TextStyle(fontSize: 12, color: AppTheme.primary),
                 textAlign: TextAlign.center,
               ),
             ],
@@ -171,8 +174,7 @@ class _AdminReplyCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final myAppeals = store.tickets
         .where((t) =>
-            t.userId == store.currentUserId &&
-            t.category == 'اعتراض على الحظر')
+            t.userId == store.currentUserId && t.category == 'اعتراض على الحظر')
         .toList();
     if (myAppeals.isEmpty) return const SizedBox.shrink();
     TicketMessage? lastAdminReply;
@@ -193,8 +195,8 @@ class _AdminReplyCard extends StatelessWidget {
         ),
       );
     }
-    final approved =
-        lastAdminReply.text.contains('وافق') || lastAdminReply.text.contains('✅');
+    final approved = lastAdminReply.text.contains('وافق') ||
+        lastAdminReply.text.contains('✅');
     return Card(
       color: approved ? Colors.green.shade50 : Colors.orange.shade50,
       child: Padding(

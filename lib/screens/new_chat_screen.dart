@@ -7,7 +7,12 @@ import '../logic/chat_logic.dart';
 import '../models/models.dart';
 import '../widgets/user_avatar.dart';
 import 'chat_screen.dart';
+import 'profile_screen.dart';
 
+/// شاشة «محادثة جديدة»: قائمة المستخدمين لبدء شات خاص
+/// (أو طلب مراسلة لو مفيش شات)، ومفتاح «إنشاء مجموعة» فوق —
+/// المجموعات ميزة مقفولة: لو مش مفعّلة للمستخدم المفتاح
+/// بيوري تنبيه بدل ما يفتح اختيار الأعضاء.
 class NewChatScreen extends StatefulWidget {
   const NewChatScreen({super.key, required this.store});
 
@@ -18,7 +23,10 @@ class NewChatScreen extends StatefulWidget {
 }
 
 class _NewChatScreenState extends State<NewChatScreen> {
+  // الأعضاء المختارين للمجموعة الجديدة (بالمعرّف).
   final Set<String> _selected = {};
+  // وضع إنشاء مجموعة: بيقلب القايمة لوضع الاختيار وبيظهر
+  // حقل اسم المجموعة وزرار الإنشاء تحت.
   bool _creatingGroup = false;
   final TextEditingController _groupName = TextEditingController();
 
@@ -31,8 +39,10 @@ class _NewChatScreenState extends State<NewChatScreen> {
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
+    // المالك يشوف نفسه في القايمة (يفتح بروفايله الفخم من هنا)؛
+    // المستخدم العادي ما يشوفش نفسه (ماينفعش يراسل نفسه).
     final others = visibleUsersFor(store.users, store.me)
-        .where((u) => u.id != store.currentUserId)
+        .where((u) => u.id != store.currentUserId || u.role == UserRole.superAdmin)
         .toList();
     return Scaffold(
       appBar: AppBar(title: const Text('محادثة جديدة')),
@@ -82,12 +92,17 @@ class _NewChatScreenState extends State<NewChatScreen> {
                     showOnline: true,
                     messageCount: widget.store.messageCountByUser[user.id] ?? 0,
                   ),
-                  title: Text(user.name),
+                  title: Text(
+                      '${user.name}${user.id == store.currentUserId && !user.name.contains('(أنت)') ? ' (أنت)' : ''}'),
                   subtitle: Text(
-                      '${user.role == UserRole.admin ? 'أدمن رئيسي' : user.role == UserRole.moderator ? 'مشرف' : 'مستخدم عادي'}'
+                      '${user.role == UserRole.superAdmin ? 'مالك التطبيق 👑' : user.role == UserRole.admin ? 'أدمن رئيسي' : user.role == UserRole.moderator ? 'مشرف' : 'مستخدم عادي'}'
                       '${user.isBanned ? ' • محظور' : ''}'),
-                  trailing: _creatingGroup
-                      ? Checkbox(
+                  trailing: user.id == store.currentUserId
+                      // صف نفسي (المالك): أيقونة بروفايل مش شات،
+                      // وما يتضافش كعضو في مجموعة (هو منشئها أصلاً).
+                      ? const Icon(Icons.person_outline)
+                      : _creatingGroup
+                          ? Checkbox(
                           value: selected,
                           onChanged: (v) {
                             setState(() {
@@ -101,6 +116,19 @@ class _NewChatScreenState extends State<NewChatScreen> {
                         )
                       : const Icon(Icons.chat_bubble_outline),
                   onTap: () async {
+                    // الضغط على صف نفسي (المالك): يفتح بروفايلي الفخم
+                    // بدل محاولة مراسلة نفسي.
+                    if (user.id == store.currentUserId) {
+                      if (_creatingGroup) return;
+                      if (!context.mounted) return;
+                      await Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              ProfileScreen(store: store, user: user),
+                        ),
+                      );
+                      return;
+                    }
                     if (_creatingGroup) {
                       setState(() {
                         if (selected) {

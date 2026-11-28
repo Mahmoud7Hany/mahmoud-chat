@@ -9,6 +9,11 @@ import '../core/app_theme.dart';
 import '../data/chat_store.dart';
 import '../data/support_ai.dart';
 
+/// شاشة المساعد الذكي: محادثة محلية (قواعد جاهزة من غير إنترنت)
+/// بتجمع مشكلة المستخدم خطوة بخطوة، بتجاوب على الأسئلة الشائعة،
+/// ولو المشكلة محتاجة إنسان بتحوّلها للأدمن كتذكرة مع الملخص
+/// وكل المحادثة — أو بتقفلها لو المستخدم قال إنها اتحلت.
+/// مع banAppeal=true بتشتغل كاعتراض على الحظر (ترحيب وتصنيف خاص).
 class SupportAiScreen extends StatefulWidget {
   const SupportAiScreen(
       {super.key, required this.store, this.banAppeal = false});
@@ -40,6 +45,8 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
 
   ChatStore get store => widget.store;
 
+  /// بيضيف رد من المساعد للمحادثة — ولو الرد فيه حل للمشكلة
+  /// (solved) بيظهر زراري «اتحلت ✅» و«لسه محتاج الأدمن».
   void _addAi(String text, {bool solved = false}) {
     setState(() {
       _chat.add({'from': 'ai', 'text': text});
@@ -47,6 +54,9 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
     });
   }
 
+  /// إرسال رسالتي للمساعد: بيضيفها للمحادثة وبعد وقفة قصيرة
+  /// (محاكاة «بيكتب...») بيجيب الرد من القواعد — ولو الرد
+  /// بيطلب تصعيد للأدمن، بيحوّل التذكرة تلقائياً.
   Future<void> _send(String text) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty || _done) return;
@@ -67,6 +77,10 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
     _addAi(reply.text, solved: reply.solved);
   }
 
+  /// التحويل للأدمن: بيعمل ملخص للمحادثة وبينشئ تذكرة
+  /// (أو اعتراض على الحظر مع سبب الحظر ومدته)، وبعدين
+  /// بيقفّل المحادثة برسالة تأكيد — والمساعد نفسه لا يفك
+  /// الحظر ولا يوعد بفكه أبداً؛ القرار للأدمن بس.
   Future<void> _escalate() async {
     if (_done || _transferring) return;
     setState(() => _transferring = true);
@@ -111,6 +125,9 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
     });
   }
 
+  /// «اتحلت ✅ اقفل التذكرة»: بيقفّل المحادثة دي محلياً بس
+  /// برسالة شكر — من غير ما ينشئ تذكرة أصلاً، لأن المشكلة
+  /// اتحلت بالمساعد ومش محتاجة الأدمن.
   Future<void> _closeAsSolved() async {
     setState(() {
       _done = true;

@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
 
+/// شارة صغيرة جنب الاسم (أيقونة + اسم + لون مميز).
+/// الضغط عليها بيفتح نافذة بتشرح الشارة: شرطها ومزاياها
+/// (وأي حد رسايل زيادة في الدقيقة لو ليها).
 class BadgeChip extends StatelessWidget {
   const BadgeChip({
     super.key,
@@ -12,7 +15,10 @@ class BadgeChip extends StatelessWidget {
     this.small = false,
   });
 
+  /// تعريف الشارة (الاسم والأيقونة واللون والشرط والمزايا).
   final BadgeDef badge;
+
+  /// النسخة الصغيرة (في الفقاعات والقوائم) — خط وأيقونة أصغر.
   final bool small;
 
   @override
@@ -31,6 +37,8 @@ class BadgeChip extends StatelessWidget {
                 Text('الشرط: ${badge.conditionLabel}'),
                 const SizedBox(height: 8),
                 const Text('المزايا اللي بتديها:'),
+                // المزايا المفعّلة بس اللي بتتعرض؛ لو مفيش ولا ميزة
+                // ولا رسايل زيادة، الشارة بتتوصف كـ "شارة شرفية".
                 ...badge.perks.entries
                     .where((e) => e.value)
                     .map((e) => Text('• ${_perkName(e.key)}')),
@@ -79,6 +87,9 @@ class BadgeChip extends StatelessWidget {
     );
   }
 
+  /// اسم الميزة بالعربي من مفتاحها الإنجليزي (مثال: 'sendImages' →
+  /// 'إرسال الصور') — لعرض المزايا في نافذة شرح الشارة.
+  /// مفتاح مش معروف بيرجع زي ما هو من غير ترجمة.
   String _perkName(String key) {
     switch (key) {
       case 'sendImages':
@@ -108,6 +119,8 @@ class BadgeChip extends StatelessWidget {
 /// لون نص الشارة على خلفية فاتحة: الألوان الفاتحة (ذهبي فاتح
 /// 0xFFFFD600، فضي 0xFF90A4AE) كنص على أبيض مش بتتقرأ إطلاقاً —
 /// نغمّقها لحد ما تبقى واضحة ومظبوطة.
+/// القاعدة: لو سطوع اللون (luminance) فوق 0.55، بننقص إضاءته
+/// (lightness) بمقدار 0.28 في HSL — الألوان الغامقة بتفضل زي ما هي.
 Color badgeTextColor(Color color) {
   if (color.computeLuminance() > 0.55) {
     final hsl = HSLColor.fromColor(color);
@@ -116,17 +129,26 @@ Color badgeTextColor(Color color) {
   return color;
 }
 
-/// لون الدور للعرض الفخم: ذهبي للأدمن، بنفسجي للمشرف.
-Color roleAccent(UserRole role) => role == UserRole.moderator
-    ? const Color(0xFF6A1B9A)
-    : const Color(0xFFB8860B);
+/// لون الدور للعرض الفخم: ذهبي للمالك وحده 👑، أزرق فولاذي
+/// للأدمن المعيّن، بنفسجي للمشرف. الذهبي ملك للمالك — الأدمن
+/// المعيّن ما ياخدش لون المالك ولا تاجه في أي مكان.
+Color roleAccent(UserRole role) => switch (role) {
+      UserRole.superAdmin => const Color(0xFFB8860B),
+      UserRole.admin => const Color(0xFF1565C0),
+      UserRole.moderator => const Color(0xFF6A1B9A),
+      UserRole.user => const Color(0xFF757575),
+    };
 
 /// وسم مميز جنب اسم عضو الطاقم — بيخلي اسمه مختلف وشكله فخم
-/// عن باقي المستخدمين (تاج ذهبي للأدمن، درع بنفسجي للمشرف).
+/// عن باقي المستخدمين (تاج ذهبي للمالك 👑، ترس أزرق للأدمن،
+/// درع بنفسجي للمشرف).
 class RoleTag extends StatelessWidget {
   const RoleTag({super.key, required this.role, this.small = false});
 
+  /// دور العضو (مالك/أدمن/مشرف) — المستخدم العادي مبيظهرش وسم خالص.
   final UserRole role;
+
+  /// النسخة الصغيرة (في الفقاعات) — خط وأيقونة أصغر.
   final bool small;
 
   @override
@@ -147,9 +169,12 @@ class RoleTag extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            role == UserRole.moderator
-                ? Icons.shield
-                : Icons.admin_panel_settings,
+            // التاج للمالك وحده؛ الأدمن ترس، المشرف درع.
+            role == UserRole.superAdmin
+                ? Icons.workspace_premium
+                : role == UserRole.moderator
+                    ? Icons.shield
+                    : Icons.admin_panel_settings,
             size: small ? 11 : 13,
             color: color,
           ),
@@ -172,7 +197,10 @@ class RoleTag extends StatelessWidget {
 class BadgeRow extends StatelessWidget {
   const BadgeRow({super.key, required this.badges, this.small = false});
 
+  /// شارات المستخدم المعروضة (فاضية → مفيش حاجة بتترسم).
   final List<BadgeDef> badges;
+
+  /// النسخة الصغيرة للشارات.
   final bool small;
 
   @override

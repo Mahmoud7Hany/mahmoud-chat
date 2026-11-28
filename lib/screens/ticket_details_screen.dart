@@ -9,10 +9,17 @@
 import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
+import '../core/constants.dart';
 import '../data/chat_store.dart';
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
+import '../widgets/feature_request_dialog.dart';
 
+/// تفاصيل تذكرة دعم: كل اللي حصل فيها خطوة بخطوة (رسائل
+/// المستخدم والمساعد الذكي ورد الأدمن) + حالتها وتاريخها.
+/// للطاقم: بانر لو صاحب التذكرة محظور مع أزرار الموافقة
+/// وفك الحظر أو رفض الاعتراض، ورد مباشر وتحويل لمشرف وقفل.
+/// المستخدم اللي مستني رد الدعم ما يقدرش يبعت تاني لحد ما يردوا.
 class TicketDetailsScreen extends StatefulWidget {
   const TicketDetailsScreen({
     super.key,
@@ -57,6 +64,10 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
         final owner = store.userById(live.userId);
         final isBanAppeal = live.category == 'اعتراض على الحظر';
         final ownerBanned = owner.isCurrentlyBanned;
+        // طلب الميزة المرتبط بالتذكرة (لو دي تذكرة «طلب ميزة»).
+        final req = live.featureRequestId != null
+            ? store.featureRequestById(live.featureRequestId!)
+            : null;
         // المستخدم بعت رسالته ولسه مستني رد الدعم: مايبعتش تاني.
         final userLocked = !_isStaff && _isOwner && live.userWaitsForStaffReply;
         return Scaffold(
@@ -190,6 +201,65 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                           ),
                         ],
                       ),
+                    ],
+                  ),
+                ),
+              // بطاقة طلب الميزة المرتبط بالتذكرة: اسم الميزة
+              // ووصفها وحالتها ورد الأدمن — وزرار القرار للطاقم
+              // لما يكون الطلب معلّق (موافقة/رفض مع سبب/تجاهل).
+              if (req != null)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.shade50,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.amber),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.lock_open, color: Colors.amber),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '🔓 طلب ميزة: ${AppConstants.featureNames[req.feature] ?? req.feature}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(AppConstants.featureDescriptions[req.feature] ??
+                          ''),
+                      const SizedBox(height: 4),
+                      Text(
+                        'الحالة: ${req.status == 'pending' ? 'معلّق ⏳ مستني رد الأدمن' : req.status == 'approved' ? 'اتقبل ✅' : req.status == 'ignored' ? 'اتجاهل ⏭️' : 'اترفض ❌'}'
+                        '${req.adminReply != null ? ' — السبب: ${req.adminReply}' : ''}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 12),
+                      ),
+                      if (_isStaff && req.status == 'pending') ...[
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: () async {
+                              await showFeatureRequestDecisionDialog(
+                                  context, store, req);
+                            },
+                            icon: const Icon(Icons.reply),
+                            label: const Text('الرد على الطلب 💬'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.primary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -361,6 +431,8 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
     );
   }
 
+  /// أزرار الطاقم تحت التذكرة: تحويل لمشرف، قفل بعد الحل،
+  /// وفك الحظر (بيظهر بس لو صاحب التذكرة محظور حالياً).
   Widget _staffActions(BuildContext context, SupportTicket live) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -424,9 +496,12 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
     );
   }
 
+  /// هل صاحب التذكرة دي محظور حالياً؟ (بيحدد ظهور زر «فك الحظر»).
   bool ownerBannedFor(SupportTicket live) =>
       store.userById(live.userId).isCurrentlyBanned;
 
+  /// نافذة رفض الاعتراض على الحظر: لازم سبب الرفض يتكتب —
+  /// بيوصل للمستخدم مع القرار، والحظر بيفضل ساري.
   Future<void> _rejectDialog(BuildContext context, SupportTicket live) async {
     final ok = await showDialog<bool>(
       context: context,

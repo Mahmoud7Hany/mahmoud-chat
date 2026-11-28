@@ -16,10 +16,15 @@ import '../data/chat_store.dart';
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
 import 'chat_screen.dart';
+import 'locked_features_screen.dart';
 import 'my_badges_screen.dart';
 import 'my_reports_screen.dart';
 import 'ticket_details_screen.dart';
 
+/// مركز الإشعارات: تبويب «إشعاراتي 🔔» لكل المستخدمين،
+/// وتبويب «إشعارات الإدارة 👑» للطاقم بس (بلاغات وتذاكر
+/// وطلبات مزايا جديدة) — الضغط على إشعار بيعلّمه مقروء
+/// وبيفتح مكانه الصح (محادثة / تذكرة / شارات / بلاغاتي).
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key, required this.store});
 
@@ -30,6 +35,13 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
+  // التبويب الحالي: 0 = إشعاراتي، 1 = إشعارات الإدارة.
+  // ملاحظة: كان التبديل بـ DefaultTabController/TabBar بيفشل حياً
+  // على الويب (الضغط ما كانش بيبدّل إطلاقاً رغم إنه شغال في
+  // اختبارات الواجهة)، فاتبدّل بأزرار عادية + setState — أبسط
+  // وأضمن، وزي باقي تبويبات التطبيق (الرئيسية ولوحة الأدمن).
+  int _tab = 0;
+  /// أيقونة الإشعار حسب نوعه (تذكرة / شارة / ميزة / نظام...).
   IconData _iconFor(AppNotification n) {
     switch (n.kind) {
       case 'read':
@@ -47,6 +59,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
   }
 
+  /// فتح إشعار: بيعلّمه مقروء أولاً، وبعدين بيفتح هدفه —
+  /// محادثة، تذكرة، شارات، مزايا، بلاغاتي، أو نافذة قبول/حظر
+  /// طلب المراسلة لو لسه معلّق.
   Future<void> _open(AppNotification n) async {
     final store = widget.store;
     // الضغطة بتعلّم الإشعار ده بس كمقروء — مش الكل.
@@ -54,6 +69,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (!mounted) return;
     final targetType = n.targetType;
     final targetId = n.targetId;
+    // إشعار قرار على طلب ميزة (الهدف هو معرّف الطلب مش مفتاح
+    // الميزة): بيفتح شاشة «المزايا 🔓» عشان المستخدم يشوف
+    // الرد والسبب على طلبه.
+    if (targetType == 'feature' &&
+        targetId != null &&
+        store.featureRequestById(targetId) != null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => LockedFeaturesScreen(store: store),
+        ),
+      );
+      if (mounted) setState(() {});
+      return;
+    }
     // إشعارات الشارات والمزايا (من غير هدف محدد): بتفتح "شاراتي".
     if ((targetType == null || targetType == 'feature') &&
         (n.kind == 'badge' || n.kind == 'feature')) {
@@ -102,6 +131,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           ),
         );
       case 'feature':
+        // لو الهدف طلب ميزة (معرّف طلب) → «المزايا 🔓»؛
+        // غير كده (مفتاح ميزة) → «شاراتي».
+        if (store.featureRequestById(targetId) != null) {
+          await Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => LockedFeaturesScreen(store: store),
+            ),
+          );
+          break;
+        }
         await Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => MyBadgesScreen(store: store),
@@ -128,6 +167,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (mounted) setState(() {});
   }
 
+  /// نافذة طلب المراسلة من الإشعار: قبول بيفتح شات خاص،
+  /// وحظر بيحظر صاحب الطلب فوراً.
   Future<void> _requestDialog(ChatRequest req) async {
     final action = await showDialog<String>(
       context: context,
@@ -160,38 +201,77 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Widget build(BuildContext context) {
     final store = widget.store;
     final isStaff = isStaffUser(store.me);
-    return DefaultTabController(
-      length: isStaff ? 2 : 1,
-      child: Scaffold(
-        body: AnimatedBuilder(
-          animation: store,
-          builder: (context, _) {
-            return Column(
-              children: [
-                if (isStaff)
-                  TabBar(
-                    labelColor: AppTheme.primary,
-                    unselectedLabelColor: Colors.grey,
-                    tabs: [
-                      Tab(text: 'إشعاراتي 🔔 (${store.unreadNotifications})'),
-                      Tab(
-                          text:
-                              'إشعارات الإدارة 👑 (${store.unreadStaffNotifications})'),
-                    ],
-                  ),
-                Expanded(
-                  child: TabBarView(
+    final tab = (_tab == 1 && isStaff) ? 1 : 0;
+    return Scaffold(
+      body: AnimatedBuilder(
+        animation: store,
+        builder: (context, _) {
+          return Column(
+            children: [
+              if (isStaff)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                  child: Row(
                     children: [
-                      _buildList(store.notificationsForMe, isStaffList: false),
-                      if (isStaff)
-                        _buildList(store.staffNotificationsForMe,
-                            isStaffList: true),
+                      Expanded(
+                        child: _tabButton(
+                          0,
+                          'إشعاراتي 🔔 (${store.unreadNotifications})',
+                          tab == 0,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _tabButton(
+                          1,
+                          'إشعارات الإدارة 👑 (${store.unreadStaffNotifications})',
+                          tab == 1,
+                        ),
+                      ),
                     ],
                   ),
                 ),
-              ],
-            );
-          },
+              Expanded(
+                child: tab == 0
+                    ? _buildList(store.notificationsForMe, isStaffList: false)
+                    : _buildList(
+                        store.staffNotificationsForMe,
+                        isStaffList: true,
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// زر تبويب واحد (إشعاراتي / إشعارات الإدارة) — الضغط عليه
+  /// بيبدّل القائمة فوراً بـ setState.
+  Widget _tabButton(int index, String label, bool selected) {
+    return InkWell(
+      onTap: () => setState(() => _tab = index),
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppTheme.primary.withOpacity(0.15)
+              : Colors.grey.withOpacity(0.1),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color:
+                selected ? AppTheme.primary : Colors.grey.withOpacity(0.4),
+          ),
+        ),
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: selected ? AppTheme.primary : Colors.grey,
+            fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+            fontSize: 13,
+          ),
         ),
       ),
     );

@@ -5,9 +5,14 @@ import 'package:flutter/material.dart';
 import '../core/app_theme.dart';
 import '../data/chat_store.dart';
 
+/// شاشة وضع الصيانة: التطبيق مقفول مؤقتاً برسالة من الأدمن
+/// (وبتاريخ رجوع متوقع لو الأدمن حدده، أو نهاية صيانة مجدولة).
+/// مفيش أي تفاعل من هنا — الأدمن الرئيسي بس اللي يقدر يدخل
+/// رغم الصيانة (من مكان تاني مش من الشاشة دي).
 class MaintenanceScreen extends StatelessWidget {
   const MaintenanceScreen({super.key, required this.store});
 
+  /// مخزن الشات: منه رسالة الصيانة وتواريخ الرجوع المتوقعة.
   final ChatStore store;
 
   @override
@@ -39,8 +44,8 @@ class MaintenanceScreen extends StatelessWidget {
               if (store.maintenanceReturnAt != null) ...[
                 const SizedBox(height: 12),
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 16, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   decoration: BoxDecoration(
                     color: AppTheme.primaryLight,
                     borderRadius: BorderRadius.circular(12),

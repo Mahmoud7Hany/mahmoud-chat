@@ -8,15 +8,24 @@
 // التثبيت أو جهاز جديد هيحتاج سيرفر بعدين.
 import 'package:flutter/material.dart';
 
+/// شاشة بتظهر بدل التطبيق كله لما الجهاز يتحظر — مفيش أي
+/// تفاعل منها، والمستخدم لازم يتواصل مع الإدارة من جهاز تاني.
 class DeviceBannedScreen extends StatelessWidget {
   const DeviceBannedScreen({
     super.key,
     required this.reason,
     this.until,
+    this.userName,
   });
 
+  /// سبب الحظر اللي كتبه الأدمن.
   final String reason;
+
+  /// نهاية الحظر المؤقت — null يعني حظر جهاز دائم.
   final DateTime? until; // null = حظر جهاز دائم
+
+  /// المستخدم اللي اتحظر جهازه (لو معروف).
+  final String? userName; // المستخدم اللي اتحظر جهازه (لو معروف)
 
   @override
   Widget build(BuildContext context) {
@@ -52,6 +61,10 @@ class DeviceBannedScreen extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (userName != null) ...[
+                        Text('👤 المستخدم المحظور جهازه: $userName'),
+                        const SizedBox(height: 8),
+                      ],
                       Text('📌 سبب الحظر: $reason'),
                       const SizedBox(height: 8),
                       Text(

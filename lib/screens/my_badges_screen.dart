@@ -8,6 +8,9 @@ import '../data/chat_store.dart';
 import '../logic/chat_logic.dart';
 import '../widgets/badge_chip.dart';
 
+/// شاشة «شاراتي 🎖️»: شاراتي الحالية (والأعلى منها بإطار
+/// ذهبي مميز) مع المزايا اللي اتفتحت بسبب كل شارة، والشارات
+/// المقفولة وشروطها، ورسائل الاحتفال لما آخد شارة جديدة.
 class MyBadgesScreen extends StatelessWidget {
   const MyBadgesScreen({super.key, required this.store});
 
@@ -157,6 +160,8 @@ class MyBadgesScreen extends StatelessWidget {
                   );
                 }),
               const SizedBox(height: 20),
+              // قسم الشارات المقفولة: باهتة وبعلامة 🔒 — واللي حقق
+              // شرطها بيتقاله إنها هتتضاف تلقائياً.
               const Text(
                 'شارات لسه مقفولة — حقق شرطها عشان تاخدها',
                 style: TextStyle(
@@ -245,6 +250,8 @@ class MyBadgesScreen extends StatelessWidget {
     );
   }
 
+  /// الاسم العربي المعروض لمفتاح ميزة من مزايا الشارة
+  /// (المفاتيح إنجليزي في البيانات — زي sendImages).
   String _perkName(String key) {
     switch (key) {
       case 'sendImages':

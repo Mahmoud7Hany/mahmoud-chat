@@ -18,6 +18,7 @@ Future<({String reason, String description})?> showReportForm(
   BuildContext context, {
   required String title,
 }) async {
+  // السبب الافتراضي هو أول فئة في القائمة ('إساءة أو شتيمة').
   var reason = reportReasons.first;
   final descCtrl = TextEditingController();
   final result = await showDialog<bool>(
@@ -71,6 +72,8 @@ Future<({String reason, String description})?> showReportForm(
       ),
     ),
   );
+  // إلغاء (أو قفل النافذة من برا) → null، يعني مفيش بلاغ.
   if (result != true) return null;
+  // الوصف بيرجع من غير مسافات زيادة في الأول والآخر.
   return (reason: reason, description: descCtrl.text.trim());
 }

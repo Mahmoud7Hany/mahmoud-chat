@@ -6,6 +6,10 @@ import 'package:flutter/material.dart';
 import '../data/chat_store.dart';
 import '../models/models.dart';
 
+/// رسالة الأدمن الإجبارية بملء الشاشة: بتوقف أي حاجة مفتوحة،
+/// ولازم المستخدم يقراها ويضغط تأكيد عشان يكمل استخدام التطبيق.
+/// غير الإشعار الإجباري: دي رسالة مباشرة من الأدمن لشخص (أو للكل)
+/// وبتظهر اسم اللي بعتها، والخلفية الحمرا عشان تبان أخطر/أهم.
 class ForcedMessageScreen extends StatelessWidget {
   const ForcedMessageScreen({
     super.key,
@@ -13,7 +17,10 @@ class ForcedMessageScreen extends StatelessWidget {
     required this.message,
   });
 
+  /// مخزن الشات: منه تأكيد قراءة الرسالة الإجبارية.
   final ChatStore store;
+
+  /// الرسالة الإجبارية المعروضة (النص + مين بعتها).
   final ForcedMessage message;
 
   @override
@@ -68,8 +75,8 @@ class ForcedMessageScreen extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                     onPressed: () async {
-                      await store
-                          .acknowledgeForcedMessage(message.id);
+                      // التأكيد بيسجّل إن المستخدم قرا الرسالة وبيفتح التطبيق تاني.
+                      await store.acknowledgeForcedMessage(message.id);
                     },
                     child: const Text(
                       'قرأت الرسالة وفهمتها — تأكيد ✓',

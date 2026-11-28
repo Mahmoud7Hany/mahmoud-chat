@@ -1,4 +1,5 @@
-// admin_screen.dart — لوحة تحكم شاملة (تصميم داكن فخم بلمسة ذهبية):
+// admin_screen.dart — لوحة تحكم شاملة (تصميم فخم بلمسة ذهبية،
+// وألوانها بتتبع ثيم التطبيق فاتح/غامق عشان تفضل متناسقة في الوضعين):
 // إحصائيات حية بعدّادات متحركة ورسوم بيانية، مساعد ذكي للأدمن يلخّص
 // البلاغات والتذاكر ويقترح إجراء، تقويم واحد للرسائل المجدولة
 // والصيانة الجاية، لوحة متصدرين، أرشيف/تجميع كامل، بلاغات، سجل
@@ -18,9 +19,13 @@ import '../data/chat_store.dart';
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
 import '../widgets/user_avatar.dart';
+import '../widgets/feature_request_dialog.dart';
 import 'chat_screen.dart';
 import 'ticket_details_screen.dart';
 
+/// شاشة لوحة تحكم الأدمن: البوابة الوحيدة لكل أدوات الإدارة.
+/// بتعرض الدخلة الفخمة (الداشبورد) الأول، ومنها الأدمن بيفتح أي
+/// تبويب — ولو اللي داخل مش أدمن/مشرف بتترفض فوراً وتتسجّل المحاولة.
 class AdminScreen extends StatefulWidget {
   const AdminScreen({super.key, required this.store});
 
@@ -37,6 +42,24 @@ const _darkBg = Color(0xFF121212);
 const _darkCard = Color(0xFF1E1E1E);
 const _darkText = Colors.white;
 const _darkMuted = Colors.white70;
+
+// ألوان فاتحة لنفس العناصر — لوحة الأدمن بتتبع ثيم التطبيق
+// (فاتح/غامق) بدل ما تفضل غامقة على طول، والألوان متناسقة في الوضعين.
+const _lightBg = Color(0xFFF4F5F7);
+const _lightCard = Colors.white;
+const _lightText = Color(0xFF1B1B1B);
+const _lightMuted = Colors.black54;
+
+/// هل الثيم الحالي غامق؟ الثيم ماشي ورا store.darkMode.
+bool _isDark(BuildContext c) =>
+    Theme.of(c).brightness == Brightness.dark;
+
+/// ألوان لوحة الأدمن حسب الثيم الحالي — استخدمها بدل الثوابت
+/// الغامقة مباشرة، عشان اللوحة تفضل متناسقة في الوضعين.
+Color _bgC(BuildContext c) => _isDark(c) ? _darkBg : _lightBg;
+Color _cardC(BuildContext c) => _isDark(c) ? _darkCard : _lightCard;
+Color _txtC(BuildContext c) => _isDark(c) ? _darkText : _lightText;
+Color _mutC(BuildContext c) => _isDark(c) ? _darkMuted : _lightMuted;
 
 /// عدّاد حي متحرك: الرقم بيتحرك من القيمة القديمة للجديدة.
 class _AnimatedCounter extends StatelessWidget {
@@ -62,6 +85,9 @@ class _AnimatedCounter extends StatelessWidget {
   }
 }
 
+/// حالة لوحة الأدمن: بتحفظ التبويب المفتوح وهل احنا في الداشبورد
+/// ولا جوه قسم، وبتحرس الدخول — أي حد من غير صلاحية بيشوف شاشة
+/// «غير مسموح» بدل اللوحة، والمحاولة بتتسجّل مرة واحدة بس.
 class _AdminScreenState extends State<AdminScreen> {
   int _tab = 0;
   bool _onDashboard = true; // الصفحة الرئيسية للوحة (مجموعات منظمة)
@@ -71,6 +97,9 @@ class _AdminScreenState extends State<AdminScreen> {
 
   bool get _isMod => store.me.role == UserRole.moderator;
 
+  /// تبويبات اللوحة حسب الدور: المشرف بيشوف 6 تبويبات بس (دعم
+  /// وبلاغات وإشعارات ودعوات وأرشيف)، والمالك/الأدمن بيشوفوا كل
+  /// الـ 15 تبويب — فالترتيب والعدد هنا بيحددوا مين يقدر يعمل إيه.
   List<({String label, IconData icon})> get _tabs {
     if (_isMod) {
       // المشرف: تبويبات محدودة — يرد على التذاكر ويحذف رسايل بس.
@@ -93,6 +122,7 @@ class _AdminScreenState extends State<AdminScreen> {
       (label: 'الأرشيف', icon: Icons.archive),
       (label: 'المزايا', icon: Icons.lock_open),
       (label: 'الشارات', icon: Icons.emoji_events),
+      (label: 'النقاط والمكافآت', icon: Icons.stars),
       (label: 'الدعوات', icon: Icons.mail),
       (label: 'المجدولة والصيانة', icon: Icons.schedule),
       (label: 'الكلمات والسبام', icon: Icons.shield),
@@ -113,18 +143,18 @@ class _AdminScreenState extends State<AdminScreen> {
         );
       }
       return Scaffold(
-        backgroundColor: _darkBg,
+        backgroundColor: _bgC(context),
         appBar: AppBar(
           title: const Text('لوحة التحكم'),
-          backgroundColor: _darkCard,
+          backgroundColor: _cardC(context),
         ),
-        body: const Center(
+        body: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.no_encryption, size: 80, color: Colors.red),
-              SizedBox(height: 16),
-              Text(
+              const Icon(Icons.no_encryption, size: 80, color: Colors.red),
+              const SizedBox(height: 16),
+              const Text(
                 'غير مسموح ⛔',
                 style: TextStyle(
                   fontSize: 26,
@@ -134,7 +164,7 @@ class _AdminScreenState extends State<AdminScreen> {
               ),
               Text(
                 'لوحة التحكم للأدمن والمشرفين بس.',
-                style: TextStyle(color: _darkMuted),
+                style: TextStyle(color: _mutC(context)),
               ),
             ],
           ),
@@ -142,16 +172,18 @@ class _AdminScreenState extends State<AdminScreen> {
       );
     }
     final tabs = _tabs;
+    // لو التبويب المحفوظ بقى برّه القايمة (مثلاً الدور اتغيّر من أدمن
+    // لمشرف فقايمة التبويبات صغرت)، نرجّع لأول تبويب بدل ما نقع برّه النطاق.
     if (_tab >= tabs.length) _tab = 0;
     return AnimatedBuilder(
       animation: store,
       builder: (context, _) {
         return Scaffold(
-          backgroundColor: _darkBg,
+          backgroundColor: _bgC(context),
           appBar: AppBar(
             // في قسم: العنوان اسم القسم + زر رجوع للوحة الرئيسية.
             title: Text(_onDashboard ? 'لوحة التحكم 👑' : tabs[_tab].label),
-            backgroundColor: _darkCard,
+            backgroundColor: _cardC(context),
             foregroundColor: _gold,
             leading: _onDashboard
                 ? null
@@ -183,6 +215,9 @@ class _AdminScreenState extends State<AdminScreen> {
     );
   }
 
+  /// بيفتح التبويب اللي اسمه `label` ويرجّع الويدجت بتاعه — المطابقة
+  /// بالاسم العربي نفسه اللي في `_tabs`، فأي تغيير في اسم تبويب
+  /// لازم يتغيّر هنا كمان وإلا التبويب هيفتح شاشة فاضية.
   Widget _buildTab(String label) {
     switch (label) {
       case 'نظرة عامة':
@@ -203,6 +238,8 @@ class _AdminScreenState extends State<AdminScreen> {
         return _FeaturesTab(store: store);
       case 'الشارات':
         return _BadgesTab(store: store);
+      case 'النقاط والمكافآت':
+        return _PointsRewardsTab(store: store);
       case 'الدعوات':
         return _InvitesTab(store: store);
       case 'المجدولة والصيانة':
@@ -239,7 +276,12 @@ class _Dashboard extends StatelessWidget {
   final List<({String label, IconData icon})> tabs;
   final void Function(String label) onOpen;
 
+  /// هل القسم ده ظاهر للدور الحالي؟ (المشرف قايمته أقصر، فبعض
+  /// الأقسام مش موجودة أصلاً — بنخفي كروتها من الداشبورد).
   bool _hasTab(String label) => tabs.any((t) => t.label == label);
+
+  /// أيقونة القسم من قايمة التبويبات — لازم القسم يكون موجود
+  /// (اتأكد بـ `_hasTab` الأول) وإلا هترمي استثناء.
   IconData _iconFor(String label) =>
       tabs.firstWhere((t) => t.label == label).icon;
 
@@ -304,6 +346,9 @@ class _Dashboard extends StatelessWidget {
         final pending =
             store.featureRequests.where((r) => r.status == 'pending').length;
         return pending > 0 ? '$pending طلب معلّق 📥' : 'مفيش طلبات ✅';
+      case 'النقاط والمكافآت':
+        final active = store.rewards.where((r) => r.isActive).length;
+        return '$active مكافأة متاحة 🎁';
       case 'المستخدمون':
         return '${store.users.length} مستخدم 👥';
       default:
@@ -312,6 +357,8 @@ class _Dashboard extends StatelessWidget {
   }
 
   /// التاريخ بالعربي: "الجمعة 28 نوفمبر 2026".
+  /// القايمتين مترتبين على ترتيب Dart: `weekday` بيبدأ من 1 =
+  /// الاثنين، و`month` بيبدأ من 1 = يناير — فالناقص 1 هنا مقصود.
   String _arabicDate(DateTime d) {
     const weekdays = [
       'الاثنين',
@@ -367,17 +414,22 @@ class _Dashboard extends StatelessWidget {
         store.featureRequests.where((r) => r.status == 'pending').length;
     final onlineCount = store.users.where((u) => u.isOnline).length;
     final recentActivity = store.activityLog.take(5).toList();
+    // على الشاشات الواسعة (ديسكتوب) المحتوى بيتوسط بعرض أقصى 720 —
+    // عشان بطاقات الإحصائيات ما تبقاش مربعات كبيرة فاضية.
     return SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _heroHeader(),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _heroHeader(context),
           const SizedBox(height: 12),
-          _statCards(onlineCount, openTickets, pendingReports),
-          _attentionCard(openTickets, pendingReports, pendingFeatures),
-          _quickActions(),
+          _statCards(context, onlineCount, openTickets, pendingReports),
+          _attentionCard(context, openTickets, pendingReports, pendingFeatures),
+          _quickActions(context),
           if (recentActivity.isNotEmpty)
-            _recentActivityCard(recentActivity),
+            _recentActivityCard(context, recentActivity),
           for (final group in groups) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
@@ -411,14 +463,16 @@ class _Dashboard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 16),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
 
   /// الهيدر الفخم: صورة المالك بإطاره الذهبي + ترحيب + لقب + تاريخ
   /// + حالة النظام (شغال / صيانة).
-  Widget _heroHeader() {
+  Widget _heroHeader(BuildContext context) {
     final me = store.me;
     final maintenance = store.maintenanceMode;
     return Container(
@@ -457,8 +511,8 @@ class _Dashboard extends StatelessWidget {
                   children: [
                     Text(
                       'أهلاً يا ${me.name} 👋',
-                      style: const TextStyle(
-                        color: _darkText,
+                      style: TextStyle(
+                        color: _txtC(context),
                         fontSize: 19,
                         fontWeight: FontWeight.bold,
                       ),
@@ -488,8 +542,8 @@ class _Dashboard extends StatelessWidget {
                         Flexible(
                           child: Text(
                             _arabicDate(DateTime.now()),
-                            style: const TextStyle(
-                              color: _darkMuted,
+                            style: TextStyle(
+                              color: _mutC(context),
                               fontSize: 11,
                             ),
                           ),
@@ -525,7 +579,7 @@ class _Dashboard extends StatelessWidget {
                   maintenance
                       ? 'وضع الصيانة شغال 🔧'
                       : 'النظام شغال ✅ • كل حاجة تمام',
-                  style: const TextStyle(color: _darkText, fontSize: 12),
+                  style: TextStyle(color: _txtC(context), fontSize: 12),
                 ),
               ],
             ),
@@ -536,7 +590,7 @@ class _Dashboard extends StatelessWidget {
   }
 
   /// بطاقات إحصائيات ملوّنة (2×2) — الضغط عليها بيفتح القسم بتاعها.
-  Widget _statCards(int onlineCount, int openTickets, int pendingReports) {
+  Widget _statCards(BuildContext context, int onlineCount, int openTickets, int pendingReports) {
     final stats = <({
       Color color,
       IconData icon,
@@ -587,11 +641,14 @@ class _Dashboard extends StatelessWidget {
       mainAxisSpacing: 8,
       crossAxisSpacing: 8,
       childAspectRatio: 1.7,
-      children: [for (final s in stats) _statCard(s)],
+      children: [for (final s in stats) _statCard(context, s)],
     );
   }
 
+  /// كارت إحصائية واحد في الداشبورد: الرقم المتحرك + الاسم + وصف
+  /// قصير، والضغطة عليه بتفتح التبويب المقابل (`s.tab`).
   Widget _statCard(
+    BuildContext context,
     ({Color color, IconData icon, String label, String subtitle, int value, String tab}) s,
   ) {
     return InkWell(
@@ -599,7 +656,7 @@ class _Dashboard extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       child: Container(
         decoration: BoxDecoration(
-          color: _darkCard,
+          color: _cardC(context),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: s.color.withOpacity(0.4)),
         ),
@@ -624,15 +681,15 @@ class _Dashboard extends StatelessWidget {
             const Spacer(),
             Text(
               s.label,
-              style: const TextStyle(
-                color: _darkText,
+              style: TextStyle(
+                color: _txtC(context),
                 fontWeight: FontWeight.bold,
                 fontSize: 14,
               ),
             ),
             Text(
               s.subtitle,
-              style: const TextStyle(color: _darkMuted, fontSize: 11),
+              style: TextStyle(color: _mutC(context), fontSize: 11),
             ),
           ],
         ),
@@ -642,6 +699,7 @@ class _Dashboard extends StatelessWidget {
 
   /// قسم "محتاج انتباهك": التذاكر والبلاغات وطلبات المزايا المعلّقة.
   Widget _attentionCard(
+    BuildContext context,
     int openTickets,
     int pendingReports,
     int pendingFeatures,
@@ -681,14 +739,14 @@ class _Dashboard extends StatelessWidget {
     return _DarkCard(
       title: '⚠️ محتاج انتباهك',
       child: items.isEmpty
-          ? const Row(
+          ? Row(
               children: [
-                Icon(Icons.check_circle, color: Colors.green, size: 20),
-                SizedBox(width: 8),
+                const Icon(Icons.check_circle, color: Colors.green, size: 20),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'كل حاجة تمام ✅ مفيش حاجة مستنية ردك',
-                    style: TextStyle(color: _darkText, fontSize: 13),
+                    style: TextStyle(color: _txtC(context), fontSize: 13),
                   ),
                 ),
               ],
@@ -708,8 +766,8 @@ class _Dashboard extends StatelessWidget {
                           Expanded(
                             child: Text(
                               item.label,
-                              style: const TextStyle(
-                                color: _darkText,
+                              style: TextStyle(
+                                color: _txtC(context),
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -734,9 +792,9 @@ class _Dashboard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 4),
-                          const Icon(
+                          Icon(
                             Icons.chevron_left,
-                            color: _darkMuted,
+                            color: _mutC(context),
                             size: 18,
                           ),
                         ],
@@ -749,7 +807,7 @@ class _Dashboard extends StatelessWidget {
   }
 
   /// إجراءات سريعة: أهم الحاجات اللي الأدمن بيعملها كل يوم.
-  Widget _quickActions() {
+  Widget _quickActions(BuildContext context) {
     final actions = <({String label, IconData icon, String tab})>[
       (label: 'إشعار جديد 📣', icon: Icons.notifications, tab: 'الإشعارات'),
       (label: 'كود دعوة ✉️', icon: Icons.mail, tab: 'الدعوات'),
@@ -784,9 +842,9 @@ class _Dashboard extends StatelessWidget {
                 avatar: Icon(a.icon, size: 16, color: _gold),
                 label: Text(
                   a.label,
-                  style: const TextStyle(color: _darkText),
+                  style: TextStyle(color: _txtC(context)),
                 ),
-                backgroundColor: _darkCard,
+                backgroundColor: _cardC(context),
                 side: BorderSide(color: _gold.withOpacity(0.4)),
                 onPressed: () => onOpen(a.tab),
               );
@@ -798,7 +856,7 @@ class _Dashboard extends StatelessWidget {
   }
 
   /// آخر 5 حاجات حصلت في سجل النشاط.
-  Widget _recentActivityCard(List<ActivityLogEntry> entries) {
+  Widget _recentActivityCard(BuildContext context, List<ActivityLogEntry> entries) {
     return _DarkCard(
       title: '🕒 آخر النشاط',
       child: Column(
@@ -817,13 +875,13 @@ class _Dashboard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style:
-                          const TextStyle(color: _darkText, fontSize: 13),
+                          TextStyle(color: _txtC(context), fontSize: 13),
                     ),
                   ),
                   Text(
                     '${e.time.hour.toString().padLeft(2, '0')}:${e.time.minute.toString().padLeft(2, '0')}',
                     style:
-                        const TextStyle(color: _darkMuted, fontSize: 11),
+                        TextStyle(color: _mutC(context), fontSize: 11),
                   ),
                 ],
               ),
@@ -854,7 +912,7 @@ class _GroupCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      color: _darkCard,
+      color: _cardC(context),
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
@@ -907,8 +965,8 @@ class _SectionRow extends StatelessWidget {
                 children: [
                   Text(
                     label,
-                    style: const TextStyle(
-                      color: _darkText,
+                    style: TextStyle(
+                      color: _txtC(context),
                       fontWeight: FontWeight.bold,
                       fontSize: 15,
                     ),
@@ -923,7 +981,7 @@ class _SectionRow extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(Icons.chevron_left, color: _darkMuted, size: 20),
+            Icon(Icons.chevron_left, color: _mutC(context), size: 20),
           ],
         ),
       ),
@@ -941,7 +999,7 @@ class _DarkCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      color: _darkCard,
+      color: _cardC(context),
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -967,6 +1025,9 @@ class _DarkCard extends StatelessWidget {
 
 // ================= نظرة عامة =================
 
+/// تبويب «نظرة عامة»: عدّادات حية + رسم بياني لرسايل آخر 7 أيام +
+/// المساعد الذكي + لوحة المتصدرين (أكتر المستخدمين نشاطاً وأكتر
+/// المشرفين حلاً للتذاكر) + التقويم — صورة سريعة لحالة التطبيق كله.
 class _OverviewTab extends StatelessWidget {
   const _OverviewTab({required this.store});
 
@@ -975,6 +1036,8 @@ class _OverviewTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final week = messagesLast7Days(store.conversations);
+    // `maxDay` بيبدأ من 1 مش من 0 عشان القسمة اللي بتحسب ارتفاع
+    // العمود ما تقعش في قسمة على صفر لو مفيش رسايل خالص في الأسبوع.
     final maxDay = week.map((e) => e.value).fold(1, (a, b) => b > a ? b : a);
     final counts = countMessagesPerUser(store.conversations);
     final topUsers = counts.entries.toList()
@@ -1002,14 +1065,14 @@ class _OverviewTab extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              _stat('👥 المستخدمون', store.totalUsers),
-              _stat('🟢 النشطون', store.activeUsers),
-              _stat('🚫 المحظورون', store.bannedUsers),
-              _stat('💬 رسائل اليوم', store.todayMessages),
-              _stat('📨 كل الرسائل', store.totalMessages),
-              _stat('🎫 تذاكر مفتوحة', store.openTickets),
-              _stat('✅ تذاكر مغلقة', store.closedTickets),
-              _stat('🚩 بلاغات معلّقة', store.pendingReports),
+              _stat(context, '👥 المستخدمون', store.totalUsers),
+              _stat(context, '🟢 النشطون', store.activeUsers),
+              _stat(context, '🚫 المحظورون', store.bannedUsers),
+              _stat(context, '💬 رسائل اليوم', store.todayMessages),
+              _stat(context, '📨 كل الرسائل', store.totalMessages),
+              _stat(context, '🎫 تذاكر مفتوحة', store.openTickets),
+              _stat(context, '✅ تذاكر مغلقة', store.closedTickets),
+              _stat(context, '🚩 بلاغات معلّقة', store.pendingReports),
             ],
           ),
         ),
@@ -1024,7 +1087,7 @@ class _OverviewTab extends StatelessWidget {
                 child: Column(
                   children: [
                     Text('${day.value}',
-                        style: const TextStyle(color: _darkText, fontSize: 11)),
+                        style: TextStyle(color: _txtC(context), fontSize: 11)),
                     const SizedBox(height: 4),
                     Container(
                       height: h,
@@ -1037,7 +1100,7 @@ class _OverviewTab extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text('${day.key.day}/${day.key.month}',
                         style:
-                            const TextStyle(color: _darkMuted, fontSize: 10)),
+                            TextStyle(color: _mutC(context), fontSize: 10)),
                   ],
                 ),
               );
@@ -1060,7 +1123,7 @@ class _OverviewTab extends StatelessWidget {
                       width: 110,
                       child: Text(
                         store.userName(e.key),
-                        style: const TextStyle(color: _darkText),
+                        style: TextStyle(color: _txtC(context)),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1092,7 +1155,7 @@ class _OverviewTab extends StatelessWidget {
                     child: Icon(Icons.support_agent, color: Colors.black),
                   ),
                   title: Text(e.user.name,
-                      style: const TextStyle(color: _darkText)),
+                      style: TextStyle(color: _txtC(context))),
                   trailing: Text('${e.resolved} تذكرة',
                       style: const TextStyle(color: _gold)),
                 );
@@ -1105,12 +1168,14 @@ class _OverviewTab extends StatelessWidget {
     );
   }
 
-  Widget _stat(String label, int value) {
+  /// بطاقة عدّاد واحدة في تبويب «نظرة عامة»: الرقم المتحرك فوق
+  /// والاسم تحت — زي `_statCard` بس من غير ضغطة ولا أيقونة.
+  Widget _stat(BuildContext context, String label, int value) {
     return Container(
       width: 150,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: _darkCard,
+        color: _cardC(context),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: _gold.withOpacity(0.4)),
       ),
@@ -1119,7 +1184,7 @@ class _OverviewTab extends StatelessWidget {
         children: [
           _AnimatedCounter(value: value),
           const SizedBox(height: 2),
-          Text(label, style: const TextStyle(color: _darkMuted, fontSize: 12)),
+          Text(label, style: TextStyle(color: _mutC(context), fontSize: 12)),
         ],
       ),
     );
@@ -1154,7 +1219,7 @@ class _AdminAssistantCard extends StatelessWidget {
           Text(
             '• فيه $openTickets تذكرة مفتوحة ($waiting بانتظار الأدمن).\n'
             '• فيه ${store.pendingReports} بلاغ معلّق مستني مراجعة.',
-            style: const TextStyle(color: _darkText),
+            style: TextStyle(color: _txtC(context)),
           ),
           if (topReported.isNotEmpty && topReported.first.value >= 3) ...[
             const SizedBox(height: 10),
@@ -1171,7 +1236,7 @@ class _AdminAssistantCard extends StatelessWidget {
                   Text(
                     '⚠️ ${topReported.first.value} بلاغات على نفس الشخص: '
                     '${store.userName(topReported.first.key)} — تحب تحظره؟',
-                    style: const TextStyle(color: _darkText),
+                    style: TextStyle(color: _txtC(context)),
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -1210,7 +1275,7 @@ class _AdminAssistantCard extends StatelessWidget {
             Text(
               '• أكتر شخص متبلَّغ عنه: ${store.userName(topReported.first.key)} '
               '(${topReported.first.value} بلاغات) — لسه تحت حد الاقتراح (3).',
-              style: const TextStyle(color: _darkMuted),
+              style: TextStyle(color: _mutC(context)),
             ),
           ],
           if (waiting > 0) ...[
@@ -1267,9 +1332,9 @@ class _CalendarCard extends StatelessWidget {
     return _DarkCard(
       title: '📅 التقويم — المجدولة والصيانة الجاية',
       child: items.isEmpty
-          ? const Text(
+          ? Text(
               'مفيش حاجة مجدولة — جدّول رسالة أو صيانة من تبويب "المجدولة والصيانة".',
-              style: TextStyle(color: _darkMuted),
+              style: TextStyle(color: _mutC(context)),
             )
           : Column(
               children: items.map((e) {
@@ -1277,10 +1342,10 @@ class _CalendarCard extends StatelessWidget {
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(e.icon, color: _gold),
                   title:
-                      Text(e.label, style: const TextStyle(color: _darkText)),
+                      Text(e.label, style: TextStyle(color: _txtC(context))),
                   subtitle: Text(
                     '${e.at.day}/${e.at.month}/${e.at.year} — ${e.at.hour}:${e.at.minute.toString().padLeft(2, '0')}',
-                    style: const TextStyle(color: _darkMuted),
+                    style: TextStyle(color: _mutC(context)),
                   ),
                 );
               }).toList(),
@@ -1291,6 +1356,11 @@ class _CalendarCard extends StatelessWidget {
 
 // ================= المستخدمون =================
 
+/// تبويب «المستخدمون»: بحث بالاسم/اليوزر + قايمة الأجهزة المحظورة
+/// + كل الحظورات بين المستخدمين + إنشاء حسابات طاقم (سوبر أدمن بس)
+/// + كارت لكل مستخدم يفتح صفحته (حظر/كتم/حظر جهاز/شارات...).
+/// ⚠️ قيد النسخة التجريبية: الحظر والكتم محليين على الجهاز ده
+/// وبيحتاجوا سيرفر عشان يسمعوا عند كل الأجهزة والمستخدمين.
 class _UsersTab extends StatefulWidget {
   const _UsersTab({required this.store});
 
@@ -1300,10 +1370,13 @@ class _UsersTab extends StatefulWidget {
   State<_UsersTab> createState() => _UsersTabState();
 }
 
+/// حالة تبويب المستخدمين: نص البحث الحالي (بالاسم أو اليوزر).
 class _UsersTabState extends State<_UsersTab> {
   String _q = '';
 
   ChatStore get store => widget.store;
+
+  /// هل اللي داخل هو المالك؟ بيحدد ظهور كارت إنشاء حسابات الطاقم.
   bool get _isSuper => store.me.role == UserRole.superAdmin;
 
   @override
@@ -1318,13 +1391,13 @@ class _UsersTabState extends State<_UsersTab> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: TextField(
-            style: const TextStyle(color: _darkText),
+            style: TextStyle(color: _txtC(context)),
             decoration: InputDecoration(
               hintText: 'ابحث عن مستخدم...',
-              hintStyle: const TextStyle(color: _darkMuted),
+              hintStyle: TextStyle(color: _mutC(context)),
               prefixIcon: const Icon(Icons.search, color: _gold),
               filled: true,
-              fillColor: _darkCard,
+              fillColor: _cardC(context),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide.none,
@@ -1334,19 +1407,52 @@ class _UsersTabState extends State<_UsersTab> {
           ),
         ),
         const SizedBox(height: 8),
-        // حظر الجهاز الشامل.
+        // حظر الجهاز الشامل: قائمة الأجهزة المحظورة + حظر الجهاز الحالي.
+        // (حظر جهاز مستخدم معيّن بيتعمل من صفحة المستخدم نفسه تحت 👇).
         _DarkCard(
-          title: '📱 حظر الجهاز الشامل',
+          title: '📱 الأجهزة المحظورة (حظر شامل)',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                store.isDeviceCurrentlyBanned
-                    ? '⛔ الجهاز ده محظور شامل: ${store.deviceBanReason ?? ''} '
-                        '${store.deviceBanUntil == null ? '(دائم)' : 'حتى ${store.deviceBanUntil!.day}/${store.deviceBanUntil!.month}'}'
-                    : 'الجهاز مش محظور — الحظر الشامل بيقفل التطبيق نفسه على الجهاز ده حتى لو اتعمل حساب جديد.',
-                style: const TextStyle(color: _darkText),
+                'اختار أي مستخدم من تحت واضغط "حظر جهازه 📵" — جهازه مش هيقدر يفتح التطبيق تاني ولا يعمل حساب جديد، والسبب بيظهر له في شاشة الحظر.',
+                style: TextStyle(color: _mutC(context)),
               ),
+              const SizedBox(height: 8),
+              if (store.deviceBans.where((b) => b.isActive).isEmpty)
+                Text(
+                  'مفيش أجهزة محظورة حالياً.',
+                  style: TextStyle(color: _txtC(context)),
+                )
+              else
+                ...store.deviceBans.where((b) => b.isActive).map((b) {
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.phonelink_erase,
+                        color: Colors.red),
+                    title: Text(
+                      b.userName.isEmpty
+                          ? 'جهاز محظور'
+                          : 'جهاز ${b.userName}',
+                      style: TextStyle(color: _txtC(context)),
+                    ),
+                    subtitle: Text(
+                      '📌 ${b.reason}'
+                      '${b.bannedUntil == null ? ' • دائم' : ' • حتى ${b.bannedUntil!.day}/${b.bannedUntil!.month}'}'
+                      // بنعرض آخر 8 حروف بس من بصمة الجهاز — كفاية للتمييز
+                      // بين الأجهزة من غير ما نكشف البصمة الكاملة.
+                      ' • بصمة: ...${b.deviceId.length > 8 ? b.deviceId.substring(b.deviceId.length - 8) : b.deviceId}',
+                      style: TextStyle(color: _mutC(context)),
+                    ),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        await store.unbanDeviceById(b.id);
+                      },
+                      child: const Text('فك الحظر',
+                          style: TextStyle(color: _gold)),
+                    ),
+                  );
+                }),
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -1379,10 +1485,10 @@ class _UsersTabState extends State<_UsersTab> {
                   contentPadding: EdgeInsets.zero,
                   title: Text(
                     '${b.blockerName} حظر ${b.blockedName}',
-                    style: const TextStyle(color: _darkText, fontSize: 13),
+                    style: TextStyle(color: _txtC(context), fontSize: 13),
                   ),
                   subtitle:
-                      Text(b.kind, style: const TextStyle(color: _darkMuted)),
+                      Text(b.kind, style: TextStyle(color: _mutC(context))),
                   trailing: TextButton(
                     onPressed: () async {
                       await store.adminUnblockPair(b.blockerId, b.blockedId);
@@ -1402,7 +1508,7 @@ class _UsersTabState extends State<_UsersTab> {
           ),
         ...users.map((u) {
           return Card(
-            color: _darkCard,
+            color: _cardC(context),
             margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             child: ListTile(
               leading: CircleAvatar(
@@ -1413,13 +1519,14 @@ class _UsersTabState extends State<_UsersTab> {
               title: Text(
                 '${u.name} ${u.isVerified ? '✅' : ''} '
                 '${u.role == UserRole.superAdmin ? '👑' : ''}',
-                style: const TextStyle(color: _darkText),
+                style: TextStyle(color: _txtC(context)),
               ),
               subtitle: Text(
                 '@${u.username} • ${roleLabel(u.role)}'
                 '${u.isBanned ? ' • 🚫 محظور' : ''}'
-                '${u.isBlocked ? ' • ⛔ مكتوم الإرسال' : ''}',
-                style: const TextStyle(color: _darkMuted),
+                '${u.isBlocked ? ' • ⛔ مكتوم الإرسال' : ''}'
+                '${store.userDeviceBan(u) != null ? ' • 📵 جهازه محظور' : ''}',
+                style: TextStyle(color: _mutC(context)),
               ),
               trailing: const Icon(Icons.chevron_left, color: _gold),
               onTap: () => _userDialog(context, u),
@@ -1430,6 +1537,11 @@ class _UsersTabState extends State<_UsersTab> {
     );
   }
 
+  /// ديالوج حظر الجهاز الحالي (اللي اللوحة مفتوحة عليه): السبب
+  /// والمدة (24 ساعة / 7 / 30 يوم / دائم) — وبعدها ديالوج تأكيد
+  /// تاني بيحذّر صراحةً إن الحظر هيقفل التطبيق على الأدمن نفسه
+  /// فوراً، وبعد التنفيذ SnackBar بالنتيجة ('ok'/'already'/'forbidden').
+  /// ⚠️ حظر الجهاز هنا محلي: بصمة الجهاز متخزنة على الجهاز ده بس.
   Future<void> _banDeviceDialog(BuildContext context) async {
     final reasonCtrl = TextEditingController();
     String duration = 'permanent';
@@ -1437,25 +1549,38 @@ class _UsersTabState extends State<_UsersTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
-          backgroundColor: _darkCard,
+          backgroundColor: _cardC(context),
           title: const Text('حظر الجهاز الشامل 📱',
               style: TextStyle(color: _gold)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.red.shade900,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  '⚠️ ده الجهاز اللي اللوحة مفتوحة عليه — الحظر هيقفل التطبيق عليك فوراً ومش هتقدر ترجع غير بفك الحظر من جهاز تاني.',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+              const SizedBox(height: 12),
               TextField(
                 controller: reasonCtrl,
-                style: const TextStyle(color: _darkText),
-                decoration: const InputDecoration(
+                style: TextStyle(color: _txtC(context)),
+                decoration: InputDecoration(
                   labelText: 'سبب الحظر',
-                  labelStyle: TextStyle(color: _darkMuted),
+                  labelStyle: TextStyle(color: _mutC(context)),
                 ),
               ),
               const SizedBox(height: 12),
               DropdownButton<String>(
                 value: duration,
-                dropdownColor: _darkCard,
-                style: const TextStyle(color: _darkText),
+                dropdownColor: _cardC(context),
+                style: TextStyle(color: _txtC(context)),
                 items: const [
                   DropdownMenuItem(value: 'permanent', child: Text('دائم')),
                   DropdownMenuItem(value: '24h', child: Text('24 ساعة')),
@@ -1481,7 +1606,32 @@ class _UsersTabState extends State<_UsersTab> {
       ),
     );
     if (ok == true) {
-      await store.banDevice(
+      // تأكيد تاني صريح قبل ما نقفل التطبيق على نفسنا.
+      if (!context.mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: _cardC(context),
+          title: const Text('متأكد؟ ⚠️', style: TextStyle(color: _gold)),
+          content: Text(
+            'حظر الجهاز ده هيقفل التطبيق عليك فوراً — مش هتقدر تفتح اللوحة تاني من هنا. كمّل؟',
+            style: TextStyle(color: _txtC(context)),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              child: const Text('أيوه، احظر الجهاز'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+      final result = await store.banDevice(
         reason: reasonCtrl.text.trim().isEmpty
             ? 'حظر جهاز من الإدارة'
             : reasonCtrl.text.trim(),
@@ -1492,9 +1642,134 @@ class _UsersTabState extends State<_UsersTab> {
                 : null,
         durationHours: duration == '24h' ? 24 : null,
       );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result == 'ok'
+                  ? 'تم حظر الجهاز 📵 — التطبيق هيتقفل عليك'
+                  : result == 'already'
+                      ? 'الجهاز محظور أصلاً ⛔'
+                      : 'مش مسموح لك تحظر أجهزة',
+            ),
+          ),
+        );
+      }
     }
   }
 
+  /// حظر جهاز مستخدم معيّن (بصمة آخر جهاز دخل منه): جهازه مش هيقدر
+  /// يفتح التطبيق تاني ولا يعمل حساب جديد، والسبب بيظهر له.
+  Future<void> _banUserDeviceDialog(
+      BuildContext context, ChatUser user) async {
+    final reasonCtrl = TextEditingController();
+    String duration = 'permanent';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          backgroundColor: _cardC(context),
+          title: Text('حظر جهاز ${user.name} 📵',
+              style: const TextStyle(color: _gold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'جهازه مش هيقدر يفتح التطبيق تاني ولا يعمل حساب جديد من نفس الجهاز — حتى لو غيّر الحساب.',
+                style: TextStyle(color: _mutC(context)),
+              ),
+              // في النسخة التجريبية كل المستخدمين على نفس الجهاز —
+              // لو آخر جهاز للمستخدم فاضي أو هو الجهاز الحالي،
+              // حظر جهازه هيحظر جهاز الأدمن نفسه كمان.
+              if (user.lastDeviceId == null ||
+                  user.lastDeviceId!.isEmpty ||
+                  user.lastDeviceId == store.deviceId)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(top: 10),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.shade900,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Text(
+                    '⚠️ في النسخة التجريبية كل المستخدمين على نفس الجهاز — حظر جهازه هيحظر جهازك أنت كمان.',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonCtrl,
+                style: TextStyle(color: _txtC(context)),
+                decoration: InputDecoration(
+                  labelText: 'سبب حظر الجهاز',
+                  labelStyle: TextStyle(color: _mutC(context)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButton<String>(
+                value: duration,
+                dropdownColor: _cardC(context),
+                style: TextStyle(color: _txtC(context)),
+                items: const [
+                  DropdownMenuItem(value: 'permanent', child: Text('دائم')),
+                  DropdownMenuItem(value: '24h', child: Text('24 ساعة')),
+                  DropdownMenuItem(value: '7d', child: Text('7 أيام')),
+                  DropdownMenuItem(value: '30d', child: Text('30 يوم')),
+                ],
+                onChanged: (v) => setState(() => duration = v ?? 'permanent'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              child: const Text('حظر جهازه'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) {
+      final result = await store.banDeviceForUser(
+        userId: user.id,
+        reason: reasonCtrl.text.trim().isEmpty
+            ? 'حظر جهاز من الإدارة'
+            : reasonCtrl.text.trim(),
+        durationDays: duration == '7d'
+            ? 7
+            : duration == '30d'
+                ? 30
+                : null,
+        durationHours: duration == '24h' ? 24 : null,
+      );
+      if (context.mounted && result != 'ok') {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              result == 'already'
+                  ? 'جهازه محظور أصلاً ⛔'
+                  : result == 'self'
+                      ? 'ما ينفعش تحظر جهازك أنت'
+                      : result == 'admin'
+                          ? 'ما ينفعش تحظر جهاز الأدمن الرئيسي'
+                          : 'ما نفعش حظر الجهاز',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  /// صفحة المستخدم الكاملة (ديالوج): كل حاجة عن مستخدم واحد —
+  /// حظر/فك حظر، كتم الإرسال، حظر جهازه، منحه/سحب شارة، تغيير دوره،
+  /// تعديل نقاطه، وحذف حسابه. أخطر شاشة في اللوحة فكل زر فيها
+  /// بيأكد قبل التنفيذ وبيتسجّل في سجل النشاط.
   Future<void> _userDialog(BuildContext context, ChatUser u) async {
     final isSuperTarget = u.role == UserRole.superAdmin;
     final isSelf = u.id == store.currentUserId;
@@ -1505,7 +1780,7 @@ class _UsersTabState extends State<_UsersTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialog) => AlertDialog(
-          backgroundColor: _darkCard,
+          backgroundColor: _cardC(context),
           title: Text(u.name, style: const TextStyle(color: _gold)),
           content: SingleChildScrollView(
             child: Column(
@@ -1513,13 +1788,13 @@ class _UsersTabState extends State<_UsersTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('الدور: ${roleLabel(u.role)}',
-                    style: const TextStyle(color: _darkText)),
+                    style: TextStyle(color: _txtC(context))),
                 Text(
                     'العضوية: ${u.memberNumber} • انضم ${u.joinedAt.day}/${u.joinedAt.month}/${u.joinedAt.year}',
-                    style: const TextStyle(color: _darkMuted)),
+                    style: TextStyle(color: _mutC(context))),
                 Text(
                     'دخل بدعوة: ${u.joinedViaInvite ? 'نعم (${u.inviteCodeUsed ?? ''})' : 'لا'}',
-                    style: const TextStyle(color: _darkMuted)),
+                    style: TextStyle(color: _mutC(context))),
                 if (u.isBanned)
                   Text(
                     '🚫 محظور: ${u.banReason ?? ''} (${banLabel(u)})'
@@ -1532,19 +1807,21 @@ class _UsersTabState extends State<_UsersTab> {
                         TextStyle(color: _gold, fontWeight: FontWeight.bold)),
                 ...store.nameHistoryOf(u.id).map((r) => Text(
                       '• ${r.oldName} → ${r.newName} (${r.changedAt.day}/${r.changedAt.month}/${r.changedAt.year})',
-                      style: const TextStyle(color: _darkMuted),
+                      style: TextStyle(color: _mutC(context)),
                     )),
                 if (store.nameHistoryOf(u.id).isEmpty)
-                  const Text('مفيش تغييرات اسم.',
-                      style: TextStyle(color: _darkMuted)),
+                  Text('مفيش تغييرات اسم.',
+                      style: TextStyle(color: _mutC(context))),
                 const SizedBox(height: 12),
-                // الدور (السوبر أدمن بس).
+                // الدور (السوبر أدمن بس) — القايمة فيها أدمن/مشرف/
+                // مستخدم عادي بس؛ superAdmin مش فيها أصلاً عشان
+                // مينفعش حد يترقّى لمالك (المالك واحد بس).
                 if (_isSuper && !isSuperTarget)
                   DropdownButton<UserRole>(
                     value: u.role,
-                    dropdownColor: _darkCard,
-                    style: const TextStyle(color: _darkText),
-                    items: UserRole.values
+                    dropdownColor: _cardC(context),
+                    style: TextStyle(color: _txtC(context)),
+                    items: const [UserRole.admin, UserRole.moderator, UserRole.user]
                         .map((r) => DropdownMenuItem(
                               value: r,
                               child: Text(roleLabel(r)),
@@ -1559,7 +1836,7 @@ class _UsersTabState extends State<_UsersTab> {
                   ),
                 SwitchListTile(
                   title:
-                      const Text('موثّق ✅', style: TextStyle(color: _darkText)),
+                      Text('موثّق ✅', style: TextStyle(color: _txtC(context))),
                   value: u.isVerified,
                   activeColor: _gold,
                   onChanged: (_) async {
@@ -1568,8 +1845,8 @@ class _UsersTabState extends State<_UsersTab> {
                   },
                 ),
                 SwitchListTile(
-                  title: const Text('محظور من إرسال الرسايل',
-                      style: TextStyle(color: _darkText)),
+                  title: Text('محظور من إرسال الرسايل',
+                      style: TextStyle(color: _txtC(context))),
                   value: u.isBlocked,
                   activeColor: _gold,
                   onChanged: (_) async {
@@ -1579,7 +1856,7 @@ class _UsersTabState extends State<_UsersTab> {
                 ),
                 SwitchListTile(
                   title:
-                      const Text('مكتوم', style: TextStyle(color: _darkText)),
+                      Text('مكتوم', style: TextStyle(color: _txtC(context))),
                   value: u.isMuted,
                   activeColor: _gold,
                   onChanged: (_) async {
@@ -1588,8 +1865,8 @@ class _UsersTabState extends State<_UsersTab> {
                   },
                 ),
                 SwitchListTile(
-                  title: const Text('محظور من الشات العالمي',
-                      style: TextStyle(color: _darkText)),
+                  title: Text('محظور من الشات العالمي',
+                      style: TextStyle(color: _txtC(context))),
                   value: store.isGlobalBanned(u.id),
                   activeColor: _gold,
                   onChanged: (v) async {
@@ -1603,10 +1880,10 @@ class _UsersTabState extends State<_UsersTab> {
                 ),
                 if (u.isBanned)
                   SwitchListTile(
-                    title: const Text('الدعم مقفول عليه',
-                        style: TextStyle(color: _darkText)),
-                    subtitle: const Text('ما يقدرش يعترض عند الدعم',
-                        style: TextStyle(color: _darkMuted)),
+                    title: Text('الدعم مقفول عليه',
+                        style: TextStyle(color: _txtC(context))),
+                    subtitle: Text('ما يقدرش يعترض عند الدعم',
+                        style: TextStyle(color: _mutC(context))),
                     value: u.supportBlocked,
                     activeColor: _gold,
                     onChanged: (v) async {
@@ -1620,10 +1897,10 @@ class _UsersTabState extends State<_UsersTab> {
                         TextStyle(color: _gold, fontWeight: FontWeight.bold)),
                 TextField(
                   controller: reasonCtrl,
-                  style: const TextStyle(color: _darkText),
-                  decoration: const InputDecoration(
+                  style: TextStyle(color: _txtC(context)),
+                  decoration: InputDecoration(
                     labelText: 'سبب الحظر',
-                    labelStyle: TextStyle(color: _darkMuted),
+                    labelStyle: TextStyle(color: _mutC(context)),
                   ),
                 ),
                 Row(
@@ -1631,8 +1908,8 @@ class _UsersTabState extends State<_UsersTab> {
                     Expanded(
                       child: DropdownButton<String>(
                         value: duration,
-                        dropdownColor: _darkCard,
-                        style: const TextStyle(color: _darkText),
+                        dropdownColor: _cardC(context),
+                        style: TextStyle(color: _txtC(context)),
                         isExpanded: true,
                         items: const [
                           DropdownMenuItem(
@@ -1648,8 +1925,8 @@ class _UsersTabState extends State<_UsersTab> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: CheckboxListTile(
-                        title: const Text('اقفل الدعم',
-                            style: TextStyle(color: _darkText, fontSize: 12)),
+                        title: Text('اقفل الدعم',
+                            style: TextStyle(color: _txtC(context), fontSize: 12)),
                         value: blockSupport,
                         activeColor: _gold,
                         onChanged: (v) =>
@@ -1665,11 +1942,50 @@ class _UsersTabState extends State<_UsersTab> {
                         onPressed: isSuperTarget || isSelf
                             ? null
                             : () async {
+                                // تأكيد قبل الحظر (زي تأكيد الحذف):
+                                // الاسم والمدة والسبب والدعم.
+                                final durLabel = duration == '24h'
+                                    ? '24 ساعة'
+                                    : duration == '7d'
+                                        ? '7 أيام'
+                                        : duration == '30d'
+                                            ? '30 يوم'
+                                            : 'دائم';
+                                final reason = reasonCtrl.text.trim().isEmpty
+                                    ? 'حظر من الإدارة'
+                                    : reasonCtrl.text.trim();
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx2) => AlertDialog(
+                                    backgroundColor: _cardC(context),
+                                    title: const Text('تأكيد الحظر الكامل 🚫',
+                                        style: TextStyle(color: _gold)),
+                                    content: Text(
+                                      'هتحظر ${u.name} ($durLabel)؟\nالسبب: $reason'
+                                      '${blockSupport ? '\nوالدعم هيتقفل عليه 🚫🎧' : ''}',
+                                      style:
+                                          TextStyle(color: _txtC(context)),
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.of(ctx2).pop(false),
+                                        child: const Text('إلغاء'),
+                                      ),
+                                      ElevatedButton(
+                                        onPressed: () =>
+                                            Navigator.of(ctx2).pop(true),
+                                        style: ElevatedButton.styleFrom(
+                                            backgroundColor: Colors.red),
+                                        child: const Text('أيوه، احظره'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (ok != true) return;
                                 await store.banUser(
                                   u.id,
-                                  reason: reasonCtrl.text.trim().isEmpty
-                                      ? 'حظر من الإدارة'
-                                      : reasonCtrl.text.trim(),
+                                  reason: reason,
                                   durationDays: duration == '7d'
                                       ? 7
                                       : duration == '30d'
@@ -1705,6 +2021,56 @@ class _UsersTabState extends State<_UsersTab> {
                   ],
                 ),
                 const SizedBox(height: 8),
+                // حظر الجهاز الشامل: بصمة آخر جهاز دخل منه المستخدم —
+                // جهازه مش هيقدر يفتح التطبيق تاني ولا يعمل حساب جديد.
+                const Text('حظر الجهاز الشامل 📵:',
+                    style:
+                        TextStyle(color: _gold, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Builder(
+                  builder: (ctx2) {
+                    final deviceBan = store.userDeviceBan(u);
+                    if (deviceBan != null) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '⛔ جهازه محظور: ${deviceBan.reason}'
+                            '${deviceBan.bannedUntil == null ? ' (دائم)' : ' حتى ${deviceBan.bannedUntil!.day}/${deviceBan.bannedUntil!.month}'}',
+                            style: TextStyle(color: _txtC(context)),
+                          ),
+                          const SizedBox(height: 6),
+                          OutlinedButton(
+                            onPressed: () async {
+                              await store.unbanDeviceById(deviceBan.id);
+                              if (context.mounted) {
+                                Navigator.of(ctx).pop();
+                              }
+                            },
+                            child: const Text('فك حظر الجهاز',
+                                style: TextStyle(color: Colors.white)),
+                          ),
+                        ],
+                      );
+                    }
+                    return SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: isSuperTarget || isSelf
+                            ? null
+                            : () async {
+                                Navigator.of(ctx).pop();
+                                await _banUserDeviceDialog(context, u);
+                              },
+                        icon: const Icon(Icons.phonelink_erase),
+                        label: const Text('حظر جهازه 📵'),
+                        style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.red),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 8),
                 // مزايا المستخدم (toggle لكل ميزة).
                 const Text('مزايا المستخدم (فك/قفل واحدة واحدة):',
                     style:
@@ -1713,7 +2079,7 @@ class _UsersTabState extends State<_UsersTab> {
                   final on = store.hasFeature(u, f);
                   return SwitchListTile(
                     title: Text(AppConstants.featureNames[f] ?? f,
-                        style: const TextStyle(color: _darkText)),
+                        style: TextStyle(color: _txtC(context))),
                     value: on,
                     activeColor: _gold,
                     onChanged: (v) async {
@@ -1728,11 +2094,11 @@ class _UsersTabState extends State<_UsersTab> {
                       final ok = await showDialog<bool>(
                         context: ctx,
                         builder: (c2) => AlertDialog(
-                          backgroundColor: _darkCard,
+                          backgroundColor: _cardC(context),
                           title: const Text('حذف المستخدم؟',
                               style: TextStyle(color: Colors.red)),
-                          content: const Text('هيتحذف نهائياً مع تذاكره.',
-                              style: TextStyle(color: _darkText)),
+                          content: Text('هيتحذف نهائياً مع تذاكره.',
+                              style: TextStyle(color: _txtC(context))),
                           actions: [
                             TextButton(
                               onPressed: () => Navigator.of(c2).pop(false),
@@ -1779,6 +2145,8 @@ class _StaffCreateForm extends StatefulWidget {
   State<_StaffCreateForm> createState() => _StaffCreateFormState();
 }
 
+/// حالة نموذج إنشاء حساب طاقم: حقول الاسم واليوزر وكلمة السر
+/// والدور، مع التحقق إن اليوزر مش متكرر قبل الإنشاء.
 class _StaffCreateFormState extends State<_StaffCreateForm> {
   final _name = TextEditingController();
   final _username = TextEditingController();
@@ -1801,33 +2169,33 @@ class _StaffCreateFormState extends State<_StaffCreateForm> {
       children: [
         TextField(
           controller: _name,
-          style: const TextStyle(color: _darkText),
-          decoration: const InputDecoration(
+          style: TextStyle(color: _txtC(context)),
+          decoration: InputDecoration(
             labelText: 'الاسم',
-            labelStyle: TextStyle(color: _darkMuted),
+            labelStyle: TextStyle(color: _mutC(context)),
           ),
         ),
         TextField(
           controller: _username,
-          style: const TextStyle(color: _darkText),
-          decoration: const InputDecoration(
+          style: TextStyle(color: _txtC(context)),
+          decoration: InputDecoration(
             labelText: 'اسم مستخدم فريد',
-            labelStyle: TextStyle(color: _darkMuted),
+            labelStyle: TextStyle(color: _mutC(context)),
           ),
         ),
         TextField(
           controller: _password,
           obscureText: true,
-          style: const TextStyle(color: _darkText),
-          decoration: const InputDecoration(
+          style: TextStyle(color: _txtC(context)),
+          decoration: InputDecoration(
             labelText: 'كلمة السر',
-            labelStyle: TextStyle(color: _darkMuted),
+            labelStyle: TextStyle(color: _mutC(context)),
           ),
         ),
         DropdownButton<UserRole>(
           value: _role,
-          dropdownColor: _darkCard,
-          style: const TextStyle(color: _darkText),
+          dropdownColor: _cardC(context),
+          style: TextStyle(color: _txtC(context)),
           items: const [
             DropdownMenuItem(value: UserRole.admin, child: Text('أدمن')),
             DropdownMenuItem(value: UserRole.moderator, child: Text('مشرف')),
@@ -1857,11 +2225,11 @@ class _StaffCreateFormState extends State<_StaffCreateForm> {
             ),
           ],
         ),
-        const Padding(
-          padding: EdgeInsets.only(top: 8),
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
           child: Text(
             'أكواد الأدمن لمرة واحدة في تبويب «الدعوات» 👈',
-            style: TextStyle(color: _darkMuted, fontSize: 12),
+            style: TextStyle(color: _mutC(context), fontSize: 12),
           ),
         ),
         if (_msg != null)
@@ -1876,6 +2244,10 @@ class _StaffCreateFormState extends State<_StaffCreateForm> {
 
 // ================= المجموعات =================
 
+/// تبويب «المجموعات»: كارت لكل مجموعة فيه آخر رسالة وحالة القفل،
+/// وتشغيل/قفل مزايا المجموعة (بتغلّب على إعداد الشخص)، وقفلها
+/// بكلمة مرور، وحذفها. الشات العالمي مينفعش يتقفل بكلمة مرور
+/// ولا يتحذف من هنا — زرار القفل والحذف مخفيين عنه.
 class _GroupsTab extends StatelessWidget {
   const _GroupsTab({required this.store});
 
@@ -1890,7 +2262,7 @@ class _GroupsTab extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: _darkCard,
+        backgroundColor: _cardC(context),
         title: Text(
             hasPassword
                 ? 'تغيير كلمة مرور "${conv.title}"'
@@ -1899,11 +2271,11 @@ class _GroupsTab extends StatelessWidget {
         content: TextField(
           controller: ctrl,
           obscureText: true,
-          style: const TextStyle(color: _darkText),
-          decoration: const InputDecoration(
+          style: TextStyle(color: _txtC(context)),
+          decoration: InputDecoration(
             labelText: 'كلمة المرور الجديدة',
             hintText: 'سيبها فاضية عشان تشيل القفل',
-            labelStyle: TextStyle(color: _darkMuted),
+            labelStyle: TextStyle(color: _mutC(context)),
           ),
         ),
         actions: [
@@ -1939,7 +2311,7 @@ class _GroupsTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('آخر رسالة: ${conv.lastMessage?.displayText ?? '—'}',
-                  style: const TextStyle(color: _darkMuted)),
+                  style: TextStyle(color: _mutC(context))),
               if (conv.groupPassword != null && conv.groupPassword!.isNotEmpty)
                 const Text(
                   '🔐 مقفولة بكلمة مرور — اللي مش فاتحها لازم يكتبها عشان يدخل',
@@ -1950,17 +2322,52 @@ class _GroupsTab extends StatelessWidget {
                   style: TextStyle(color: _goldLight)),
               ...AppConstants.allFeatures.map((f) {
                 final override = conv.featureOverrides[f];
-                return SwitchListTile(
-                  title: Text(
-                    '${AppConstants.featureNames[f] ?? f}'
-                    '${override == null ? ' (افتراضي)' : ''}',
-                    style: const TextStyle(color: _darkText),
-                  ),
-                  value: override ?? false,
-                  activeColor: _gold,
-                  onChanged: (v) async {
-                    await store.setGroupFeatures(conv.id, feature: f, value: v);
-                  },
+                // القيمة الفعلية: الـ override لو موجود، وإلا القيمة
+                // العامة — السويتش كان بيعرض الـ override بس، فمجموعة
+                // من غير override كانت بتبان مطفية حتى لو الميزة
+                // مفتوحة عالمياً وفعّالة فيها فعلاً.
+                final globalOn = store.globalFeatures[f] ?? true;
+                final effective = (override ?? true) && globalOn;
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SwitchListTile(
+                      title: Text(
+                        '${AppConstants.featureNames[f] ?? f}'
+                        '${override == null ? ' (افتراضي)' : ''}',
+                        style: TextStyle(color: _txtC(context)),
+                      ),
+                      subtitle: Text(
+                        override == null
+                            ? (globalOn
+                                ? 'مفتوحة عالمياً ✅'
+                                : 'مقفولة عالمياً 🔒')
+                            : (effective ? 'مفتوحة هنا ✅' : 'مقفولة هنا 🔒'),
+                        style: TextStyle(color: _mutC(context), fontSize: 12),
+                      ),
+                      value: effective,
+                      activeColor: _gold,
+                      onChanged: (v) async {
+                        await store.setGroupFeatures(conv.id,
+                            feature: f, value: v);
+                      },
+                    ),
+                    // إعادة للافتراضي: بتمسح الـ override خالص فالمجموعة
+                    // ترجع تتبع الإعداد العام — المسح بيتحفظ بـ saveOnly.
+                    if (override != null)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 16, bottom: 4),
+                        child: TextButton(
+                          onPressed: () async {
+                            conv.featureOverrides.remove(f);
+                            await store.saveOnly();
+                          },
+                          child: const Text('إعادة للافتراضي ↩️',
+                              style: TextStyle(color: _gold, fontSize: 12)),
+                        ),
+                      ),
+                  ],
                 );
               }),
               Row(
@@ -1984,13 +2391,16 @@ class _GroupsTab extends StatelessWidget {
                           style: const TextStyle(color: Colors.amber)),
                     ),
                   if (!conv.isGlobal) const SizedBox(width: 8),
-                  OutlinedButton(
-                    onPressed: () async {
-                      await store.deleteConversation(conv.id);
-                    },
-                    child: const Text('🗑️ حذف المجموعة',
-                        style: TextStyle(color: Colors.red)),
-                  ),
+                  // الشات العالمي محمي من الحذف نهائياً (مفيش طريقة
+                  // ترجّعه غير مسح كل البيانات)، فزرار الحذف مخفي عنه.
+                  if (!conv.isGlobal)
+                    OutlinedButton(
+                      onPressed: () async {
+                        await store.deleteConversation(conv.id);
+                      },
+                      child: const Text('🗑️ حذف المجموعة',
+                          style: TextStyle(color: Colors.red)),
+                    ),
                 ],
               ),
             ],
@@ -2003,6 +2413,9 @@ class _GroupsTab extends StatelessWidget {
 
 // ================= التذاكر =================
 
+/// تبويب «التذاكر»: قايمة تذاكر الدعم كلها — المشرف يقدر يرد
+/// عليها ويقفلها، والأدمن كمان يحوّلها لمشرف تاني. الضغطة على
+/// تذكرة بتفتح تفاصيلها (شاشة مستقلة فيها المحادثة مع المستخدم).
 class _TicketsTab extends StatelessWidget {
   const _TicketsTab({required this.store});
 
@@ -2012,8 +2425,8 @@ class _TicketsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final tickets = store.tickets;
     if (tickets.isEmpty) {
-      return const Center(
-        child: Text('مفيش تذاكر دلوقتي.', style: TextStyle(color: _darkMuted)),
+      return Center(
+        child: Text('مفيش تذاكر دلوقتي.', style: TextStyle(color: _mutC(context))),
       );
     }
     return ListView.builder(
@@ -2023,26 +2436,31 @@ class _TicketsTab extends StatelessWidget {
         final t = tickets[index];
         final owner = store.userById(t.userId);
         return Card(
-          color: _darkCard,
+          color: _cardC(context),
           margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           child: ListTile(
             leading: CircleAvatar(
-              backgroundColor:
-                  t.category == 'اعتراض على الحظر' ? Colors.red : _gold,
+              backgroundColor: t.category == 'اعتراض على الحظر'
+                  ? Colors.red
+                  : t.category == 'طلب ميزة'
+                      ? Colors.amber
+                      : _gold,
               child: Icon(
                 t.category == 'اعتراض على الحظر'
                     ? Icons.block
-                    : Icons.support_agent,
+                    : t.category == 'طلب ميزة'
+                        ? Icons.lock_open
+                        : Icons.support_agent,
                 color: Colors.black,
               ),
             ),
-            title: Text(t.title, style: const TextStyle(color: _darkText)),
+            title: Text(t.title, style: TextStyle(color: _txtC(context))),
             subtitle: Text(
               '${t.userName} • ${ticketStatusLabel(t.status)}'
               '${t.category != null ? ' • ${t.category}' : ''}'
               '${owner.isCurrentlyBanned ? ' • 🚫 صاحبها محظور' : ''}'
               '${t.assignedToName != null ? ' • عند: ${t.assignedToName}' : ''}',
-              style: const TextStyle(color: _darkMuted),
+              style: TextStyle(color: _mutC(context)),
             ),
             trailing: const Icon(Icons.chevron_left, color: _gold),
             onTap: () {
@@ -2061,6 +2479,9 @@ class _TicketsTab extends StatelessWidget {
 
 // ================= البلاغات =================
 
+/// تبويب «البلاغات»: قايمة البلاغات المعلّقة على رسايل أو مستخدمين
+/// — الحل بيكون حذف الرسالة أو حظر المُبلَّغ عنه أو «تمت المراجعة»،
+/// ومع كل حل ممكن رد اختياري بيوصل للمُبلِّغ هو بس.
 class _ReportsTab extends StatelessWidget {
   const _ReportsTab({required this.store});
 
@@ -2111,12 +2532,156 @@ class _ReportsTab extends StatelessWidget {
     );
   }
 
+  /// حوار كل إمكانيات الحظر من البلاغ نفسه: نوع الحظر (مؤقت على
+  /// الحساب / دائم على الحساب / حظر جهاز شامل)، ومدة الحظر المؤقت،
+  /// وسبب الحظر، وخيار قفل الدعم على المحظور، ورد اختياري للمُبلِّغ.
+  /// بعد التأكيد بيتنفذ الحظر ويتحل البلاغ بنفس القرار.
+  Future<void> _showBanOptionsDialog(BuildContext context, Report report) async {
+    // نوع الحظر: 'temp' مؤقت على الحساب، 'perm' دائم على الحساب،
+    // 'device' حظر شامل على جهاز المُبلَّغ عنه.
+    String banKind = 'temp';
+    // مدة الحظر بالأيام — null يعني دائم (متاحة للمؤقت ولحظر الجهاز).
+    int? durDays = 7;
+    bool blockSupport = false;
+    final reasonCtrl =
+        TextEditingController(text: 'بلاغ مقبول: ${report.reason}');
+    final replyCtrl = TextEditingController();
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: Text('حظر ${report.targetUserName} 🚫'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('نوع الحظر:',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                RadioListTile<String>(
+                  value: 'temp',
+                  groupValue: banKind,
+                  onChanged: (v) => setState(() => banKind = v!),
+                  title: const Text('مؤقت على الحساب ⏱️'),
+                  subtitle: const Text('الحساب يتقفل مدة ويرجع لوحده'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+                RadioListTile<String>(
+                  value: 'perm',
+                  groupValue: banKind,
+                  onChanged: (v) => setState(() => banKind = v!),
+                  title: const Text('دائم على الحساب 🔒'),
+                  subtitle:
+                      const Text('الحساب يتقفل نهائياً لحد ما تفكه يدوياً'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+                RadioListTile<String>(
+                  value: 'device',
+                  groupValue: banKind,
+                  onChanged: (v) => setState(() => banKind = v!),
+                  title: const Text('حظر جهاز شامل 📵'),
+                  subtitle: const Text(
+                      'الجهاز كله ما يفتحش التطبيق حتى بحساب جديد'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+                if (banKind != 'perm') ...[
+                  const SizedBox(height: 8),
+                  const Text('مدة الحظر:',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final d in <MapEntry<String, int?>>[
+                        const MapEntry('24 ساعة', 1),
+                        const MapEntry('7 أيام', 7),
+                        const MapEntry('30 يوم', 30),
+                        const MapEntry('دائم', null),
+                      ])
+                        ChoiceChip(
+                          label: Text(d.key),
+                          selected: durDays == d.value,
+                          onSelected: (_) => setState(() => durDays = d.value),
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: reasonCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'سبب الحظر',
+                    border: OutlineInputBorder(),
+                  ),
+                  maxLines: 2,
+                ),
+                if (banKind != 'device')
+                  CheckboxListTile(
+                    value: blockSupport,
+                    onChanged: (v) => setState(() => blockSupport = v ?? false),
+                    title: const Text('امنعه من التواصل مع الدعم 🚫🎧'),
+                    subtitle: const Text(
+                        'المحظور ما يعرفش يكلّم الدعم ولا يبعت اعتراض'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: replyCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'ردك للمُبلِّغ (اختياري — بيظهر له هو بس)',
+                    border: OutlineInputBorder(),
+                  ),
+                  maxLines: 2,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(null),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              onPressed: () => Navigator.of(ctx).pop({
+                'kind': banKind,
+                'days': durDays,
+                'reason': reasonCtrl.text,
+                'blockSupport': blockSupport,
+                'reply': replyCtrl.text,
+              }),
+              child: const Text('تأكيد الحظر 🚫'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result == null) return;
+    final kind = result['kind'] as String;
+    final days = result['days'] as int?;
+    await store.resolveReport(
+      report.id,
+      decision: 'ban',
+      banReason: (result['reason'] as String).trim().isEmpty
+          ? 'بلاغ مقبول من الأدمن'
+          : (result['reason'] as String).trim(),
+      adminReply: result['reply'] as String,
+      banDurationDays: kind == 'perm' ? null : days,
+      blockSupport: result['blockSupport'] as bool,
+      banDevice: kind == 'device',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final reports = store.reports;
     if (reports.isEmpty) {
-      return const Center(
-        child: Text('مفيش بلاغات دلوقتي.', style: TextStyle(color: _darkMuted)),
+      return Center(
+        child: Text('مفيش بلاغات دلوقتي.', style: TextStyle(color: _mutC(context))),
       );
     }
     return ListView.builder(
@@ -2132,22 +2697,22 @@ class _ReportsTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('من: ${r.reporterName}',
-                  style: const TextStyle(color: _darkText)),
+                  style: TextStyle(color: _txtC(context))),
               Text('السبب: ${r.reason}',
-                  style: const TextStyle(color: _darkText)),
+                  style: TextStyle(color: _txtC(context))),
               if (r.description != null && r.description!.isNotEmpty)
                 Text('المشكلة: ${r.description}',
-                    style: const TextStyle(color: _darkText)),
+                    style: TextStyle(color: _txtC(context))),
               if (r.messageText != null)
                 Text('نص الرسالة: "${r.messageText}"',
-                    style: const TextStyle(color: _darkMuted)),
+                    style: TextStyle(color: _mutC(context))),
               Text(
                 'الحالة: ${pending ? 'معلّق ⏳' : 'تمت المراجعة — ${r.actionTaken ?? ''}'}',
                 style: const TextStyle(color: _goldLight),
               ),
               if (!pending && r.adminReply != null)
                 Text('ردك للمُبلِّغ: ${r.adminReply}',
-                    style: const TextStyle(color: _darkMuted)),
+                    style: TextStyle(color: _mutC(context))),
               if (pending)
                 Row(
                   children: [
@@ -2164,8 +2729,10 @@ class _ReportsTab extends StatelessWidget {
                     if (r.targetType != 'general')
                       ElevatedButton(
                         onPressed: () async {
-                          await _resolveWithReply(context, r, 'ban',
-                              banReason: 'بلاغ مقبول من الأدمن');
+                          // كل إمكانيات الحظر بتظهر من البلاغ نفسه:
+                          // مؤقت/دائم على الحساب أو حظر جهاز شامل،
+                          // مع سبب الحظر وخيار قفل الدعم على المحظور.
+                          await _showBanOptionsDialog(context, r);
                         },
                         style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.red),
@@ -2215,6 +2782,8 @@ class _NotificationsTab extends StatefulWidget {
   State<_NotificationsTab> createState() => _NotificationsTabState();
 }
 
+/// حالة تبويب الإشعارات: نموذج إرسال إشعار جديد (عنوان + نص +
+/// المستلم) + تبويبا «إشعاراتي» و«إشعارات الإدارة».
 class _NotificationsTabState extends State<_NotificationsTab> {
   final _titleCtrl = TextEditingController();
   final _bodyCtrl = TextEditingController();
@@ -2224,7 +2793,25 @@ class _NotificationsTabState extends State<_NotificationsTab> {
 
   ChatStore get store => widget.store;
 
+  /// هل اللي داخل يقدر يحذف إشعارات؟ المالك والأدمن بس —
+  /// المشرف بيشوف الإشعارات من غير حذف.
   bool get _canDelete => isAdminUser(store.me);
+
+  /// هل اللي داخل يقدر يبعت بث (للكل) أو إشعار إجباري؟ المالك
+  /// والأدمن بس — المشرف بيبعت لشخص محدد بس ومن غير إجباري.
+  bool get _canBroadcast =>
+      canBroadcast(store.me.role, store.rolePermissions);
+
+  @override
+  void initState() {
+    super.initState();
+    // اللي مش مسموح له بالبث (المشرف) ما يبعتش للكل أصلاً —
+    // فالافتراضي عنده أول مستخدم بدل «للكل» (قيمة الـ Dropdown
+    // لازم تكون من العناصر المعروضة).
+    if (!_canBroadcast && store.users.isNotEmpty) {
+      _targetUserId = store.users.first.id;
+    }
+  }
 
   @override
   void dispose() {
@@ -2237,36 +2824,51 @@ class _NotificationsTabState extends State<_NotificationsTab> {
   Widget build(BuildContext context) {
     final notifications = store.notifications;
     final unread = notifications.where((n) => !n.isRead).length;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'الإشعارات: ${notifications.length} • غير مقروء: $unread',
-                  style: const TextStyle(
-                      color: _darkText, fontWeight: FontWeight.bold),
+    // قيمة المستلم في القائمة: «للكل» (null) للبث بس، وأول مستخدم
+    // للي مش مسموح له بالبث — عشان قيمة الـ Dropdown لازم تكون
+    // من العناصر المعروضة.
+    final targetValue = _targetUserId ??
+        (_canBroadcast
+            ? null
+            : (store.users.isNotEmpty ? store.users.first.id : null));
+    // التبويب كله بيسكرول (النماذج + القايمة) — قبل كده كان Column
+    // ثابت بقايمة Expanded جواه، فعلى الشاشات القصيرة كان بيعمل
+    // overflow والنماذج بتطلع برّه الشاشة.
+    return SingleChildScrollView(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'الإشعارات: ${notifications.length} • غير مقروء: $unread',
+                    style: TextStyle(
+                        color: _txtC(context), fontWeight: FontWeight.bold),
+                  ),
                 ),
-              ),
-              TextButton(
-                onPressed: () async => store.markAllNotificationsRead(),
-                child: const Text('تعليم الكل كمقروء',
-                    style: TextStyle(color: _gold)),
-              ),
+                TextButton(
+                  // التبويب بيعرض كل إشعارات التطبيق مش الشخصية بس،
+                  // فالزرار بيعلم الكل (القديم كان بيعلم الشخصية بس
+                  // والعداد بيفضل > 0 والزرار يبان مش شغال).
+                  onPressed: () async =>
+                      store.markAllAdminNotificationsRead(),
+                  child: const Text('تعليم الكل كمقروء',
+                      style: TextStyle(color: _gold)),
+                ),
               if (_canDelete)
                 TextButton(
                   onPressed: () async {
                     final ok = await showDialog<bool>(
                       context: context,
                       builder: (ctx) => AlertDialog(
-                        backgroundColor: _darkCard,
+                        backgroundColor: _cardC(context),
                         title: const Text('حذف كل الإشعارات؟',
                             style: TextStyle(color: _gold)),
-                        content: const Text(
+                        content: Text(
                           'هتمسح كل إشعارات التطبيق نهائياً.',
-                          style: TextStyle(color: _darkText),
+                          style: TextStyle(color: _txtC(context)),
                         ),
                         actions: [
                           TextButton(
@@ -2306,50 +2908,58 @@ class _NotificationsTabState extends State<_NotificationsTab> {
             children: [
               TextField(
                 controller: _titleCtrl,
-                style: const TextStyle(color: _darkText),
-                decoration: const InputDecoration(
+                style: TextStyle(color: _txtC(context)),
+                decoration: InputDecoration(
                   labelText: 'عنوان الإشعار',
-                  labelStyle: TextStyle(color: _darkMuted),
+                  labelStyle: TextStyle(color: _mutC(context)),
                 ),
               ),
               TextField(
                 controller: _bodyCtrl,
-                style: const TextStyle(color: _darkText),
-                decoration: const InputDecoration(
+                style: TextStyle(color: _txtC(context)),
+                decoration: InputDecoration(
                   labelText: 'نص الإشعار',
-                  labelStyle: TextStyle(color: _darkMuted),
+                  labelStyle: TextStyle(color: _mutC(context)),
                 ),
               ),
               const SizedBox(height: 8),
-              DropdownButton<String?>(
-                value: _targetUserId,
-                dropdownColor: _darkCard,
-                style: const TextStyle(color: _darkText),
-                isExpanded: true,
-                items: [
-                  const DropdownMenuItem(
-                      value: null, child: Text('👥 للتطبيق كله')),
-                  const DropdownMenuItem(
-                      value: '__staff__',
-                      child: Text('👑 للطاقم بس (المشرفين والمالك)')),
-                  ...store.users.map((u) => DropdownMenuItem(
-                        value: u.id,
-                        child: Text('👤 ${u.name} (@${u.username})'),
-                      )),
-                ],
-                onChanged: (v) => setState(() => _targetUserId = v),
-              ),
-              SwitchListTile(
-                title: const Text('إشعار إجباري 📢',
-                    style: TextStyle(color: _darkText)),
-                subtitle: const Text(
-                  'يظهر في نص الشاشة بملء الشاشة فوق أي حاجة لحد ما المستخدم يقراه ويأكّد.',
-                  style: TextStyle(color: _darkMuted),
+              if (targetValue != null || _canBroadcast)
+                DropdownButton<String?>(
+                  value: targetValue,
+                  dropdownColor: _cardC(context),
+                  style: TextStyle(color: _txtC(context)),
+                  isExpanded: true,
+                  items: [
+                    // «للكل» للبث بس — مخفي عن المشرف.
+                    if (_canBroadcast)
+                      const DropdownMenuItem(
+                          value: null, child: Text('👥 للتطبيق كله')),
+                    const DropdownMenuItem(
+                        value: '__staff__',
+                        child: Text('👑 للطاقم بس (المشرفين والمالك)')),
+                    ...store.users.map((u) => DropdownMenuItem(
+                          value: u.id,
+                          child: Text('👤 ${u.name} (@${u.username})'),
+                        )),
+                  ],
+                  onChanged: (v) => setState(() => _targetUserId = v),
+                )
+              else
+                Text('مفيش مستخدمين تبعت لهم.',
+                    style: TextStyle(color: _mutC(context))),
+              // الإشعار الإجباري صلاحية بث — مخفي عن المشرف.
+              if (_canBroadcast)
+                SwitchListTile(
+                  title: Text('إشعار إجباري 📢',
+                      style: TextStyle(color: _txtC(context))),
+                  subtitle: Text(
+                    'يظهر في نص الشاشة بملء الشاشة فوق أي حاجة لحد ما المستخدم يقراه ويأكّد.',
+                    style: TextStyle(color: _mutC(context)),
+                  ),
+                  value: _forced,
+                  activeColor: _gold,
+                  onChanged: (v) => setState(() => _forced = v),
                 ),
-                value: _forced,
-                activeColor: _gold,
-                onChanged: (v) => setState(() => _forced = v),
-              ),
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
@@ -2404,11 +3014,11 @@ class _NotificationsTabState extends State<_NotificationsTab> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SwitchListTile(
-                title: const Text('قفل الإشعارات عن الكل 🔇',
-                    style: TextStyle(color: _darkText)),
-                subtitle: const Text(
+                title: Text('قفل الإشعارات عن الكل 🔇',
+                    style: TextStyle(color: _txtC(context))),
+                subtitle: Text(
                   'محدش من المستخدمين هيوصله إشعارات عادية (الإجباري وإشعارات الإدارة بيوصلوا دايماً).',
-                  style: TextStyle(color: _darkMuted),
+                  style: TextStyle(color: _mutC(context)),
                 ),
                 value: store.adminNotificationsOff,
                 activeColor: _gold,
@@ -2418,17 +3028,17 @@ class _NotificationsTabState extends State<_NotificationsTab> {
                       }
                     : null,
               ),
-              const Divider(color: _darkMuted),
+              Divider(color: _mutC(context)),
               const Text('قفل الإشعارات عن شخص معين:',
                   style: TextStyle(
                       color: _goldLight, fontWeight: FontWeight.bold)),
               DropdownButton<String?>(
                 value: _muteUserId,
-                dropdownColor: _darkCard,
-                style: const TextStyle(color: _darkText),
+                dropdownColor: _cardC(context),
+                style: TextStyle(color: _txtC(context)),
                 isExpanded: true,
-                hint: const Text('اختار مستخدم...',
-                    style: TextStyle(color: _darkMuted)),
+                hint: Text('اختار مستخدم...',
+                    style: TextStyle(color: _mutC(context))),
                 items: store.users
                     .map((u) => DropdownMenuItem(
                           value: u.id,
@@ -2444,10 +3054,10 @@ class _NotificationsTabState extends State<_NotificationsTab> {
                     final target = store.userById(_muteUserId!);
                     return SwitchListTile(
                       title: Text('قفل الإشعارات عن ${target.name}',
-                          style: const TextStyle(color: _darkText)),
-                      subtitle: const Text(
+                          style: TextStyle(color: _txtC(context))),
+                      subtitle: Text(
                         'الإشعارات العادية مش هتوصله (الإجباري بيوصل دايماً).',
-                        style: TextStyle(color: _darkMuted),
+                        style: TextStyle(color: _mutC(context)),
                       ),
                       value: target.notificationsMuted,
                       activeColor: _gold,
@@ -2461,21 +3071,28 @@ class _NotificationsTabState extends State<_NotificationsTab> {
                   },
                 ),
               if (!_canDelete)
-                const Text(
+                Text(
                   'المشرف بيشوف بس — القفل والحذف للأدمن والمالك.',
-                  style: TextStyle(color: _darkMuted),
+                  style: TextStyle(color: _mutC(context)),
                 ),
             ],
           ),
         ),
-        Expanded(
-          child: notifications.isEmpty
-              ? const Center(
-                  child: Text('مفيش إشعارات دلوقتي.',
-                      style: TextStyle(color: _darkMuted)),
-                )
-              : ListView.builder(
-                  itemCount: notifications.length,
+        // القايمة جوّه السكرول بتاع التبويب كله (shrinkWrap) — مفيش
+        // Expanded هنا عشان السكرول بيدّي ارتفاع مش محدود.
+        if (notifications.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Center(
+              child: Text('مفيش إشعارات دلوقتي.',
+                  style: TextStyle(color: _mutC(context))),
+            ),
+          )
+        else
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: notifications.length,
                   itemBuilder: (context, index) {
                     final n = notifications[index];
                     final isTicket =
@@ -2492,7 +3109,7 @@ class _NotificationsTabState extends State<_NotificationsTab> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(n.body,
-                              style: const TextStyle(color: _darkText)),
+                              style: TextStyle(color: _txtC(context))),
                           const SizedBox(height: 4),
                           Text(
                             '${n.time.day}/${n.time.month} '
@@ -2501,8 +3118,8 @@ class _NotificationsTabState extends State<_NotificationsTab> {
                             ' • ${n.category == 'staff' ? 'للطاقم 👑' : n.targetUserId == null ? 'للكل 👥' : 'لـ: ${store.userName(n.targetUserId!)} 👤'}'
                             '${n.isForced ? ' • إجباري 📢' : ''}'
                             '${ticket != null ? ' • تذكرة: ${ticket.title} (${ticketStatusLabel(ticket.status)})' : ''}',
-                            style: const TextStyle(
-                                color: _darkMuted, fontSize: 12),
+                            style: TextStyle(
+                                color: _mutC(context), fontSize: 12),
                           ),
                           const SizedBox(height: 8),
                           Row(
@@ -2536,12 +3153,12 @@ class _NotificationsTabState extends State<_NotificationsTab> {
                                     final ok = await showDialog<bool>(
                                       context: context,
                                       builder: (ctx) => AlertDialog(
-                                        backgroundColor: _darkCard,
+                                        backgroundColor: _cardC(context),
                                         title: const Text('حذف الإشعار؟',
                                             style: TextStyle(color: _gold)),
                                         content: Text(n.title,
-                                            style: const TextStyle(
-                                                color: _darkText)),
+                                            style: TextStyle(
+                                                color: _txtC(context))),
                                         actions: [
                                           TextButton(
                                             onPressed: () =>
@@ -2571,12 +3188,14 @@ class _NotificationsTabState extends State<_NotificationsTab> {
                       ),
                     );
                   },
-                ),
-        ),
-      ],
+          ),
+        ],
+      ),
     );
   }
 
+  /// أيقونة نوع الإشعار في قايمة إشعارات الأدمن — نوع مش معروف
+  /// بياخد الجرس الافتراضي 🔔 بدل ما يقع.
   String _kindIcon(String kind) {
     switch (kind) {
       case 'ticket':
@@ -2595,6 +3214,9 @@ class _NotificationsTabState extends State<_NotificationsTab> {
 
 // ================= الأرشيف =================
 
+/// تبويب «الأرشيف»: كل الرسايل المحفوظة/المؤرشفة في التطبيق مع
+/// بحث وفلاتر (بالمرسل أو بالمحادثة) — الأدمن يقدر يسترجع أي
+/// رسالة اتأرشفت أو يحذفها نهائياً من هنا.
 class _ArchiveTab extends StatefulWidget {
   const _ArchiveTab({required this.store});
 
@@ -2604,6 +3226,7 @@ class _ArchiveTab extends StatefulWidget {
   State<_ArchiveTab> createState() => _ArchiveTabState();
 }
 
+/// حالة تبويب الأرشيف: نص البحث + فلتر المرسل + فلتر المحادثة.
 class _ArchiveTabState extends State<_ArchiveTab> {
   String _q = '';
   String? _senderId;
@@ -2627,13 +3250,13 @@ class _ArchiveTabState extends State<_ArchiveTab> {
           child: Column(
             children: [
               TextField(
-                style: const TextStyle(color: _darkText),
+                style: TextStyle(color: _txtC(context)),
                 decoration: InputDecoration(
                   hintText: 'ابحث في كل الرسائل...',
-                  hintStyle: const TextStyle(color: _darkMuted),
+                  hintStyle: TextStyle(color: _mutC(context)),
                   prefixIcon: const Icon(Icons.search, color: _gold),
                   filled: true,
-                  fillColor: _darkCard,
+                  fillColor: _cardC(context),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: BorderSide.none,
@@ -2647,11 +3270,11 @@ class _ArchiveTabState extends State<_ArchiveTab> {
                   Expanded(
                     child: DropdownButton<String?>(
                       value: _senderId,
-                      dropdownColor: _darkCard,
-                      style: const TextStyle(color: _darkText),
+                      dropdownColor: _cardC(context),
+                      style: TextStyle(color: _txtC(context)),
                       isExpanded: true,
-                      hint: const Text('كل المستخدمين',
-                          style: TextStyle(color: _darkMuted)),
+                      hint: Text('كل المستخدمين',
+                          style: TextStyle(color: _mutC(context))),
                       items: [
                         const DropdownMenuItem(
                             value: null, child: Text('كل المستخدمين')),
@@ -2667,11 +3290,11 @@ class _ArchiveTabState extends State<_ArchiveTab> {
                   Expanded(
                     child: DropdownButton<String?>(
                       value: _convId,
-                      dropdownColor: _darkCard,
-                      style: const TextStyle(color: _darkText),
+                      dropdownColor: _cardC(context),
+                      style: TextStyle(color: _txtC(context)),
                       isExpanded: true,
-                      hint: const Text('كل المحادثات',
-                          style: TextStyle(color: _darkMuted)),
+                      hint: Text('كل المحادثات',
+                          style: TextStyle(color: _mutC(context))),
                       items: [
                         const DropdownMenuItem(
                             value: null, child: Text('كل المحادثات')),
@@ -2704,9 +3327,9 @@ class _ArchiveTabState extends State<_ArchiveTab> {
         ),
         Expanded(
           child: msgs.isEmpty
-              ? const Center(
+              ? Center(
                   child: Text('مفيش رسائل مطابقة.',
-                      style: TextStyle(color: _darkMuted)),
+                      style: TextStyle(color: _mutC(context))),
                 )
               : ListView.builder(
                   itemCount: msgs.length,
@@ -2717,19 +3340,19 @@ class _ArchiveTabState extends State<_ArchiveTab> {
                       if (c.messages.any((x) => x.id == m.id)) conv = c;
                     }
                     return Card(
-                      color: _darkCard,
+                      color: _cardC(context),
                       margin: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 4),
                       child: ListTile(
                         title: Text(
                           '${m.senderName ?? store.userName(m.senderId)}'
                           '${m.isAnonymous ? ' 🕶️ (مجهول)' : ''}: ${m.displayText}',
-                          style: const TextStyle(color: _darkText),
+                          style: TextStyle(color: _txtC(context)),
                         ),
                         subtitle: Text(
                           '${conv == null ? '' : store.displayTitle(conv)} • '
                           '${m.time.day}/${m.time.month} ${m.time.hour}:${m.time.minute.toString().padLeft(2, '0')}',
-                          style: const TextStyle(color: _darkMuted),
+                          style: TextStyle(color: _mutC(context)),
                         ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -2771,6 +3394,10 @@ class _ArchiveTabState extends State<_ArchiveTab> {
 
 // ================= المزايا =================
 
+/// تبويب «المزايا»: فتح/قفل كل ميزة على مستوى التطبيق كله أو
+/// لمستخدم معيّن، وطلبات فتح المزايا المعلّقة من المستخدمين
+/// (قبول/رفض)، وإعدادات إنشاء المجموعات والثيمات — أي تغيير
+/// هنا بيسمع فوراً عند المستخدمين.
 class _FeaturesTab extends StatelessWidget {
   const _FeaturesTab({required this.store});
 
@@ -2793,48 +3420,56 @@ class _FeaturesTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (pendingRequests.isEmpty)
-                const Text('مفيش طلبات معلّقة دلوقتي.',
-                    style: TextStyle(color: _darkMuted)),
+                Text('مفيش طلبات معلّقة دلوقتي.',
+                    style: TextStyle(color: _mutC(context))),
               ...pendingRequests.map((r) => ListTile(
                     title: Text(
                         '${r.userName} طلب "${AppConstants.featureNames[r.feature] ?? r.feature}"',
-                        style: const TextStyle(color: _darkText)),
+                        style: TextStyle(color: _txtC(context))),
                     subtitle: Text(
-                        'من ${r.createdAt.day}/${r.createdAt.month} — مستني ردك',
-                        style: const TextStyle(color: _darkMuted)),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: 'موافقة ✅',
-                          icon: const Icon(Icons.check_circle,
-                              color: Colors.green),
-                          onPressed: () async {
-                            await store.decideFeatureRequest(r.id, true);
-                          },
+                        'من ${r.createdAt.day}/${r.createdAt.month} — مستني ردك — اضغط على الصف عشان تشوف التذكرة',
+                        style: TextStyle(color: _mutC(context))),
+                    // الضغط على الصف: يفتح تذكرة الدعم المرتبطة
+                    // (فيها رسالة توضيحية كاملة وزر القرار).
+                    onTap: () async {
+                      if (r.ticketId == null) return;
+                      final ticket = store.tickets
+                          .where((t) => t.id == r.ticketId)
+                          .firstOrNull;
+                      if (ticket == null || !context.mounted) return;
+                      await Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => TicketDetailsScreen(
+                              store: store, ticket: ticket),
                         ),
-                        IconButton(
-                          tooltip: 'رفض ❌',
-                          icon: const Icon(Icons.cancel, color: Colors.red),
-                          onPressed: () async {
-                            await store.decideFeatureRequest(r.id, false);
-                          },
-                        ),
-                      ],
+                      );
+                    },
+                    trailing: TextButton.icon(
+                      onPressed: () async {
+                        await showFeatureRequestDecisionDialog(
+                            context, store, r);
+                      },
+                      icon: const Icon(Icons.reply, color: _gold),
+                      label: const Text('الرد 💬',
+                          style: TextStyle(color: _gold)),
                     ),
                   )),
               if (decidedRequests.isNotEmpty) ...[
-                const Divider(color: _darkMuted),
+                Divider(color: _mutC(context)),
                 ...decidedRequests.take(5).map((r) => ListTile(
                       dense: true,
                       title: Text(
                           '${r.userName} — ${AppConstants.featureNames[r.feature] ?? r.feature}',
                           style:
-                              const TextStyle(color: _darkMuted, fontSize: 13)),
+                              TextStyle(color: _mutC(context), fontSize: 13)),
                       trailing: Text(
-                          r.status == 'approved' ? 'اتقبل ✅' : 'اترفض ❌',
+                          r.status == 'approved'
+                              ? 'اتقبل ✅'
+                              : r.status == 'ignored'
+                                  ? 'اتجاهل ⏭️'
+                                  : 'اترفض ❌',
                           style:
-                              const TextStyle(color: _darkMuted, fontSize: 12)),
+                              TextStyle(color: _mutC(context), fontSize: 12)),
                     )),
               ],
             ],
@@ -2847,13 +3482,13 @@ class _FeaturesTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SwitchListTile(
-                title: const Text('إنشاء المجموعات مفتوح للكل',
-                    style: TextStyle(color: _darkText)),
+                title: Text('إنشاء المجموعات مفتوح للكل',
+                    style: TextStyle(color: _txtC(context))),
                 subtitle: Text(
                   (store.globalFeatures[AppConstants.featureGroups] ?? true)
                       ? 'أي مستخدم يقدر ينشئ مجموعة ✅'
                       : 'مقفول للكل 🔒 — المستخدمين يقدروا يطلبوا التفعيل',
-                  style: const TextStyle(color: _darkMuted),
+                  style: TextStyle(color: _mutC(context)),
                 ),
                 value: store.globalFeatures[AppConstants.featureGroups] ?? true,
                 activeColor: _gold,
@@ -2861,21 +3496,21 @@ class _FeaturesTab extends StatelessWidget {
                   await store.setGlobalFeature(AppConstants.featureGroups, v);
                 },
               ),
-              const Divider(color: _darkMuted),
+              Divider(color: _mutC(context)),
               const Text('مين يقدر ينشئ مجموعة؟',
                   style: TextStyle(
                       color: _goldLight, fontWeight: FontWeight.bold)),
               ...store.users.map((u) {
                 final staff = isStaffUser(u);
                 return SwitchListTile(
-                  title: Text(u.name, style: const TextStyle(color: _darkText)),
+                  title: Text(u.name, style: TextStyle(color: _txtC(context))),
                   subtitle: Text(
                     staff
                         ? 'طاقم — يقدر ينشئ مجموعات دايماً 👑'
                         : (store.hasFeature(u, AppConstants.featureGroups)
                             ? 'يقدر ينشئ مجموعات ✅'
                             : 'مقفول عنده 🔒'),
-                    style: const TextStyle(color: _darkMuted),
+                    style: TextStyle(color: _mutC(context)),
                   ),
                   value: store.hasFeature(u, AppConstants.featureGroups),
                   activeColor: _gold,
@@ -2923,10 +3558,10 @@ class _FeaturesTab extends StatelessWidget {
                 final on = store.globalFeatures[f] ?? true;
                 return SwitchListTile(
                   title: Text(AppConstants.featureNames[f] ?? f,
-                      style: const TextStyle(color: _darkText)),
+                      style: TextStyle(color: _txtC(context))),
                   subtitle: Text(
                     on ? 'مفتوحة للكل' : 'مقفولة — الأدمن يفتحها لواحد واحد',
-                    style: const TextStyle(color: _darkMuted),
+                    style: TextStyle(color: _mutC(context)),
                   ),
                   value: on,
                   activeColor: _gold,
@@ -2945,14 +3580,14 @@ class _FeaturesTab extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SwitchListTile(
-                title: const Text('متجر الثيمات مفتوح للكل',
-                    style: TextStyle(color: _darkText)),
+                title: Text('متجر الثيمات مفتوح للكل',
+                    style: TextStyle(color: _txtC(context))),
                 subtitle: Text(
                   (store.globalFeatures[AppConstants.featureCustomTheme] ??
                           true)
                       ? 'كل المستخدمين يقدروا يغيّروا لون التطبيق وشكل الفقاعات ✅'
                       : 'مقفول للكل 🔒 — المستخدم بيشوف "مقفول" ويقدر يطلب التفعيل',
-                  style: const TextStyle(color: _darkMuted),
+                  style: TextStyle(color: _mutC(context)),
                 ),
                 value: store.globalFeatures[AppConstants.featureCustomTheme] ??
                     true,
@@ -2962,21 +3597,21 @@ class _FeaturesTab extends StatelessWidget {
                       AppConstants.featureCustomTheme, v);
                 },
               ),
-              const Divider(color: _darkMuted),
+              Divider(color: _mutC(context)),
               const Text('مين يقدر يستخدم المتجر؟',
                   style: TextStyle(
                       color: _goldLight, fontWeight: FontWeight.bold)),
               ...store.users.map((u) {
                 final staff = isStaffUser(u);
                 return SwitchListTile(
-                  title: Text(u.name, style: const TextStyle(color: _darkText)),
+                  title: Text(u.name, style: TextStyle(color: _txtC(context))),
                   subtitle: Text(
                     staff
                         ? 'طاقم — المتجر مفتوح ليه دايماً 👑'
                         : (store.hasFeature(u, AppConstants.featureCustomTheme)
                             ? 'يقدر يستخدم المتجر ✅'
                             : 'المتجر مقفول عنده 🔒'),
-                    style: const TextStyle(color: _darkMuted),
+                    style: TextStyle(color: _mutC(context)),
                   ),
                   value: store.hasFeature(u, AppConstants.featureCustomTheme),
                   activeColor: _gold,
@@ -2991,11 +3626,11 @@ class _FeaturesTab extends StatelessWidget {
             ],
           ),
         ),
-        const Padding(
-          padding: EdgeInsets.all(12),
+        Padding(
+          padding: const EdgeInsets.all(12),
           child: Text(
             '💡 للتحكم في ميزة لشخص معين أو مجموعة: من تبويب "المستخدمون" (مزايا المستخدم) أو "المجموعات" (مزايا المجموعة). أي تغيير بيسمع فوراً عند المستخدم مع رسالة وإشعار "اتفتحت لك ميزة كذا".',
-            style: TextStyle(color: _darkMuted),
+            style: TextStyle(color: _mutC(context)),
           ),
         ),
       ],
@@ -3005,6 +3640,9 @@ class _FeaturesTab extends StatelessWidget {
 
 // ================= الشارات =================
 
+/// تبويب «الشارات»: إنشاء شارة جديدة (اسم/أيقونة/لون/إطار فخم
+/// والمزايا اللي بتفتحها) وتعديل وحذف الشارات، ومنح شارة
+/// لمستخدم أو سحبها منه.
 class _BadgesTab extends StatefulWidget {
   const _BadgesTab({required this.store});
 
@@ -3014,37 +3652,136 @@ class _BadgesTab extends StatefulWidget {
   State<_BadgesTab> createState() => _BadgesTabState();
 }
 
+/// حالة تبويب الشارات: نموذج إنشاء شارة جديدة (الاسم والأيقونة
+/// واللون والإطار والمزايا اللي بتفتحها).
 class _BadgesTabState extends State<_BadgesTab> {
   final _name = TextEditingController();
+  final _conditionValueCtrl = TextEditingController();
+  final _extraLimitCtrl = TextEditingController();
+  final _scroll = ScrollController();
   String _icon = '🏅';
-  final int _color = 0xFFFFA000;
+  int _color = 0xFFFFA000;
   String _shape = 'star';
   String _condition = 'manual';
   int _conditionValue = 0;
+  // مزايا الشارة (اللي بتفتحها لصاحبها) + ستايل الاسم + حد الرسايل.
+  Map<String, bool> _perks = {
+    'sendImages': false,
+    'createGroups': false,
+    'voiceMessages': false,
+    'prioritySupport': false,
+  };
+  String _nameStyle = 'normal';
+  int _extraMessageLimit = 0;
+  // معرّف الشارة اللي بتتعدل — null يعني وضع الإنشاء.
+  String? _editingId;
 
   ChatStore get store => widget.store;
+
+  /// ألوان الشارة (نفس فكرة منتقي الألوان في الإعدادات).
+  static const _badgeColors = [
+    0xFFFFA000,
+    0xFFFFC107,
+    0xFF1565C0,
+    0xFF6A1B9A,
+    0xFFC62828,
+    0xFF2E7D32,
+    0xFFE65100,
+    0xFF00897B,
+  ];
+
+  /// أسامي مزايا الشارة بالعربي (مفاتيحها زي `BadgeDef.perks`).
+  static const _perkLabels = {
+    'sendImages': 'إرسال الصور 🖼️',
+    'createGroups': 'إنشاء مجموعات 👥',
+    'voiceMessages': 'رسايل صوتية 🎤',
+    'prioritySupport': 'دعم ذو أولوية ⭐',
+  };
 
   @override
   void dispose() {
     _name.dispose();
+    _conditionValueCtrl.dispose();
+    _extraLimitCtrl.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  /// بيبني `BadgeDef` من حقول النموذج الحالية (بنفس المعرّف
+  /// لو في وضع التعديل، أو معرّف جديد لو في وضع الإنشاء).
+  BadgeDef _badgeFromForm() => BadgeDef(
+        id: _editingId ?? 'b_${DateTime.now().millisecondsSinceEpoch}',
+        name: _name.text.trim(),
+        icon: _icon,
+        colorValue: _color,
+        shape: _shape,
+        conditionType: _condition,
+        conditionValue: _conditionValue,
+        perks: {..._perks},
+        extraMessageLimit: _extraMessageLimit,
+        nameStyle: _nameStyle,
+      );
+
+  /// بيملى النموذج ببيانات شارة موجودة (وضع التعديل) وبيطلع
+  /// لأول القايمة عشان النموذج يبان.
+  void _fillBadgeForm(BadgeDef b) {
+    setState(() {
+      _editingId = b.id;
+      _name.text = b.name;
+      _icon = b.icon;
+      _color = b.colorValue;
+      _shape = b.shape;
+      _condition = b.conditionType;
+      _conditionValue = b.conditionValue;
+      _conditionValueCtrl.text = '${b.conditionValue}';
+      _perks = {...b.perks};
+      _nameStyle = b.nameStyle;
+      _extraMessageLimit = b.extraMessageLimit;
+      _extraLimitCtrl.text = '${b.extraMessageLimit}';
+    });
+    _scroll.animateTo(0,
+        duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+  }
+
+  /// بيرجع النموذج لوضع الإنشاء الفاضي.
+  void _resetBadgeForm() {
+    setState(() {
+      _editingId = null;
+      _name.clear();
+      _icon = '🏅';
+      _color = 0xFFFFA000;
+      _shape = 'star';
+      _condition = 'manual';
+      _conditionValue = 0;
+      _conditionValueCtrl.clear();
+      _perks = {
+        'sendImages': false,
+        'createGroups': false,
+        'voiceMessages': false,
+        'prioritySupport': false,
+      };
+      _nameStyle = 'normal';
+      _extraMessageLimit = 0;
+      _extraLimitCtrl.clear();
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     return ListView(
+      controller: _scroll,
       padding: const EdgeInsets.symmetric(vertical: 8),
       children: [
         _DarkCard(
-          title: '➕ إنشاء شارة جديدة',
+          title: _editingId == null ? '➕ إنشاء شارة جديدة' : '✏️ تعديل شارة',
           child: Column(
             children: [
               TextField(
                 controller: _name,
-                style: const TextStyle(color: _darkText),
-                decoration: const InputDecoration(
+                style: TextStyle(color: _txtC(context)),
+                decoration: InputDecoration(
                   labelText: 'اسم الشارة',
-                  labelStyle: TextStyle(color: _darkMuted),
+                  labelStyle: TextStyle(color: _mutC(context)),
                 ),
               ),
               Row(
@@ -3052,8 +3789,8 @@ class _BadgesTabState extends State<_BadgesTab> {
                   Expanded(
                     child: DropdownButton<String>(
                       value: _icon,
-                      dropdownColor: _darkCard,
-                      style: const TextStyle(color: _darkText),
+                      dropdownColor: _cardC(context),
+                      style: TextStyle(color: _txtC(context)),
                       isExpanded: true,
                       items: const ['🏅', '⭐', '👑', '🛡️', '🔥', '✅', '🎖️']
                           .map(
@@ -3065,8 +3802,8 @@ class _BadgesTabState extends State<_BadgesTab> {
                   Expanded(
                     child: DropdownButton<String>(
                       value: _shape,
-                      dropdownColor: _darkCard,
-                      style: const TextStyle(color: _darkText),
+                      dropdownColor: _cardC(context),
+                      style: TextStyle(color: _txtC(context)),
                       isExpanded: true,
                       items: const [
                         DropdownMenuItem(value: 'star', child: Text('نجمة')),
@@ -3084,8 +3821,8 @@ class _BadgesTabState extends State<_BadgesTab> {
                   Expanded(
                     child: DropdownButton<String>(
                       value: _condition,
-                      dropdownColor: _darkCard,
-                      style: const TextStyle(color: _darkText),
+                      dropdownColor: _cardC(context),
+                      style: TextStyle(color: _txtC(context)),
                       isExpanded: true,
                       items: const [
                         DropdownMenuItem(
@@ -3103,11 +3840,12 @@ class _BadgesTabState extends State<_BadgesTab> {
                     SizedBox(
                       width: 90,
                       child: TextField(
-                        style: const TextStyle(color: _darkText),
+                        controller: _conditionValueCtrl,
+                        style: TextStyle(color: _txtC(context)),
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'القيمة',
-                          labelStyle: TextStyle(color: _darkMuted),
+                          labelStyle: TextStyle(color: _mutC(context)),
                         ),
                         onChanged: (v) =>
                             _conditionValue = int.tryParse(v) ?? 0,
@@ -3115,25 +3853,122 @@ class _BadgesTabState extends State<_BadgesTab> {
                     ),
                 ],
               ),
+              // منتقي لون الشارة (دواير ملونة زي منتقي الإعدادات).
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text('لون الشارة:',
+                    style: TextStyle(color: _txtC(context))),
+              ),
+              Wrap(
+                spacing: 8,
+                children: _badgeColors.map((c) {
+                  return GestureDetector(
+                    onTap: () => setState(() => _color = c),
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: Color(c),
+                        shape: BoxShape.circle,
+                        border: _color == c
+                            ? Border.all(color: _gold, width: 3)
+                            : null,
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+              // مزايا الشارة: اللي بتفتحها لصاحبها.
               const SizedBox(height: 8),
-              ElevatedButton(
-                onPressed: () async {
-                  if (_name.text.trim().isEmpty) return;
-                  await store.createBadge(BadgeDef(
-                    id: 'b_${DateTime.now().millisecondsSinceEpoch}',
-                    name: _name.text.trim(),
-                    icon: _icon,
-                    colorValue: _color,
-                    shape: _shape,
-                    conditionType: _condition,
-                    conditionValue: _conditionValue,
-                  ));
-                  _name.clear();
-                  setState(() {});
-                },
-                style: ElevatedButton.styleFrom(backgroundColor: _gold),
-                child: const Text('إنشاء الشارة',
-                    style: TextStyle(color: Colors.black)),
+              const Align(
+                alignment: Alignment.centerRight,
+                child: Text('المزايا اللي بتفتحها الشارة:',
+                    style: TextStyle(
+                        color: _goldLight, fontWeight: FontWeight.bold)),
+              ),
+              ..._perkLabels.entries.map((e) => CheckboxListTile(
+                    title: Text(e.value,
+                        style: TextStyle(color: _txtC(context))),
+                    value: _perks[e.key] ?? false,
+                    activeColor: _gold,
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    onChanged: (v) =>
+                        setState(() => _perks[e.key] = v ?? false),
+                  )),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButton<String>(
+                      value: _nameStyle,
+                      dropdownColor: _cardC(context),
+                      style: TextStyle(color: _txtC(context)),
+                      isExpanded: true,
+                      items: const [
+                        DropdownMenuItem(
+                            value: 'normal', child: Text('اسم عادي')),
+                        DropdownMenuItem(
+                            value: 'gold', child: Text('اسم ذهبي')),
+                        DropdownMenuItem(
+                            value: 'glow', child: Text('اسم متوهج')),
+                      ],
+                      onChanged: (v) =>
+                          setState(() => _nameStyle = v ?? 'normal'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    width: 130,
+                    child: TextField(
+                      controller: _extraLimitCtrl,
+                      style: TextStyle(color: _txtC(context)),
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: 'رسايل إضافية/دقيقة',
+                        labelStyle: TextStyle(color: _mutC(context)),
+                      ),
+                      onChanged: (v) =>
+                          _extraMessageLimit = int.tryParse(v) ?? 0,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () async {
+                        if (_name.text.trim().isEmpty) return;
+                        if (_editingId == null) {
+                          await store.createBadge(_badgeFromForm());
+                        } else {
+                          await store.updateBadge(_badgeFromForm());
+                        }
+                        _resetBadgeForm();
+                      },
+                      style:
+                          ElevatedButton.styleFrom(backgroundColor: _gold),
+                      child: Text(
+                        _editingId == null
+                            ? 'إنشاء الشارة'
+                            : 'حفظ التعديلات 💾',
+                        style: const TextStyle(color: Colors.black),
+                      ),
+                    ),
+                  ),
+                  if (_editingId != null) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: _resetBadgeForm,
+                        child: const Text('إلغاء التعديل',
+                            style: TextStyle(color: Colors.white)),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ],
           ),
@@ -3146,7 +3981,7 @@ class _BadgesTabState extends State<_BadgesTab> {
               children: [
                 Text(
                   'المزايا المرتبطة: ${b.perks.entries.where((e) => e.value).map((e) => AppConstants.featureNames[e.key] ?? e.key).join('، ')}',
-                  style: const TextStyle(color: _darkMuted),
+                  style: TextStyle(color: _mutC(context)),
                 ),
                 const SizedBox(height: 8),
                 Row(
@@ -3157,7 +3992,7 @@ class _BadgesTabState extends State<_BadgesTab> {
                           final userId = await showDialog<String>(
                             context: context,
                             builder: (ctx) => SimpleDialog(
-                              backgroundColor: _darkCard,
+                              backgroundColor: _cardC(context),
                               title: const Text('منح الشارة لـ...',
                                   style: TextStyle(color: _gold)),
                               children: store.users
@@ -3165,8 +4000,8 @@ class _BadgesTabState extends State<_BadgesTab> {
                                         onPressed: () =>
                                             Navigator.of(ctx).pop(u.id),
                                         child: Text(u.name,
-                                            style: const TextStyle(
-                                                color: _darkText)),
+                                            style: TextStyle(
+                                                color: _txtC(context))),
                                       ))
                                   .toList(),
                             ),
@@ -3186,7 +4021,7 @@ class _BadgesTabState extends State<_BadgesTab> {
                           final userId = await showDialog<String>(
                             context: context,
                             builder: (ctx) => SimpleDialog(
-                              backgroundColor: _darkCard,
+                              backgroundColor: _cardC(context),
                               title: const Text('سحب الشارة من...',
                                   style: TextStyle(color: _gold)),
                               children: store.users
@@ -3195,8 +4030,8 @@ class _BadgesTabState extends State<_BadgesTab> {
                                         onPressed: () =>
                                             Navigator.of(ctx).pop(u.id),
                                         child: Text(u.name,
-                                            style: const TextStyle(
-                                                color: _darkText)),
+                                            style: TextStyle(
+                                                color: _txtC(context))),
                                       ))
                                   .toList(),
                             ),
@@ -3206,6 +4041,16 @@ class _BadgesTabState extends State<_BadgesTab> {
                           }
                         },
                         child: const Text('سحب من مستخدم',
+                            style: TextStyle(color: Colors.white)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton(
+                        // تعديل الشارة: بيملى النموذج اللي فوق ببياناتها
+                        // والحفظ بيكون بـ updateBadge (نفس المعرّف).
+                        onPressed: () => _fillBadgeForm(b),
+                        child: const Text('تعديل ✏️',
                             style: TextStyle(color: Colors.white)),
                       ),
                     ),
@@ -3224,7 +4069,491 @@ class _BadgesTabState extends State<_BadgesTab> {
   }
 }
 
-// ================= الدعوات =================
+// ================= النقاط والمكافآت =================
+
+/// تبويب «النقاط والمكافآت»: قواعد كسب النقاط (رسالة/دخول يومي/
+/// مجموعة/شارة + حد يومي)، ولوحة المتصدرين بالنقاط مع تعديل يدوي
+/// لنقاط أي مستخدم (منح/خصم بسبب)، وإنشاء مكافآت (شارة أو ميزة)
+/// بسعر بالنقاط يقدر المستخدم يستبدلها.
+class _PointsRewardsTab extends StatefulWidget {
+  const _PointsRewardsTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  State<_PointsRewardsTab> createState() => _PointsRewardsTabState();
+}
+
+/// حالة تبويب النقاط والمكافآت: نموذج مكافأة جديدة + حقول
+/// قواعد النقاط (بتتملي من إعدادات الـ `store` الحالية).
+class _PointsRewardsTabState extends State<_PointsRewardsTab> {
+  ChatStore get store => widget.store;
+
+  // نموذج إنشاء مكافأة جديدة.
+  final _title = TextEditingController();
+  final _desc = TextEditingController();
+  final _cost = TextEditingController();
+  String _icon = '🎁';
+  String _type = 'badge'; // 'badge' = شارة، 'feature' = ميزة
+  String? _value; // معرّف الشارة أو مفتاح الميزة
+
+  // إعدادات قواعد النقاط.
+  late final TextEditingController _perMessage;
+  late final TextEditingController _dailyLogin;
+  late final TextEditingController _perGroup;
+  late final TextEditingController _perBadge;
+  late final TextEditingController _dailyCap;
+
+  @override
+  void initState() {
+    super.initState();
+    _perMessage = TextEditingController(text: '${store.pointsPerMessage}');
+    _dailyLogin = TextEditingController(text: '${store.pointsDailyLogin}');
+    _perGroup = TextEditingController(text: '${store.pointsPerGroup}');
+    _perBadge = TextEditingController(text: '${store.pointsPerBadge}');
+    _dailyCap =
+        TextEditingController(text: '${store.pointsMessageDailyCap}');
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _desc.dispose();
+    _cost.dispose();
+    _perMessage.dispose();
+    _dailyLogin.dispose();
+    _perGroup.dispose();
+    _perBadge.dispose();
+    _dailyCap.dispose();
+    super.dispose();
+  }
+
+  /// بيقرأ رقم من حقل نصي؛ لو الكتابة مش رقم بيرجّع `fallback`
+  /// بدل ما يرمي استثناء — عشان حقل فاضي أو فيه حروف ما يكسرش الحفظ.
+  int _num(TextEditingController c, int fallback) =>
+      int.tryParse(c.text.trim()) ?? fallback;
+
+  /// رسالة تأكيد/خطأ صغيرة تحت في الشاشة.
+  void _snack(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  /// وصف المكافأة اللي بتتفتح باستبدالها: اسم الشارة أو اسم الميزة
+  /// — لو الشارة اتحذفت بعد إنشاء المكافأة بيقول كده بدل ما يقع.
+  String _rewardValueLabel(Reward r) {
+    if (r.rewardType == 'badge') {
+      final badge =
+          store.badgeDefs.where((b) => b.id == r.rewardValue).firstOrNull;
+      return badge == null ? 'شارة (اتحذفت؟)' : 'شارة: ${badge.name}';
+    }
+    return 'ميزة: ${AppConstants.featureNames[r.rewardValue] ?? r.rewardValue}';
+  }
+
+  /// ديالوج تعديل نقاط مستخدم يدوياً: المقدار بالموجب منح وبالسالب
+  /// خصم، والسبب بيتسجّل مع التعديل — مقدار صفر بيتجاهل من غير
+  /// ما يعمل حاجة (ما يستهلش تسجيل).
+  Future<void> _adjustDialog(ChatUser user) async {
+    final amount = TextEditingController(text: '10');
+    final reason = TextEditingController(text: 'منحة من الأدمن');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _cardC(context),
+        title: Text(
+          'تعديل نقاط ${user.name}',
+          style: TextStyle(color: _txtC(context)),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: amount,
+              keyboardType: TextInputType.number,
+              style: TextStyle(color: _txtC(context)),
+              decoration: InputDecoration(
+                labelText: 'المقدار (موجب = منح، سالب = خصم)',
+                labelStyle: TextStyle(color: _mutC(context)),
+              ),
+            ),
+            TextField(
+              controller: reason,
+              style: TextStyle(color: _txtC(context)),
+              decoration: InputDecoration(
+                labelText: 'السبب',
+                labelStyle: TextStyle(color: _mutC(context)),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('تنفيذ'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final delta = int.tryParse(amount.text.trim()) ?? 0;
+    if (delta == 0) return;
+    final why =
+        reason.text.trim().isEmpty ? 'تعديل من الأدمن' : reason.text.trim();
+    await store.adjustPoints(user.id, delta, why);
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sortedUsers = [...store.users]
+      ..sort((a, b) => b.points.compareTo(a.points));
+    final valueOptions = _type == 'badge'
+        ? store.badgeDefs
+            .map((b) => (value: b.id, label: b.name))
+            .toList()
+        : AppConstants.featureNames.entries
+            .map((e) => (value: e.key, label: e.value))
+            .toList();
+    final effectiveValue =
+        valueOptions.any((o) => o.value == _value) ? _value : null;
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      children: [
+        _DarkCard(
+          title: '⚙️ قواعد النقاط',
+          child: Column(
+            children: [
+              _numberField(_perMessage, 'نقاط كل رسالة'),
+              _numberField(_dailyLogin, 'مكافأة الدخول اليومي'),
+              _numberField(_perGroup, 'نقاط إنشاء مجموعة'),
+              _numberField(_perBadge, 'نقاط الحصول على شارة'),
+              _numberField(_dailyCap, 'أقصى نقاط رسايل في اليوم'),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () async {
+                    await store.setPointsSettings(
+                      perMessage: _num(_perMessage, store.pointsPerMessage),
+                      dailyLogin: _num(_dailyLogin, store.pointsDailyLogin),
+                      perGroup: _num(_perGroup, store.pointsPerGroup),
+                      perBadge: _num(_perBadge, store.pointsPerBadge),
+                      dailyCap:
+                          _num(_dailyCap, store.pointsMessageDailyCap),
+                    );
+                    _snack('قواعد النقاط اتحفظت ✅');
+                  },
+                  child: const Text('حفظ القواعد 💾'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        _DarkCard(
+          title: '➕ إنشاء مكافأة جديدة',
+          child: Column(
+            children: [
+              TextField(
+                controller: _title,
+                style: TextStyle(color: _txtC(context)),
+                decoration: InputDecoration(
+                  labelText: 'اسم المكافأة',
+                  labelStyle: TextStyle(color: _mutC(context)),
+                ),
+              ),
+              TextField(
+                controller: _desc,
+                style: TextStyle(color: _txtC(context)),
+                decoration: InputDecoration(
+                  labelText: 'وصف قصير (اختياري)',
+                  labelStyle: TextStyle(color: _mutC(context)),
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _cost,
+                      keyboardType: TextInputType.number,
+                      style: TextStyle(color: _txtC(context)),
+                      decoration: InputDecoration(
+                        labelText: 'التكلفة بالنقاط',
+                        labelStyle: TextStyle(color: _mutC(context)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButton<String>(
+                      value: _icon,
+                      dropdownColor: _cardC(context),
+                      style: TextStyle(color: _txtC(context)),
+                      isExpanded: true,
+                      items: const ['🎁', '⭐', '🏅', '👑', '🎤', '🖼️', '💎', '🔥']
+                          .map((e) =>
+                              DropdownMenuItem(value: e, child: Text(e)))
+                          .toList(),
+                      onChanged: (v) => setState(() => _icon = v ?? '🎁'),
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButton<String>(
+                      value: _type,
+                      dropdownColor: _cardC(context),
+                      style: TextStyle(color: _txtC(context)),
+                      isExpanded: true,
+                      items: const [
+                        DropdownMenuItem(value: 'badge', child: Text('شارة 🏅')),
+                        DropdownMenuItem(value: 'feature', child: Text('ميزة 🔓')),
+                      ],
+                      onChanged: (v) => setState(() {
+                        _type = v ?? 'badge';
+                        _value = null;
+                      }),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButton<String>(
+                      value: effectiveValue,
+                      hint: Text(
+                        'اختار...',
+                        style: TextStyle(color: _mutC(context)),
+                      ),
+                      dropdownColor: _cardC(context),
+                      style: TextStyle(color: _txtC(context)),
+                      isExpanded: true,
+                      items: valueOptions
+                          .map((o) => DropdownMenuItem(
+                              value: o.value, child: Text(o.label)))
+                          .toList(),
+                      onChanged: (v) => setState(() => _value = v),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: () async {
+                    final title = _title.text.trim();
+                    final cost = int.tryParse(_cost.text.trim()) ?? 0;
+                    if (title.isEmpty || cost <= 0 || _value == null) {
+                      _snack('كمّل البيانات: الاسم والتكلفة والشارة/الميزة ⚠️');
+                      return;
+                    }
+                    final ok = await store.createReward(
+                      Reward(
+                        id: 'r_${DateTime.now().millisecondsSinceEpoch}',
+                        title: title,
+                        description: _desc.text.trim(),
+                        icon: _icon,
+                        cost: cost,
+                        rewardType: _type,
+                        rewardValue: _value!,
+                      ),
+                    );
+                    if (!ok) {
+                      _snack('مش قادر أنشئ المكافأة — اتأكد من الصلاحية ⚠️');
+                      return;
+                    }
+                    _title.clear();
+                    _desc.clear();
+                    _cost.clear();
+                    setState(() => _value = null);
+                    _snack('المكافأة اتضافت 🎁');
+                  },
+                  child: const Text('إنشاء المكافأة 🎁'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        _DarkCard(
+          title: '🎁 المكافآت (${store.rewards.length})',
+          child: store.rewards.isEmpty
+              ? Text(
+                  'لسه مفيش مكافآت — أنشئ أول واحدة من فوق 👆',
+                  style: TextStyle(color: _mutC(context)),
+                )
+              : Column(
+                  children: [
+                    for (final r in store.rewards)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Text(r.icon,
+                            style: const TextStyle(fontSize: 26)),
+                        title: Text(
+                          r.title,
+                          style: TextStyle(color: _txtC(context)),
+                        ),
+                        subtitle: Text(
+                          '${r.cost} نقطة • ${_rewardValueLabel(r)}${r.isActive ? '' : ' • ⏸️ متوقفة'}',
+                          style: TextStyle(color: _mutC(context)),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Switch(
+                              value: r.isActive,
+                              activeColor: _gold,
+                              onChanged: (_) async {
+                                await store.toggleReward(r.id);
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete,
+                                  color: Colors.red),
+                              onPressed: () async {
+                                // تأكيد قبل الحذف (كانت ضغطة واحدة
+                                // بتمسح المكافأة من غير رجعة).
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    backgroundColor: _cardC(context),
+                                    title: const Text('حذف المكافأة؟',
+                                        style: TextStyle(color: _gold)),
+                                    content: Text(
+                                      'هتتحذف "${r.title}" نهائياً — والمستخدمين مش هيقدروا يستبدلوها تاني.',
+                                      style:
+                                          TextStyle(color: _txtC(context)),
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.of(ctx).pop(false),
+                                        child: const Text('إلغاء'),
+                                      ),
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.of(ctx).pop(true),
+                                        child: const Text('حذف',
+                                            style:
+                                                TextStyle(color: Colors.red)),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (ok == true) {
+                                  await store.deleteReward(r.id);
+                                  if (mounted) setState(() {});
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+        _DarkCard(
+          title: '👥 نقاط المستخدمين (المتصدرون أولاً)',
+          child: Column(
+            children: [
+              for (final u in sortedUsers)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: CircleAvatar(
+                    backgroundColor: _gold,
+                    child: Text(
+                      u.initial,
+                      style: const TextStyle(color: Colors.black),
+                    ),
+                  ),
+                  title: Text(
+                    u.name,
+                    style: TextStyle(color: _txtC(context)),
+                  ),
+                  subtitle: Text(
+                    '${u.points} نقطة • مستوى ${pointsLevel(u.points).label} ${pointsLevel(u.points).icon}',
+                    style: TextStyle(color: _mutC(context)),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.add_circle,
+                            color: Colors.green),
+                        tooltip: '+10 نقاط',
+                        onPressed: () async {
+                          await store.adjustPoints(
+                              u.id, 10, 'منحة سريعة من الأدمن');
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.remove_circle,
+                            color: Colors.red),
+                        tooltip: '-10 نقاط',
+                        onPressed: () async {
+                          await store.adjustPoints(
+                              u.id, -10, 'خصم سريع من الأدمن');
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                      IconButton(
+                        icon:
+                            Icon(Icons.edit, color: _mutC(context)),
+                        tooltip: 'تعديل مخصص',
+                        onPressed: () => _adjustDialog(u),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        _DarkCard(
+          title: '🧾 آخر الاستبدالات',
+          child: store.redemptionLog.isEmpty
+              ? Text(
+                  'لسه محدش استبدل مكافأة.',
+                  style: TextStyle(color: _mutC(context)),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final e in store.redemptionLog)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(
+                          '${store.userName(e.userId)}: ${e.reason} (${e.amount} نقطة)',
+                          style: TextStyle(color: _txtC(context)),
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  /// حقل رقم في نموذج إنشاء المكافأة (السعر بالنقاط مثلاً).
+  Widget _numberField(TextEditingController c, String label) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: TextField(
+        controller: c,
+        keyboardType: TextInputType.number,
+        style: TextStyle(color: _txtC(context)),
+        decoration: InputDecoration(
+          labelText: label,
+          labelStyle: TextStyle(color: _mutC(context)),
+          border: const OutlineInputBorder(),
+        ),
+      ),
+    );
+  }
+}
 
 // ================= الدعوات (صفحة كاملة مستقلة) =================
 
@@ -3245,6 +4574,8 @@ class _InvitesTab extends StatefulWidget {
   State<_InvitesTab> createState() => _InvitesTabState();
 }
 
+/// حالة تبويب الدعوات: نموذج كود جديد (استخدامات/انتهاء/مزايا/
+/// شارة) + الكود اللي اتولّد أخيراً عشان يتنسخ.
 class _InvitesTabState extends State<_InvitesTab> {
   final _usesCtrl = TextEditingController(text: '10');
   int? _expiryDays; // null = من غير انتهاء
@@ -3255,6 +4586,8 @@ class _InvitesTabState extends State<_InvitesTab> {
 
   ChatStore get store => widget.store;
   bool get _isSuper => store.me.role == UserRole.superAdmin;
+  /// هل الدور الحالي يقدر يدير الأكواد (إنشاء/تعديل/حذف)؟
+  /// المشرف بيشوف الأكواد بس — الإدارة للأدمن والمالك بس.
   bool get _canManage => canManageInvites(store.me.role);
 
   @override
@@ -3263,6 +4596,8 @@ class _InvitesTabState extends State<_InvitesTab> {
     super.dispose();
   }
 
+  /// اسم الشارة المربوطة بكود من معرّفها — لو اتحذفت الشارة
+  /// بعد كده بيقول «شارة محذوفة» بدل ما يعرض معرّف غريب.
   String _badgeName(String? id) {
     if (id == null) return 'من غير شارة';
     for (final b in store.badgeDefs) {
@@ -3271,6 +4606,9 @@ class _InvitesTabState extends State<_InvitesTab> {
     return 'شارة محذوفة';
   }
 
+  /// إنشاء كود دعوة جديد بالمزايا والشارة والانتهاء اللي الأدمن
+  /// اختارهم — عدد الاستخدامات أقل من 1 بيتثبّت على 1، ولو الدور
+  /// الحالي مش مسموح له بيرجع `null` وبنعرض «مش مسموح».
   Future<void> _createCode() async {
     final uses = int.tryParse(_usesCtrl.text.trim()) ?? 10;
     final code = await store.generateInviteCode(
@@ -3291,6 +4629,9 @@ class _InvitesTabState extends State<_InvitesTab> {
     setState(() => _createdCode = code.code);
   }
 
+  /// تعديل كود دعوة موجود: عدد الاستخدامات والمزايا والشارة
+  /// والانتهاء — الانتهاء فيه 3 حالات: «زي ما هو» (بنسيب التاريخ
+  /// القديم)، «من غير انتهاء» (بنمسحه)، أو عدد أيام من النهاردة.
   Future<void> _editCode(InviteCode c) async {
     final usesCtrl = TextEditingController(text: c.maxUses.toString());
     String expiryChoice = 'keep'; // keep | none | 7 | 30 | 90
@@ -3300,7 +4641,7 @@ class _InvitesTabState extends State<_InvitesTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          backgroundColor: _darkCard,
+          backgroundColor: _cardC(context),
           title: Text('تعديل ${c.code}', style: const TextStyle(color: _gold)),
           content: SingleChildScrollView(
             child: Column(
@@ -3310,17 +4651,17 @@ class _InvitesTabState extends State<_InvitesTab> {
                 TextField(
                   controller: usesCtrl,
                   keyboardType: TextInputType.number,
-                  style: const TextStyle(color: _darkText),
-                  decoration: const InputDecoration(
+                  style: TextStyle(color: _txtC(context)),
+                  decoration: InputDecoration(
                     labelText: 'عدد الاستخدامات المسموح',
-                    labelStyle: TextStyle(color: _darkMuted),
+                    labelStyle: TextStyle(color: _mutC(context)),
                   ),
                 ),
                 const SizedBox(height: 8),
                 DropdownButton<String>(
                   value: expiryChoice,
-                  dropdownColor: _darkCard,
-                  style: const TextStyle(color: _darkText),
+                  dropdownColor: _cardC(context),
+                  style: TextStyle(color: _txtC(context)),
                   isExpanded: true,
                   items: const [
                     DropdownMenuItem(
@@ -3338,8 +4679,8 @@ class _InvitesTabState extends State<_InvitesTab> {
                 ),
                 DropdownButton<String?>(
                   value: badgeId,
-                  dropdownColor: _darkCard,
-                  style: const TextStyle(color: _darkText),
+                  dropdownColor: _cardC(context),
+                  style: TextStyle(color: _txtC(context)),
                   isExpanded: true,
                   items: [
                     const DropdownMenuItem(
@@ -3352,13 +4693,13 @@ class _InvitesTabState extends State<_InvitesTab> {
                   onChanged: (v) => setDlg(() => badgeId = v),
                 ),
                 const SizedBox(height: 8),
-                const Text('المزايا اللي الكود بيفتحها:',
+                Text('المزايا اللي الكود بيفتحها:',
                     style: TextStyle(
-                        color: _darkText, fontWeight: FontWeight.bold)),
+                        color: _txtC(context), fontWeight: FontWeight.bold)),
                 ...AppConstants.featureNames.entries.map(
                   (e) => CheckboxListTile(
                     title:
-                        Text(e.value, style: const TextStyle(color: _darkText)),
+                        Text(e.value, style: TextStyle(color: _txtC(context))),
                     value: perks[e.key] ?? false,
                     activeColor: _gold,
                     onChanged: (v) => setDlg(() => perks[e.key] = v ?? false),
@@ -3398,13 +4739,15 @@ class _InvitesTabState extends State<_InvitesTab> {
     usesCtrl.dispose();
   }
 
+  /// ديالوج تأكيد عام قبل أي إجراء خطير في الدعوات (حذف/إيقاف
+  /// كود مثلاً) — بيرجّع `true` بس لو الأدمن ضغط «تأكيد».
   Future<bool> _confirm(String title, String body) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: _darkCard,
+        backgroundColor: _cardC(context),
         title: Text(title, style: const TextStyle(color: _gold)),
-        content: Text(body, style: const TextStyle(color: _darkText)),
+        content: Text(body, style: TextStyle(color: _txtC(context))),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -3436,7 +4779,7 @@ class _InvitesTabState extends State<_InvitesTab> {
             'إجمالي الاستخدامات: $totalUses • '
             'دخلوا بدعوة: ${joinedViaInvite.length} • '
             'أكواد أدمن معلّقة: ${store.oneTimeAdminCodes.length}',
-            style: const TextStyle(color: _darkText),
+            style: TextStyle(color: _txtC(context)),
           ),
         ),
         // --- إجبارية كود الدعوة: للمالك والأدمن والمشرف ---
@@ -3446,13 +4789,13 @@ class _InvitesTabState extends State<_InvitesTab> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SwitchListTile(
-                title: const Text('كود الدعوة إجباري لإنشاء حساب',
-                    style: TextStyle(color: _darkText)),
+                title: Text('كود الدعوة إجباري لإنشاء حساب',
+                    style: TextStyle(color: _txtC(context))),
                 subtitle: Text(
                   store.inviteRequired
                       ? 'إجباري 🔒 — محدش يقدر ينشئ حساب من غير كود دعوة صالح.'
                       : 'مفتوح 🔓 — أي حد يقدر ينشئ حساب ويدخل من غير كود دعوة.',
-                  style: const TextStyle(color: _darkMuted),
+                  style: TextStyle(color: _mutC(context)),
                 ),
                 value: store.inviteRequired,
                 activeColor: _gold,
@@ -3471,9 +4814,9 @@ class _InvitesTabState extends State<_InvitesTab> {
                   }
                 },
               ),
-              const Text(
+              Text(
                 'التغيير بيسمع فوراً على شاشة التسجيل وبوابة الدخول، وبيتسجل في سجل النشاط.',
-                style: TextStyle(color: _darkMuted, fontSize: 12),
+                style: TextStyle(color: _mutC(context), fontSize: 12),
               ),
             ],
           ),
@@ -3488,17 +4831,17 @@ class _InvitesTabState extends State<_InvitesTab> {
                 TextField(
                   controller: _usesCtrl,
                   keyboardType: TextInputType.number,
-                  style: const TextStyle(color: _darkText),
-                  decoration: const InputDecoration(
+                  style: TextStyle(color: _txtC(context)),
+                  decoration: InputDecoration(
                     labelText: 'عدد الاستخدامات المسموح (مثال: 10)',
-                    labelStyle: TextStyle(color: _darkMuted),
+                    labelStyle: TextStyle(color: _mutC(context)),
                   ),
                 ),
                 const SizedBox(height: 8),
                 DropdownButton<int?>(
                   value: _expiryDays,
-                  dropdownColor: _darkCard,
-                  style: const TextStyle(color: _darkText),
+                  dropdownColor: _cardC(context),
+                  style: TextStyle(color: _txtC(context)),
                   isExpanded: true,
                   items: const [
                     DropdownMenuItem(value: null, child: Text('من غير انتهاء')),
@@ -3512,8 +4855,8 @@ class _InvitesTabState extends State<_InvitesTab> {
                 ),
                 DropdownButton<String?>(
                   value: _badgeId,
-                  dropdownColor: _darkCard,
-                  style: const TextStyle(color: _darkText),
+                  dropdownColor: _cardC(context),
+                  style: TextStyle(color: _txtC(context)),
                   isExpanded: true,
                   items: [
                     const DropdownMenuItem(
@@ -3526,9 +4869,9 @@ class _InvitesTabState extends State<_InvitesTab> {
                   onChanged: (v) => setState(() => _badgeId = v),
                 ),
                 const SizedBox(height: 8),
-                const Text('المزايا اللي الكود بيفتحها:',
+                Text('المزايا اللي الكود بيفتحها:',
                     style: TextStyle(
-                        color: _darkText, fontWeight: FontWeight.bold)),
+                        color: _txtC(context), fontWeight: FontWeight.bold)),
                 Wrap(
                   spacing: 6,
                   children: AppConstants.featureNames.entries.map((e) {
@@ -3537,7 +4880,7 @@ class _InvitesTabState extends State<_InvitesTab> {
                       label: Text(e.value),
                       selected: selected,
                       selectedColor: _gold,
-                      backgroundColor: _darkCard,
+                      backgroundColor: _cardC(context),
                       labelStyle: TextStyle(
                           color: selected ? Colors.black : Colors.white),
                       onSelected: (v) => setState(() => _perks[e.key] = v),
@@ -3592,11 +4935,11 @@ class _InvitesTabState extends State<_InvitesTab> {
                   ' • الشارة: ${_badgeName(c.badgeId)}'
                   '${c.expiresAt != null ? ' • ينتهي ${c.expiresAt!.day}/${c.expiresAt!.month}/${c.expiresAt!.year}' : ''}'
                   ' • من: ${c.createdBy}',
-                  style: const TextStyle(color: _darkMuted),
+                  style: TextStyle(color: _mutC(context)),
                 ),
                 if (c.usedByNames.isNotEmpty)
                   Text('استخدمه: ${c.usedByNames.join('، ')}',
-                      style: const TextStyle(color: _darkText)),
+                      style: TextStyle(color: _txtC(context))),
                 Row(
                   children: [
                     IconButton(
@@ -3626,8 +4969,8 @@ class _InvitesTabState extends State<_InvitesTab> {
                             style: TextStyle(color: Colors.red)),
                       ),
                     ] else
-                      const Text('المشرف يشوف الأكواد بس — الإدارة للأدمن.',
-                          style: TextStyle(color: _darkMuted, fontSize: 12)),
+                      Text('المشرف يشوف الأكواد بس — الإدارة للأدمن.',
+                          style: TextStyle(color: _mutC(context), fontSize: 12)),
                   ],
                 ),
               ],
@@ -3641,9 +4984,9 @@ class _InvitesTabState extends State<_InvitesTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'كود لمرة واحدة: اللي معاه الكود ينشئ حساب أدمن/مشرف جديد من شاشة الدخول، والكود بيتلغي بعد الاستخدام.',
-                  style: TextStyle(color: _darkMuted),
+                  style: TextStyle(color: _mutC(context)),
                 ),
                 const SizedBox(height: 8),
                 ElevatedButton.icon(
@@ -3677,14 +5020,14 @@ class _InvitesTabState extends State<_InvitesTab> {
                   ),
                 const SizedBox(height: 8),
                 if (store.oneTimeAdminCodes.isEmpty)
-                  const Text('مفيش أكواد أدمن معلّقة دلوقتي.',
-                      style: TextStyle(color: _darkMuted))
+                  Text('مفيش أكواد أدمن معلّقة دلوقتي.',
+                      style: TextStyle(color: _mutC(context)))
                 else
                   ...store.oneTimeAdminCodes.map((code) => Row(
                         children: [
                           Expanded(
                             child: SelectableText(code,
-                                style: const TextStyle(color: _darkText)),
+                                style: TextStyle(color: _txtC(context))),
                           ),
                           IconButton(
                             icon: const Icon(Icons.copy, color: _gold),
@@ -3711,8 +5054,8 @@ class _InvitesTabState extends State<_InvitesTab> {
         _DarkCard(
           title: '👥 اللي دخلوا بدعوة (${joinedViaInvite.length})',
           child: joinedViaInvite.isEmpty
-              ? const Text('لسه محدش دخل بدعوة.',
-                  style: TextStyle(color: _darkMuted))
+              ? Text('لسه محدش دخل بدعوة.',
+                  style: TextStyle(color: _mutC(context)))
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: joinedViaInvite
@@ -3720,7 +5063,7 @@ class _InvitesTabState extends State<_InvitesTab> {
                             padding: const EdgeInsets.symmetric(vertical: 2),
                             child: Text(
                               '${u.name} (@${u.username}) • الكود: ${u.inviteCodeUsed ?? '—'} • ${u.joinedAt.day}/${u.joinedAt.month}/${u.joinedAt.year}',
-                              style: const TextStyle(color: _darkText),
+                              style: TextStyle(color: _txtC(context)),
                             ),
                           ))
                       .toList(),
@@ -3733,6 +5076,11 @@ class _InvitesTabState extends State<_InvitesTab> {
 
 // ================= المجدولة والصيانة =================
 
+/// تبويب «المجدولة والصيانة»: إنشاء رسالة مجدولة (إعلان يتبعت
+/// في وقت معين) + جدولة صيانة بتقفل التطبيق على المستخدمين
+/// في وقتها، مع قايمة بالرسايل المجدولة والصيانات الجاية وحذفها.
+/// ⚠️ قيد النسخة التجريبية: الإرسال في المعاد بيعتمد على فتح
+/// التطبيق — مفيش سيرفر يبعتها لو التطبيق مقفول.
 class _ScheduleTab extends StatefulWidget {
   const _ScheduleTab({required this.store});
 
@@ -3742,6 +5090,8 @@ class _ScheduleTab extends StatefulWidget {
   State<_ScheduleTab> createState() => _ScheduleTabState();
 }
 
+/// حالة تبويب المجدولة والصيانة: نص الإعلان وعدد الساعات اللي
+/// بعده يتبعت، ونص رسالة الصيانة.
 class _ScheduleTabState extends State<_ScheduleTab> {
   final _msgCtrl = TextEditingController();
   final _maintCtrl = TextEditingController();
@@ -3767,20 +5117,20 @@ class _ScheduleTabState extends State<_ScheduleTab> {
             children: [
               TextField(
                 controller: _msgCtrl,
-                style: const TextStyle(color: _darkText),
-                decoration: const InputDecoration(
+                style: TextStyle(color: _txtC(context)),
+                decoration: InputDecoration(
                   labelText: 'نص الإعلان',
-                  labelStyle: TextStyle(color: _darkMuted),
+                  labelStyle: TextStyle(color: _mutC(context)),
                 ),
               ),
               Row(
                 children: [
-                  const Text('بعد:', style: TextStyle(color: _darkText)),
+                  Text('بعد:', style: TextStyle(color: _txtC(context))),
                   const SizedBox(width: 8),
                   DropdownButton<int>(
                     value: _hours,
-                    dropdownColor: _darkCard,
-                    style: const TextStyle(color: _darkText),
+                    dropdownColor: _cardC(context),
+                    style: TextStyle(color: _txtC(context)),
                     items: const [1, 6, 12, 24, 48]
                         .map((h) =>
                             DropdownMenuItem(value: h, child: Text('$h ساعة')))
@@ -3807,12 +5157,12 @@ class _ScheduleTabState extends State<_ScheduleTab> {
               ...store.scheduledMessages.map((s) => ListTile(
                     contentPadding: EdgeInsets.zero,
                     title:
-                        Text(s.text, style: const TextStyle(color: _darkText)),
+                        Text(s.text, style: TextStyle(color: _txtC(context))),
                     subtitle: Text(
                       s.isSent
                           ? '✅ اتبعتت'
                           : '⏳ ${s.scheduledAt.day}/${s.scheduledAt.month} ${s.scheduledAt.hour}:${s.scheduledAt.minute.toString().padLeft(2, '0')}',
-                      style: const TextStyle(color: _darkMuted),
+                      style: TextStyle(color: _mutC(context)),
                     ),
                     trailing: s.isSent
                         ? null
@@ -3833,17 +5183,17 @@ class _ScheduleTabState extends State<_ScheduleTab> {
                 store.maintenanceMode
                     ? '⚠️ الصيانة شغالة دلوقتي — المستخدمون العاديون شايفين شاشة الصيانة، والأدمن بس اللي بيدخل.'
                     : 'الصيانة متوقفة — التطبيق شغال عادي.',
-                style: const TextStyle(color: _darkText),
+                style: TextStyle(color: _txtC(context)),
               ),
               const SizedBox(height: 8),
               TextField(
                 controller: _maintCtrl,
-                style: const TextStyle(color: _darkText),
+                style: TextStyle(color: _txtC(context)),
                 decoration: InputDecoration(
                   labelText: 'سبب الصيانة (يظهر للمستخدمين)',
-                  labelStyle: const TextStyle(color: _darkMuted),
+                  labelStyle: TextStyle(color: _mutC(context)),
                   hintText: store.maintenanceMessage,
-                  hintStyle: const TextStyle(color: _darkMuted),
+                  hintStyle: TextStyle(color: _mutC(context)),
                 ),
               ),
               const SizedBox(height: 8),
@@ -3935,6 +5285,9 @@ class _ScheduleTabState extends State<_ScheduleTab> {
   }
 }
 
+/// نموذج الرسالة الإجبارية (broadcast): رسالة بتظهر غصب عن
+/// المستخدم في نص الشاشة مهما كان بيعمل إيه، لشخص معيّن أو للكل —
+/// بتتبعت مرة واحدة وبتتعلّم كمقروءة لما المستخدم يقفلها.
 class _BroadcastForm extends StatefulWidget {
   const _BroadcastForm({required this.store});
 
@@ -3944,6 +5297,8 @@ class _BroadcastForm extends StatefulWidget {
   State<_BroadcastForm> createState() => _BroadcastFormState();
 }
 
+/// حالة نموذج الرسالة الإجبارية: نص الرسالة + المستلم
+/// (مستخدم معيّن أو الكل).
 class _BroadcastFormState extends State<_BroadcastForm> {
   final _ctrl = TextEditingController();
   String? _targetId;
@@ -3960,18 +5315,18 @@ class _BroadcastFormState extends State<_BroadcastForm> {
       children: [
         TextField(
           controller: _ctrl,
-          style: const TextStyle(color: _darkText),
-          decoration: const InputDecoration(
+          style: TextStyle(color: _txtC(context)),
+          decoration: InputDecoration(
             labelText: 'نص البث أو الرسالة الإجبارية',
-            labelStyle: TextStyle(color: _darkMuted),
+            labelStyle: TextStyle(color: _mutC(context)),
           ),
         ),
         DropdownButton<String?>(
           value: _targetId,
-          dropdownColor: _darkCard,
-          style: const TextStyle(color: _darkText),
+          dropdownColor: _cardC(context),
+          style: TextStyle(color: _txtC(context)),
           isExpanded: true,
-          hint: const Text('للكل', style: TextStyle(color: _darkMuted)),
+          hint: Text('للكل', style: TextStyle(color: _mutC(context))),
           items: [
             const DropdownMenuItem(value: null, child: Text('للكل')),
             ...widget.store.users.map((u) => DropdownMenuItem(
@@ -4029,6 +5384,9 @@ class _BroadcastFormState extends State<_BroadcastForm> {
 
 // ================= الكلمات والسبام =================
 
+/// تبويب «الكلمات والسبام»: قايمة الكلمات المحظورة (الرسالة اللي
+/// فيها كلمة محظورة بتتمنع) + إعدادات حماية السبام (حد الرسايل
+/// في الدقيقة) — أول خط دفاع ضد الإزعاج في الشات العام.
 class _WordsTab extends StatefulWidget {
   const _WordsTab({required this.store});
 
@@ -4038,6 +5396,7 @@ class _WordsTab extends StatefulWidget {
   State<_WordsTab> createState() => _WordsTabState();
 }
 
+/// حالة تبويب الكلمات والسبام: حقل إضافة كلمة محظورة جديدة.
 class _WordsTabState extends State<_WordsTab> {
   final _wordCtrl = TextEditingController();
 
@@ -4063,10 +5422,10 @@ class _WordsTabState extends State<_WordsTab> {
                   Expanded(
                     child: TextField(
                       controller: _wordCtrl,
-                      style: const TextStyle(color: _darkText),
-                      decoration: const InputDecoration(
+                      style: TextStyle(color: _txtC(context)),
+                      decoration: InputDecoration(
                         labelText: 'كلمة محظورة جديدة',
-                        labelStyle: TextStyle(color: _darkMuted),
+                        labelStyle: TextStyle(color: _mutC(context)),
                       ),
                     ),
                   ),
@@ -4098,14 +5457,14 @@ class _WordsTabState extends State<_WordsTab> {
             children: [
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text('حد الرسائل في الدقيقة:',
-                        style: TextStyle(color: _darkText)),
+                        style: TextStyle(color: _txtC(context))),
                   ),
                   DropdownButton<int>(
                     value: store.maxMessagesPerMinute,
-                    dropdownColor: _darkCard,
-                    style: const TextStyle(color: _darkText),
+                    dropdownColor: _cardC(context),
+                    style: TextStyle(color: _txtC(context)),
                     items: const [5, 10, 20, 30]
                         .map((n) =>
                             DropdownMenuItem(value: n, child: Text('$n')))
@@ -4120,8 +5479,8 @@ class _WordsTabState extends State<_WordsTab> {
                 ],
               ),
               SwitchListTile(
-                title: const Text('منع الروابط',
-                    style: TextStyle(color: _darkText)),
+                title: Text('منع الروابط',
+                    style: TextStyle(color: _txtC(context))),
                 value: store.blockLinks,
                 activeColor: _gold,
                 onChanged: (v) async {
@@ -4130,8 +5489,8 @@ class _WordsTabState extends State<_WordsTab> {
                 },
               ),
               SwitchListTile(
-                title: const Text('منع تكرار نفس الرسالة',
-                    style: TextStyle(color: _darkText)),
+                title: Text('منع تكرار نفس الرسالة',
+                    style: TextStyle(color: _txtC(context))),
                 value: store.blockDuplicates,
                 activeColor: _gold,
                 onChanged: (v) async {
@@ -4149,6 +5508,9 @@ class _WordsTabState extends State<_WordsTab> {
 
 // ================= النشاط =================
 
+/// تبويب «النشاط»: سجل النشاط الكامل — مين عمل إيه وامتى
+/// (دخول لوحة، حظر، حل تذكرة...) — للمراجعة وكشف أي محاولة
+/// دخول غير مصرح بيها للوحة.
 class _ActivityTab extends StatelessWidget {
   const _ActivityTab({required this.store});
 
@@ -4157,9 +5519,9 @@ class _ActivityTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (store.activityLog.isEmpty) {
-      return const Center(
+      return Center(
         child:
-            Text('لسه مفيش نشاط مسجّل.', style: TextStyle(color: _darkMuted)),
+            Text('لسه مفيش نشاط مسجّل.', style: TextStyle(color: _mutC(context))),
       );
     }
     return ListView.builder(
@@ -4168,15 +5530,15 @@ class _ActivityTab extends StatelessWidget {
       itemBuilder: (context, index) {
         final e = store.activityLog[index];
         return Card(
-          color: _darkCard,
+          color: _cardC(context),
           margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           child: ListTile(
             leading: const Icon(Icons.history, color: _gold),
-            title: Text(e.action, style: const TextStyle(color: _darkText)),
+            title: Text(e.action, style: TextStyle(color: _txtC(context))),
             subtitle: Text(
               '${e.actorName} • ${e.details}\n'
               '${e.time.day}/${e.time.month} ${e.time.hour}:${e.time.minute.toString().padLeft(2, '0')}',
-              style: const TextStyle(color: _darkMuted),
+              style: TextStyle(color: _mutC(context)),
             ),
             isThreeLine: true,
           ),
@@ -4188,6 +5550,10 @@ class _ActivityTab extends StatelessWidget {
 
 // ================= الإعدادات =================
 
+/// تبويب «الإعدادات»: تخصيص التطبيق (الاسم ورسالة الترحيب واللون
+/// الأساسي) + تغيير كلمة سر الأدمن + إخفاء المالك من قوايم
+/// المستخدمين + النسخ الاحتياطي/الاستعادة — التخصيص هنا بيسمع
+/// فوراً عند كل المستخدمين من غير تعديل كود.
 class _SettingsTab extends StatefulWidget {
   const _SettingsTab({required this.store});
 
@@ -4197,12 +5563,32 @@ class _SettingsTab extends StatefulWidget {
   State<_SettingsTab> createState() => _SettingsTabState();
 }
 
+/// حالة تبويب الإعدادات: حقول التخصيص (الاسم والترحيب واللون)
+/// وحقول تغيير كلمة سر الأدمن — بتتملي من إعدادات الـ `store`
+/// الحالية أول ما التبويب يتفتح.
 class _SettingsTabState extends State<_SettingsTab> {
   final _nameCtrl = TextEditingController();
   final _welcomeCtrl = TextEditingController();
   final _oldPassCtrl = TextEditingController();
   final _newPassCtrl = TextEditingController();
   int _color = 0xFF00796B;
+
+  /// أسامي الصلاحيات بالعربي (مفاتيحها زي `Permissions`) —
+  /// manageRoles و changeSettings مش هنا: مقفولين على المالك
+  /// بالتصميم ومش بيتعدلوا من المصفوفة.
+  static const _permLabels = {
+    'banUsers': 'حظر مستخدمين 🚫',
+    'verifyUsers': 'توثيق مستخدمين ✅',
+    'broadcast': 'بث وإشعارات 📣',
+    'controlUsers': 'التحكم في المستخدمين 🎛️',
+    'deleteAnyMessage': 'حذف أي رسالة 🗑️',
+    'replyTickets': 'الرد على تذاكر الدعم 🎧',
+    'manageFeatures': 'إدارة المزايا 🔓',
+    'manageBadges': 'إدارة الشارات 🏅',
+    'manageInvites': 'إدارة الدعوات ✉️',
+    'viewArchive': 'عرض الأرشيف 🗄️',
+    'manageReports': 'مراجعة البلاغات 🚩',
+  };
 
   ChatStore get store => widget.store;
   bool get _isSuper => store.me.role == UserRole.superAdmin;
@@ -4243,25 +5629,25 @@ class _SettingsTabState extends State<_SettingsTab> {
             children: [
               TextField(
                 controller: _nameCtrl,
-                style: const TextStyle(color: _darkText),
-                decoration: const InputDecoration(
+                style: TextStyle(color: _txtC(context)),
+                decoration: InputDecoration(
                   labelText: 'اسم التطبيق',
-                  labelStyle: TextStyle(color: _darkMuted),
+                  labelStyle: TextStyle(color: _mutC(context)),
                 ),
               ),
               TextField(
                 controller: _welcomeCtrl,
-                style: const TextStyle(color: _darkText),
-                decoration: const InputDecoration(
+                style: TextStyle(color: _txtC(context)),
+                decoration: InputDecoration(
                   labelText: 'رسالة الترحيب',
-                  labelStyle: TextStyle(color: _darkMuted),
+                  labelStyle: TextStyle(color: _mutC(context)),
                 ),
               ),
               const SizedBox(height: 10),
-              const Align(
+              Align(
                 alignment: Alignment.centerRight,
                 child:
-                    Text('اللون الأساسي:', style: TextStyle(color: _darkText)),
+                    Text('اللون الأساسي:', style: TextStyle(color: _txtC(context))),
               ),
               Wrap(
                 spacing: 8,
@@ -4312,19 +5698,19 @@ class _SettingsTabState extends State<_SettingsTab> {
                 TextField(
                   controller: _oldPassCtrl,
                   obscureText: true,
-                  style: const TextStyle(color: _darkText),
-                  decoration: const InputDecoration(
+                  style: TextStyle(color: _txtC(context)),
+                  decoration: InputDecoration(
                     labelText: 'كلمة السر الحالية',
-                    labelStyle: TextStyle(color: _darkMuted),
+                    labelStyle: TextStyle(color: _mutC(context)),
                   ),
                 ),
                 TextField(
                   controller: _newPassCtrl,
                   obscureText: true,
-                  style: const TextStyle(color: _darkText),
-                  decoration: const InputDecoration(
+                  style: TextStyle(color: _txtC(context)),
+                  decoration: InputDecoration(
                     labelText: 'كلمة السر الجديدة',
-                    labelStyle: TextStyle(color: _darkMuted),
+                    labelStyle: TextStyle(color: _mutC(context)),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -4357,11 +5743,11 @@ class _SettingsTabState extends State<_SettingsTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SwitchListTile(
-                  title: const Text('إخفاء نفسي من قائمة المستخدمين 👻',
-                      style: TextStyle(color: _darkText)),
-                  subtitle: const Text(
+                  title: Text('إخفاء نفسي من قائمة المستخدمين 👻',
+                      style: TextStyle(color: _txtC(context))),
+                  subtitle: Text(
                     'لما تفعّلها بتختفي من قائمة «كل المستخدمين» واقتراح الأصدقاء وبدء محادثة جديدة عند المستخدمين العاديين — لكن رسايلك ومحادثاتك بتفضل ظاهرة عادي، وطاقم الإدارة بيفضل شايفك بعلامة «مخفي».',
-                    style: TextStyle(color: _darkMuted),
+                    style: TextStyle(color: _mutC(context)),
                   ),
                   value: store.me.isHiddenFromUsers,
                   activeColor: _gold,
@@ -4378,11 +5764,11 @@ class _SettingsTabState extends State<_SettingsTab> {
                   },
                 ),
                 SwitchListTile(
-                  title: const Text('إظهار مظهري الفخم 👑',
-                      style: TextStyle(color: _darkText)),
-                  subtitle: const Text(
+                  title: Text('إظهار مظهري الفخم 👑',
+                      style: TextStyle(color: _txtC(context))),
+                  subtitle: Text(
                     'إطاري الذهبي والتاج والـ 👑 في كل مكان — لو قفلتها ببان مستخدم عادي من غير أي تمييز.',
-                    style: TextStyle(color: _darkMuted),
+                    style: TextStyle(color: _mutC(context)),
                   ),
                   value: !store.me.hideLuxuryLook,
                   activeColor: _gold,
@@ -4398,6 +5784,50 @@ class _SettingsTabState extends State<_SettingsTab> {
                     }
                   },
                 ),
+              ],
+            ),
+          ),
+        if (_isSuper)
+          _DarkCard(
+            title: '🔐 صلاحيات الأدوار (المالك بس)',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'عدّل صلاحيات الأدمن المعيّن والمشرف — التغيير بيسمع فوراً في كل حاجة (الحظر، البث، البلاغات...). الترقيات وتغيير الإعدادات مقفولين على المالك دايماً ومش هنا.',
+                  style: TextStyle(color: _mutC(context)),
+                ),
+                for (final role in [UserRole.admin, UserRole.moderator]) ...[
+                  const SizedBox(height: 10),
+                  Text(roleLabel(role),
+                      style: const TextStyle(
+                          color: _gold, fontWeight: FontWeight.bold)),
+                  ..._permLabels.entries.map((e) {
+                    final value =
+                        store.rolePermissions[role.name]?[e.key] ??
+                            Permissions.defaults()[role.name]?[e.key] ??
+                            false;
+                    return SwitchListTile(
+                      title: Text(e.value,
+                          style: TextStyle(color: _txtC(context))),
+                      value: value,
+                      activeColor: _gold,
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      onChanged: (v) async {
+                        final ok = await store.updateRolePermission(
+                            role, e.key, v);
+                        if (!ok && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content:
+                                    Text('مش مسموح تعديل الصلاحية دي')),
+                          );
+                        }
+                      },
+                    );
+                  }),
+                ],
               ],
             ),
           ),
@@ -4434,17 +5864,17 @@ class _SettingsTabState extends State<_SettingsTab> {
                         final ok = await showDialog<bool>(
                           context: context,
                           builder: (ctx) => AlertDialog(
-                            backgroundColor: _darkCard,
+                            backgroundColor: _cardC(context),
                             title: const Text('استرجاع نسخة احتياطية',
                                 style: TextStyle(color: _gold)),
                             content: TextField(
                               controller: ctrl,
                               maxLines: 6,
-                              style: const TextStyle(
-                                  color: _darkText, fontSize: 12),
-                              decoration: const InputDecoration(
+                              style: TextStyle(
+                                  color: _txtC(context), fontSize: 12),
+                              decoration: InputDecoration(
                                 hintText: 'الصق نص النسخة الاحتياطية هنا...',
-                                hintStyle: TextStyle(color: _darkMuted),
+                                hintStyle: TextStyle(color: _mutC(context)),
                               ),
                             ),
                             actions: [
@@ -4484,12 +5914,12 @@ class _SettingsTabState extends State<_SettingsTab> {
                     final ok = await showDialog<bool>(
                       context: context,
                       builder: (ctx) => AlertDialog(
-                        backgroundColor: _darkCard,
+                        backgroundColor: _cardC(context),
                         title: const Text('مسح كل البيانات؟',
                             style: TextStyle(color: Colors.red)),
-                        content: const Text(
+                        content: Text(
                           'هيرجع التطبيق للبيانات التجريبية ويمسح كل حاجة.',
-                          style: TextStyle(color: _darkText),
+                          style: TextStyle(color: _txtC(context)),
                         ),
                         actions: [
                           TextButton(

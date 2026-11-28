@@ -19,6 +19,11 @@ import '../widgets/user_avatar.dart';
 import 'media_gallery_screen.dart';
 import 'profile_screen.dart';
 
+/// شاشة المحادثة نفسها: فقاعات الرسايل، إرسال نص/صورة/صوتي،
+/// رد واقتباس وتعديل وحذف وريأكشن وحفظ وبلاغ، بحث داخل
+/// المحادثة، استطلاعات، رسالة مثبّتة، رسائل مؤقتة، ووضع
+/// مجهول في الشات العالمي — وبتعلّم رسايل الطرف التاني
+/// كمقروءة أول ما تتفتح.
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
     super.key,
@@ -33,6 +38,9 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
+// ================= حالة الشاشة =================
+// الرد على رسالة / التعديل / الرسالة المؤقتة / وضع مجهول /
+// البحث داخل المحادثة — كلها حالات مؤقتة بتتصفّر بعد الإرسال.
 class _ChatScreenState extends State<ChatScreen> {
   final TextEditingController _controller = TextEditingController();
   final ScrollController _scroll = ScrollController();
@@ -59,6 +67,8 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
+  /// بينزّل لقاع المحادثة (آخر رسالة) بحركة ناعمة — بعد
+  /// فتح الشاشة وبعد كل رسالة بتتبعت.
   void _scrollToBottom() {
     if (_scroll.hasClients) {
       _scroll.animateTo(
@@ -69,12 +79,17 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  /// تنبيه قصير تحت (SnackBar) لرسائل الخطأ والرفض.
   void _showSnack(String text) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(text)),
     );
   }
 
+  /// إرسال: لو في وضع التعديل بيعدّل الرسالة بدل ما يبعت
+  /// جديدة — غير كده بيبعت نص/رد/مؤقتة/مجهول للمتجر وبيترجم
+  /// نتيجة الرفض (كلمة محظورة، حظر، سبام، روابط، سرعة
+  /// زايدة...) لتنبيه واضح للمستخدم.
   Future<void> _send() async {
     if (_editing != null) {
       await store.editMessage(conv.id, _editing!.id, _controller.text);
@@ -175,6 +190,10 @@ class _ChatScreenState extends State<ChatScreen> {
     return null;
   }
 
+  /// قائمة خيارات الرسالة (بالضغط المطوّل): شوف البروفايل،
+  /// رد، تعديل (رسالتي بس)، حفظ/نسخ، تثبيت، بلاغ (رسايل
+  /// غيري)، حذف (رسالتي بس)، وصف ريأكشن — التثبيت بيظهر
+  /// مقفول لو الميزة مش مفعّلة عندي.
   void _showMessageOptions(ChatMessage msg) {
     final isMine = msg.senderId == store.currentUserId;
     final isStarred = msg.isStarred;
@@ -183,26 +202,35 @@ class _ChatScreenState extends State<ChatScreen> {
     showModalBottomSheet<void>(
       context: context,
       builder: (ctx) {
+        // الشيت بيحتوي 6 عناصر + ريأكشن — أطول من نص الشاشة على
+        // الشاشات القصيرة، فبنسكروله بدل ما يفيض (الفيض كان بيخلي آخر
+        // صف «إبلاغ عن الرسالة» يترسم بس من غير ما يتلمس).
         return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (canSeeProfile)
-                ListTile(
-                  leading: const Icon(Icons.person),
-                  title: const Text('شوف بروفايله 👤'),
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => ProfileScreen(
-                          store: store,
-                          user: store.userById(msg.senderId),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (canSeeProfile)
+                  ListTile(
+                    leading: const Icon(Icons.person),
+                    title: const Text('شوف بروفايله 👤'),
+                    onTap: () async {
+                      Navigator.of(ctx).pop();
+                      // مهلة قصيرة بعد قفل الشيت قبل فتح شاشة جديدة —
+                      // الدفع فوراً بعد الـ pop بيضيع المسار حياً (الويب).
+                      await Future.delayed(
+                          const Duration(milliseconds: 250));
+                      if (!mounted) return;
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => ProfileScreen(
+                            store: store,
+                            user: store.userById(msg.senderId),
+                          ),
                         ),
-                      ),
-                    );
-                  },
-                ),
+                      );
+                    },
+                  ),
               ListTile(
                 leading: const Icon(Icons.reply),
                 title: const Text('رد على الرسالة'),
@@ -272,6 +300,11 @@ class _ChatScreenState extends State<ChatScreen> {
                       style: TextStyle(color: Colors.red)),
                   onTap: () async {
                     Navigator.of(ctx).pop();
+                    // مهلة قصيرة بعد قفل الشيت قبل فتح نموذج البلاغ —
+                    // فتح الديالوج فوراً بعد الـ pop بيضيع حياً (الويب):
+                    // الشيت بيتقفل والنموذج مبيظهرش (اتأكد بالفحص الحي).
+                    await Future.delayed(const Duration(milliseconds: 250));
+                    if (!mounted) return;
                     final form = await showReportForm(
                       context,
                       title: 'الإبلاغ عن الرسالة',
@@ -317,11 +350,14 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             ],
           ),
-        );
+        ),
+      );
       },
     );
   }
 
+  /// إنشاء استطلاع جديد: سؤال + 3 اختيارات — الاستطلاعات
+  /// للطاقم بس؛ المستخدم العادي بيوصله تنبيه بالرفض.
   Future<void> _createPoll() async {
     final questionCtrl = TextEditingController();
     final optionsCtrls = List.generate(3, (_) => TextEditingController());
@@ -375,6 +411,9 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  /// بطاقة الاستطلاع جوه المحادثة: السؤال والاختيارات بنسب
+  /// التصويت — الضغط بيصوّت (وتقدر تغيّر صوتك)، والإغلاق
+  /// للطاقم بس.
   Widget _pollCard(ChatMessage msg) {
     final poll = store.pollByMessageId(msg.id);
     if (poll == null) return const SizedBox.shrink();
@@ -454,6 +493,10 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+// ================= واجهة المحادثة =================
+// شريط علوي (الاسم/الحالة + بحث + معرض + قائمة كتم/أرشفة/حذف)،
+// بانرات (حظر عالمي/محظور/مثبّتة/بحث/رد/تعديل)، قائمة الرسايل،
+// وشريط الكتابة (صورة/صوتي/مؤقتة/مجهول + حقل النص + إرسال).
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -594,9 +637,12 @@ class _ChatScreenState extends State<ChatScreen> {
                   }
                 },
                 itemBuilder: (ctx) => [
-                  const PopupMenuItem(
-                      value: 'poll',
-                      child: Text('📊 استطلاع جديد (أدمن/مشرف)')),
+                  // الاستطلاع للطاقم بس — المستخدم العادي كان بيشوفه
+                  // والضغطة بتطلع SnackBar بس، فمخفي عنه أصلاً.
+                  if (store.me.role != UserRole.user)
+                    const PopupMenuItem(
+                        value: 'poll',
+                        child: Text('📊 استطلاع جديد (أدمن/مشرف)')),
                   PopupMenuItem(
                     value: 'mute',
                     child: Text(
@@ -608,11 +654,14 @@ class _ChatScreenState extends State<ChatScreen> {
                         ? '📥 إلغاء الأرشفة'
                         : '📥 أرشفة المحادثة'),
                   ),
-                  const PopupMenuItem(
-                    value: 'delete',
-                    child: Text('🗑️ حذف المحادثة',
-                        style: TextStyle(color: Colors.red)),
-                  ),
+                  // الشات العالمي محمي من الحذف (مفيش طريقة ترجّعه)،
+                  // فعنصر الحذف مخفي لما المحادثة دي هي العالمي.
+                  if (!conv.isGlobal)
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Text('🗑️ حذف المحادثة',
+                          style: TextStyle(color: Colors.red)),
+                    ),
                 ],
               ),
             ],
@@ -631,6 +680,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     style: TextStyle(color: Colors.red),
                   ),
                 ),
+              // محظور من إرسال الرسايل: بانر أحمر فوق المحادثة.
               if (store.me.isBlocked)
                 Container(
                   width: double.infinity,

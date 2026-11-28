@@ -11,6 +11,12 @@ import '../core/constants.dart';
 import '../data/chat_store.dart';
 import '../models/models.dart';
 
+// ================= شاشة الترحيب =================
+// أول شاشة في التطبيق: 3 شرائح تعريفية متحركة + زراري
+// «دخول» و«إنشاء حساب» — ومفيش أي زر أدمن هنا إطلاقاً.
+
+/// شاشة الترحيب: شرائح تعريفية عن التطبيق (شات سريع، شات
+/// عالمي، خدمة عملاء ذكية) + دخول أو إنشاء حساب.
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key, required this.store});
 
@@ -189,6 +195,10 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   }
 }
 
+// ================= دخول الأدمن =================
+// من رابط هادي في شاشة الدخول (مش زر بارز) — بحساب مسجّل
+// مسبقاً أو بكود أدمن لمرة واحدة ينشئه السوبر أدمن.
+
 /// دخول الأدمن من نفس شاشة الدخول — بحساب مسجّل مسبقاً فقط:
 /// اسم مستخدم + كلمة سر لحساب أدمن/مشرف موجود أصلاً.
 /// مفيش دخول أدمن مفتوح لأي حد. أو: كود أدمن خاص لمرة واحدة
@@ -224,6 +234,8 @@ class _AdminLoginEntryState extends State<AdminLoginEntry> {
     super.dispose();
   }
 
+  /// دخول الأدمن بحساب مسجّل: لو الحساب أدمن/مشرف بيتفتح
+  /// التطبيق — ولو مش أدمن أو البيانات غلط بيظهر سبب الرفض.
   Future<void> _login() async {
     final result = await widget.store.adminLogin(
       username: _username.text,
@@ -244,6 +256,9 @@ class _AdminLoginEntryState extends State<AdminLoginEntry> {
     }
   }
 
+  /// إنشاء حساب أدمن/مشرف بكود لمرة واحدة: الكود + الاسم +
+  /// اسم مستخدم فريد + كلمة سر + الدور — لو الكود سليم
+  /// الحساب بيتعمل وبيتدخل بيه فوراً.
   Future<void> _redeemCode() async {
     final err = await widget.store.redeemAdminCode(
       code: _code.text,
@@ -368,6 +383,12 @@ class _AdminLoginEntryState extends State<AdminLoginEntry> {
   }
 }
 
+// ================= شاشة الدخول =================
+// اسم المستخدم + كلمة السر + «تذكرني» + «نسيت كلمة السر؟»
+// (سؤال أمان) + رابط هادي لدخول الأدمن بالكود.
+
+/// شاشة الدخول: اسم مستخدم + كلمة سر، مع «تذكرني»
+/// (الجلسة بتتحفظ محلياً) واستعادة كلمة السر بسؤال الأمان.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.store});
 
@@ -391,6 +412,9 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
+  /// الدخول: بيبعت البيانات للمتجر — لو صح بيرجع للرئيسية،
+  /// ولو الحساب محظور بيرجع برضه (main.dart هيعرض شاشة
+  /// «تم حظرك»)، ولو صيانة أو بيانات غلط بيظهر السبب هنا.
   Future<void> _login() async {
     setState(() {
       _busy = true;
@@ -414,6 +438,9 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  /// استعادة كلمة السر على خطوتين: الأولى اسم المستخدم
+  /// (بيعرض سؤال الأمان بتاعه)، والتانية الإجابة + كلمة
+  /// السر الجديدة — من غير إيميل أو رسالة خارجية.
   Future<void> _forgotPassword() async {
     final userCtrl = TextEditingController();
     final answerCtrl = TextEditingController();
@@ -588,6 +615,14 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
+// ================= إنشاء حساب =================
+// الاسم + اسم مستخدم فريد + كلمة سر (مع مؤشر قوتها) +
+// تأكيدها + كود دعوة (إجباري أو اختياري حسب إعداد الأدمن)
+// + إجابة سؤال الأمان لاستعادة كلمة السر بعدين.
+
+/// شاشة إنشاء حساب جديد: الاسم واسم مستخدم فريد وكلمة سر
+/// وكود دعوة وإجابة سؤال الأمان — مع معاينة مميزات كود
+/// الدعوة قبل التسجيل واقتراحات لأسماء بديلة متاحة.
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key, required this.store});
 
@@ -620,6 +655,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     return score.clamp(0, 4);
   }
 
+  /// نص قوة كلمة السر المعروض جنب شريط القوة (ضعيفة/متوسطة/قوية...).
   String get _strengthLabel {
     switch (_passwordStrength) {
       case 0:
@@ -645,6 +681,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
+  /// إنشاء الحساب: بيبعت البيانات للمتجر — لو نجح بيرجع
+  /// للرئيسية داخل بالحساب الجديد، ولو الاسم مستخدم قبل
+  /// كده بيقترح أسماء بديلة متاحة.
   Future<void> _register() async {
     setState(() {
       _busy = true;

@@ -6,9 +6,14 @@ import 'package:flutter/material.dart';
 import '../core/app_theme.dart';
 import '../data/chat_store.dart';
 
+/// بوابة الدخول بكود دعوة: محدش يدخل التطبيق لأول مرة إلا بكود
+/// فعّال من الأدمن (بتتفتح بس لما الأدمن يخلّي كود الدعوة إجباري).
+/// الكود التجريبي: CHAT-2026 — الأدمن يقدر يولّد غيره ويلغيه.
+/// الدخول بكود صالح بينشئ الحساب ويدخّل المستخدم على طول.
 class InviteGateScreen extends StatefulWidget {
   const InviteGateScreen({super.key, required this.store});
 
+  /// مخزن الشات: منه التحقق من الكود وإنشاء الحساب.
   final ChatStore store;
 
   @override
@@ -28,6 +33,8 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
     super.dispose();
   }
 
+  /// بيبعت الكود والاسم للتحقق: كود صالح → دخول، غير كده رسالة
+  /// خطأ (غلط/ملغي/خلصت استخداماته). `_busy` بيقفل الزر أثناء الانتظار.
   Future<void> _join() async {
     setState(() {
       _busy = true;
@@ -80,6 +87,7 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
               const SizedBox(height: 12),
               TextField(
                 controller: _code,
+                // الكود حروف كابيتال — الكيبورد يطلع كابيتال على طول.
                 textCapitalization: TextCapitalization.characters,
                 decoration: InputDecoration(
                   labelText: 'كود الدعوة',

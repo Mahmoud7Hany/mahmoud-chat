@@ -10,6 +10,10 @@ import '../widgets/badge_chip.dart';
 import '../widgets/user_avatar.dart';
 import 'profile_screen.dart';
 
+/// شاشة «كل المستخدمين»: دليل شامل فيه بحث نصي وفلترة
+/// (الكل / متصل / موثّق / الإدارة والمشرفين) — الضغط على أي
+/// مستخدم بيفتح بروفايله، ومنه بدء محادثة أو حظر أو بلاغ.
+/// المالك المخفي ما بيظهرش هنا إلا لنفسه ولطاقم الإدارة.
 class UsersScreen extends StatefulWidget {
   const UsersScreen({super.key, required this.store});
 
@@ -28,7 +32,10 @@ class _UsersScreenState extends State<UsersScreen> {
     final store = widget.store;
     final q = _query.trim().toLowerCase();
     final users = visibleUsersFor(store.users, store.me).where((u) {
-      if (u.id == store.currentUserId) return false; // أنا مش في القائمة
+      // القايمة دي دليل شامل: المستخدم يشوف نفسه فيها عشان يعرف
+      // شكله وظهوره للناس (المالك بيشوف بطاقته الفخمة بنفسه).
+      // المالك المخفي (isHiddenFromUsers) بيظهر لنفسه بس، وباقي
+      // المستخدمين العاديين ما يشوفوهوش — ده بيتظبط في visibleUsersFor.
       if (q.isNotEmpty && !u.name.toLowerCase().contains(q)) {
         return false;
       }
@@ -109,9 +116,11 @@ class _UsersScreenState extends State<UsersScreen> {
                                               Color(0xFFFFECB3),
                                               Color(0xFFFFD54F),
                                             ]
+                                          // الأدمن المعيّن: أزرق فولاذي
+                                          // فاتح — مش ذهبي (الذهبي للمالك بس).
                                           : const [
-                                              Color(0xFFFFF8E1),
-                                              Color(0xFFFFECB3),
+                                              Color(0xFFE3F2FD),
+                                              Color(0xFFBBDEFB),
                                             ],
                                 ),
                                 borderRadius: BorderRadius.circular(14),
@@ -140,7 +149,9 @@ class _UsersScreenState extends State<UsersScreen> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  user.name,
+                                  // (أنت) جنب اسمك — لو الاسم نفسه فيه
+                                  // «(أنت)» (زي اسم المالك التجريبي) ما نكررهاش.
+                                  '${user.name}${user.id == store.currentUserId && !user.name.contains('(أنت)') ? ' (أنت)' : ''}',
                                   style: TextStyle(
                                     fontWeight: FontWeight.bold,
                                     // اسم عضو الطاقم بلون مميز عن الباقي.
@@ -210,6 +221,8 @@ class _UsersScreenState extends State<UsersScreen> {
     );
   }
 
+  /// زر فلتر واحد في الشريط الأفقي فوق القايمة — المختار
+  /// بيبقى مميز، والضغط عليه بيصفّي القايمة فوراً.
   Widget _filterChip(String label, String value) {
     final selected = _filter == value;
     return Padding(

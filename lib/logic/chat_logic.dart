@@ -4,6 +4,8 @@
 // حالات التذاكر وعلامات قراءة الرسائل، الشارات، الحظر، والسبام.
 import '../models/models.dart';
 
+// ================= الكلمات المحظورة =================
+
 /// هل النص فيه كلمة محظورة؟ (مقارنة من غير حساسية لحالة الحروف والمسافات).
 bool containsBlockedWord(String text, List<String> blockedWords) {
   final normalized = text.trim().toLowerCase();
@@ -15,6 +17,8 @@ bool containsBlockedWord(String text, List<String> blockedWords) {
   return false;
 }
 
+// ================= الصلاحيات والأدوار =================
+
 /// مفاتيح الصلاحيات (مصفوفة صلاحيات كل دور — الأدمن الرئيسي يعدّلها).
 class Permissions {
   Permissions._();
@@ -24,8 +28,8 @@ class Permissions {
   static const String verifyUsers = 'verifyUsers'; // توثيق
   static const String broadcast = 'broadcast'; // بث وتنبيهات
   static const String controlUsers = 'controlUsers'; // إخفاء أقسام/حظر محادثة
-  static const String deleteAnyMessage = 'deleteAnyMessage';
-  static const String replyTickets = 'replyTickets';
+  static const String deleteAnyMessage = 'deleteAnyMessage'; // حذف أي رسالة مخالفة
+  static const String replyTickets = 'replyTickets'; // الرد على تذاكر خدمة العملاء
   static const String changeSettings = 'changeSettings'; // إعدادات/كلمة سر
   static const String manageFeatures = 'manageFeatures'; // فتح مزايا مقفولة
   static const String manageBadges = 'manageBadges'; // إنشاء/منح شارات
@@ -64,8 +68,8 @@ class Permissions {
         manageFeatures: false,
         manageBadges: false,
         manageInvites: false,
-        viewArchive: false,
-        manageReports: false,
+        viewArchive: true, // المشرف بيراجع البلاغات والأرشيف (تبويباته فيهم)
+        manageReports: true,
       },
     };
   }
@@ -88,49 +92,51 @@ bool hasPermission(
 bool canManageRoles(UserRole role) => role == UserRole.superAdmin;
 
 /// هل الدور ده يقدر يرد على تذاكر خدمة العملاء؟ (رئيسي/أدمن/مشرف).
-bool canReplyToTickets(UserRole role) =>
-    hasPermission(role, Permissions.replyTickets);
+bool canReplyToTickets(UserRole role, [Map<String, Map<String, bool>>? matrix]) =>
+    hasPermission(role, Permissions.replyTickets, matrix);
 
 /// هل الدور ده يقدر يحذف أي رسالة؟ (رئيسي/أدمن/مشرف).
-bool canDeleteAnyMessage(UserRole role) =>
-    hasPermission(role, Permissions.deleteAnyMessage);
+bool canDeleteAnyMessage(UserRole role, [Map<String, Map<String, bool>>? matrix]) =>
+    hasPermission(role, Permissions.deleteAnyMessage, matrix);
 
 /// هل الدور ده يقدر يغيّر إعدادات التطبيق وكلمة السر؟ (الأدمن الرئيسي بس).
 bool canChangeSettings(UserRole role) => role == UserRole.superAdmin;
 
 /// هل الدور ده يقدر يفتح المزايا المقفولة للمستخدمين؟ (رئيسي/أدمن).
-bool canManageFeatures(UserRole role) =>
-    hasPermission(role, Permissions.manageFeatures);
+bool canManageFeatures(UserRole role, [Map<String, Map<String, bool>>? matrix]) =>
+    hasPermission(role, Permissions.manageFeatures, matrix);
 
 /// هل الدور ده يقدر يحظر مستخدمين حظر كامل ويفك الحظر؟
-bool canBanUsers(UserRole role) => hasPermission(role, Permissions.banUsers);
+bool canBanUsers(UserRole role, [Map<String, Map<String, bool>>? matrix]) => hasPermission(role, Permissions.banUsers, matrix);
 
 /// هل الدور ده يقدر يوثّق مستخدمين (صح زرقاء)؟
-bool canVerifyUsers(UserRole role) =>
-    hasPermission(role, Permissions.verifyUsers);
+bool canVerifyUsers(UserRole role, [Map<String, Map<String, bool>>? matrix]) =>
+    hasPermission(role, Permissions.verifyUsers, matrix);
 
 /// هل الدور ده يقدر يبعت بث/إعلان وتنبيهات بارزة؟
-bool canBroadcast(UserRole role) => hasPermission(role, Permissions.broadcast);
+bool canBroadcast(UserRole role, [Map<String, Map<String, bool>>? matrix]) => hasPermission(role, Permissions.broadcast, matrix);
 
 /// هل الدور ده يقدر يخفي أقسام عن مستخدمين ويحظر محادثة بين اتنين؟
-bool canControlUsers(UserRole role) =>
-    hasPermission(role, Permissions.controlUsers);
+bool canControlUsers(UserRole role, [Map<String, Map<String, bool>>? matrix]) =>
+    hasPermission(role, Permissions.controlUsers, matrix);
 
 /// هل الدور ده يقدر يدير الشارات (إنشاء/منح/سحب)؟
-bool canManageBadges(UserRole role) =>
-    hasPermission(role, Permissions.manageBadges);
+bool canManageBadges(UserRole role, [Map<String, Map<String, bool>>? matrix]) =>
+    hasPermission(role, Permissions.manageBadges, matrix);
 
 /// هل الدور ده يقدر يدير أكواد الدعوة؟
-bool canManageInvites(UserRole role) =>
-    hasPermission(role, Permissions.manageInvites);
+bool canManageInvites(UserRole role, [Map<String, Map<String, bool>>? matrix]) =>
+    hasPermission(role, Permissions.manageInvites, matrix);
 
 /// هل الدور ده يقدر يشوف أرشيف الأدمن الكامل؟
-bool canViewArchive(UserRole role) =>
-    hasPermission(role, Permissions.viewArchive);
+bool canViewArchive(UserRole role, [Map<String, Map<String, bool>>? matrix]) =>
+    hasPermission(role, Permissions.viewArchive, matrix);
 
 /// هل الدور ده يقدر يراجع البلاغات؟
-bool canManageReports(UserRole role) =>
-    hasPermission(role, Permissions.manageReports);
+bool canManageReports(UserRole role, [Map<String, Map<String, bool>>? matrix]) =>
+    hasPermission(role, Permissions.manageReports, matrix);
+
+// ================= المزايا المقفولة =================
 
 /// هل الميزة مفعّلة للمستخدم؟ لازم تكون مفعّلة عالمياً ومفعّلة للمستخدم نفسه.
 /// الأدمن الرئيسي والأدمن المعيّن عندهم كل المزايا دايماً.
@@ -142,10 +148,14 @@ bool isFeatureEnabled({
   if (user.role == UserRole.superAdmin || user.role == UserRole.admin) {
     return true;
   }
+  // غياب المفتاح من الخريطة العالمية = الميزة مفتوحة عالمياً (الأدمن بيقفلها صراحةً)،
+  // لكن غيابه من مزايا المستخدم = مقفولة عنده (لازم الأدمن يفتحها له صراحةً).
   final globalOn = globalFeatures[feature] ?? true;
   final userOn = user.features[feature] ?? false;
   return globalOn && userOn;
 }
+
+// ================= الأدوار: الأسماء والترتيب والمظهر =================
 
 /// الاسم العربي للدور.
 String roleLabel(UserRole role) {
@@ -185,7 +195,7 @@ String staffTagLabel(UserRole role) {
     case UserRole.superAdmin:
       return '👑 الأدمن الرئيسي';
     case UserRole.admin:
-      return '👑 أدمن';
+      return '⚙️ أدمن';
     case UserRole.moderator:
       return '🛡️ مشرف';
     case UserRole.user:
@@ -228,6 +238,8 @@ String lastActivityLabel({
   return 'من ${diff.inDays} يوم';
 }
 
+// ================= لوحة الأدمن وقوائم المستخدمين =================
+
 /// مجموعات أقسام لوحة الأدمن في الصفحة الرئيسية للوحة:
 /// كل مجموعة عنوان + أقسامها — وبتتفلتر تلقائياً على الأقسام
 /// المتاحة للدور اللي داخل (المشرف بيشوف مجموعاته بس، ومجموعة
@@ -246,7 +258,7 @@ List<({String title, List<String> labels})> adminDashboardGroups(
     ),
     (
       title: '🔐 التحكم والحماية',
-      labels: ['المزايا', 'الشارات', 'الكلمات والسبام'],
+      labels: ['المزايا', 'الشارات', 'النقاط والمكافآت', 'الكلمات والسبام'],
     ),
     (
       title: '⚙️ النظام',
@@ -292,6 +304,8 @@ List<ChatUser> visibleUsersFor(List<ChatUser> users, ChatUser viewer) {
   });
   return list;
 }
+
+// ================= التذاكر وحالات الرسايل =================
 
 /// الاسم العربي لحالة التذكرة.
 String ticketStatusLabel(TicketStatus status) {
@@ -342,6 +356,8 @@ String messageStatusLabel(MessageStatus status) {
   }
 }
 
+// ================= الحظر (بين اتنين / شخصي / أدمن / أقسام) =================
+
 /// هل المحادثة بين الاتنين محظورة؟ (أي طرف مانع التاني).
 bool isPairBlocked(ChatUser a, ChatUser b) {
   return a.blockedChatWithIds.contains(b.id) ||
@@ -377,6 +393,8 @@ String banLabel(ChatUser user) {
   return 'حظر مؤقت';
 }
 
+// ================= الأرشيف والإحصائيات =================
+
 /// فلترة رسائل الأرشيف في لوحة الأدمن: حسب المُرسل، المجموعة/المحادثة،
 /// نوع الرسالة، ونطاق التاريخ. كل الفلاتر اختيارية (null = الكل).
 List<ChatMessage> filterArchiveMessages({
@@ -411,6 +429,7 @@ List<ChatMessage> filterArchiveMessages({
 /// عدد الرسائل اللي اتبعتت النهاردة (لإحصائيات لوحة الأدمن).
 int countTodayMessages(List<Conversation> conversations, [DateTime? now]) {
   final day = now ?? DateTime.now();
+  // بداية النهاردة (12 نص الليل) — أي رسالة من بعدها بتتحسب ضمن رسايل النهاردة.
   final start = DateTime(day.year, day.month, day.day);
   var count = 0;
   for (final conv in conversations) {
@@ -420,6 +439,8 @@ int countTodayMessages(List<Conversation> conversations, [DateTime? now]) {
   }
   return count;
 }
+
+// ================= حماية السبام =================
 
 /// هل النص فيه رابط؟ (حماية من السبام: منع الروابط).
 bool containsLink(String text) {
@@ -446,6 +467,8 @@ int countRecentMessages(List<DateTime> sentTimes, int withinSeconds,
   return sentTimes.where((t) => t.isAfter(cutoff)).length;
 }
 
+// ================= إحصائيات النشاط =================
+
 /// عدد رسائل كل مستخدم (لرسم "أكثر المستخدمين نشاطاً").
 Map<String, int> countMessagesPerUser(List<Conversation> conversations) {
   final counts = <String, int>{};
@@ -465,6 +488,7 @@ List<MapEntry<DateTime, int>> messagesLast7Days(
     [DateTime? now]) {
   final today = now ?? DateTime.now();
   final days = <MapEntry<DateTime, int>>[];
+  // من 6 أيام فاتوا لحد النهاردة (الأقدم أولاً في القائمة).
   for (var i = 6; i >= 0; i--) {
     final day = DateTime(today.year, today.month, today.day)
         .subtract(Duration(days: i));
@@ -482,6 +506,8 @@ List<MapEntry<DateTime, int>> messagesLast7Days(
   return days;
 }
 
+// ================= المستويات والشارات والمزايا =================
+
 /// مستوى المستخدم حسب عدد رسائله: برونزي/فضي/ذهبي + لقب ونجوم.
 /// (label: اللقب، tier: برونزي/فضي/ذهبي/جديد، stars: عدد النجوم 0-3)
 ({String label, String tier, int stars}) userLevel(int messageCount) {
@@ -498,6 +524,41 @@ List<MapEntry<DateTime, int>> messagesLast7Days(
     return (label: 'عضو نشط', tier: 'برونزي', stars: 1);
   }
   return (label: 'عضو جديد', tier: 'جديد', stars: 0);
+}
+
+/// مستوى النقاط: لقب + أيقونة + النقاط المطلوبة للمستوى الجاي + التقدّم.
+/// المستويات: 0 جديد 🌱، 100 نشط ⚡، 300 مميز ⭐، 600 خبير 💎، 1000 أسطورة 👑.
+({String label, String icon, int nextAt, double progress}) pointsLevel(
+    int points) {
+  const levels = [
+    (at: 0, label: 'جديد', icon: '🌱'),
+    (at: 100, label: 'نشط', icon: '⚡'),
+    (at: 300, label: 'مميز', icon: '⭐'),
+    (at: 600, label: 'خبير', icon: '💎'),
+    (at: 1000, label: 'أسطورة', icon: '👑'),
+  ];
+  var current = levels.first;
+  var next = levels.last;
+  // بيمشي على المستويات بالترتيب: current = أعلى مستوى وصلّه المستخدم،
+  // وnext = أول مستوى لسه ما وصلّوش (عشان يتحسب التقدّم ليه).
+  for (var i = 0; i < levels.length; i++) {
+    if (points >= levels[i].at) current = levels[i];
+    if (points < levels[i].at) {
+      next = levels[i];
+      break;
+    }
+  }
+  if (points >= levels.last.at) {
+    return (label: current.label, icon: current.icon, nextAt: current.at, progress: 1.0);
+  }
+  final span = next.at - current.at;
+  final progress = span <= 0 ? 1.0 : (points - current.at) / span;
+  return (
+    label: current.label,
+    icon: current.icon,
+    nextAt: next.at,
+    progress: progress.clamp(0.0, 1.0),
+  );
 }
 
 /// شرح كل شارة (بيظهر لما المستخدم يضغط على الشارة).
@@ -548,6 +609,7 @@ String featureUnlockMessage(String feature) {
 /// رسالة قفل الميزة (مع السبب اللي كتبه الأدمن).
 String featureLockMessage(String feature, [String reason = '']) {
   final name = featureUnlockMessage(feature);
+  // بياخد الجزء اللي قبل النقطتين بس (اسم الميزة المختصر من رسالة الفتح).
   final short = name.split(':').first;
   return 'اتقفلت عندك ميزة $short 🔒'
       '${reason.isNotEmpty ? ' — السبب: $reason' : ' — كلّم الأدمن لو محتاجها تاني.'}';

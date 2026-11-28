@@ -6,6 +6,10 @@ import '../core/app_theme.dart';
 import '../data/chat_store.dart';
 import '../models/models.dart';
 
+/// معرض الوسائط الخاص بكل محادثة: كل الصور والرسائل الصوتية
+/// اللي اتبعتت في المحادثة دي في مكان واحد (شبكة 3 أعمدة).
+/// الرسايل المحذوفة مبتظهرش، والوسائط هنا أيقونات بس (تجريبية)
+/// — الضغط عليها مبيفتحش عرض كامل لسه.
 class MediaGalleryScreen extends StatelessWidget {
   const MediaGalleryScreen({
     super.key,
@@ -13,16 +17,19 @@ class MediaGalleryScreen extends StatelessWidget {
     required this.conversation,
   });
 
+  /// مخزن الشات: منه اسم مرسل كل رسالة.
   final ChatStore store;
+
+  /// المحادثة اللي بيتعرض معرض وسائطها.
   final Conversation conversation;
 
   @override
   Widget build(BuildContext context) {
+    // صور + رسايل صوتية بس، ومن غير المحذوفة.
     final media = conversation.messages
         .where((m) =>
             !m.isDeleted &&
-            (m.type == MessageType.image ||
-                m.type == MessageType.voice))
+            (m.type == MessageType.image || m.type == MessageType.voice))
         .toList();
     return Scaffold(
       appBar: AppBar(
@@ -36,8 +43,7 @@ class MediaGalleryScreen extends StatelessWidget {
             )
           : GridView.builder(
               padding: const EdgeInsets.all(12),
-              gridDelegate:
-                  const SliverGridDelegateWithFixedCrossAxisCount(
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 3,
                 crossAxisSpacing: 8,
                 mainAxisSpacing: 8,
@@ -66,8 +72,8 @@ class MediaGalleryScreen extends StatelessWidget {
                       ),
                       Text(
                         store.userName(msg.senderId),
-                        style: const TextStyle(
-                            fontSize: 11, color: Colors.grey),
+                        style:
+                            const TextStyle(fontSize: 11, color: Colors.grey),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

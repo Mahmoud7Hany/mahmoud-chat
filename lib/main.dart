@@ -31,6 +31,9 @@ import 'screens/home_screen.dart';
 import 'screens/invite_gate_screen.dart';
 import 'screens/maintenance_screen.dart';
 
+/// نقطة دخول التطبيق: بيحمّل البيانات المحفوظة محلياً (أو التجريبية
+/// أول مرة)، ويشغّل المؤقّت الدوري للمجدولة والحظر والصيانة،
+/// وبعدين بيفتح واجهة التطبيق.
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final store = ChatStore();
@@ -39,6 +42,9 @@ void main() async {
   runApp(ChatApp(store: store));
 }
 
+/// جذر واجهة التطبيق: MaterialApp عربي RTL بخط Cairo، بيسمع
+/// تغييرات المخزن لحظياً (AnimatedBuilder) فأي تغيير من الأدمن
+/// — لون، اسم، حظر، صيانة — بينعكس فوراً من غير إعادة تشغيل.
 class ChatApp extends StatelessWidget {
   const ChatApp({super.key, required this.store});
 
@@ -102,6 +108,7 @@ class _Root extends StatelessWidget {
           return DeviceBannedScreen(
             reason: store.deviceBanReason ?? 'حظر جهاز من إدارة التطبيق',
             until: store.deviceBanUntil,
+            userName: store.deviceBanUserName,
           );
         }
         // 2) مفيش جلسة محفوظة → الدخول.
