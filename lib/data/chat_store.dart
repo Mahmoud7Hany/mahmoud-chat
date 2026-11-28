@@ -1,0 +1,3580 @@
+// chat_store.dart — المخزن المركزي للتطبيق (ChangeNotifier).
+// مسؤول عن: تحميل وحفظ كل البيانات محلياً (SharedPreferences)،
+// إرسال/تعديل/حذف الرسايل، الردود التلقائية (محاكاة)، الإشعارات،
+// التذاكر، الأدوار والمزايا، والحظر الكامل والمؤقت.
+// ملاحظة: دي محاكاة محلية — لما يتوصل سيرفر (Firebase) بعدين،
+// الدوال دي هي اللي هتتبدل بمكالمات السيرفر من غير تغيير في الواجهة.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/constants.dart';
+import '../logic/chat_logic.dart';
+import '../models/models.dart';
+import 'demo_data.dart';
+
+/// نتيجة محاولة إرسال رسالة (عشان الواجهة تعرض سبب المنع بوضوح).
+enum SendResult {
+  ok,
+  blockedWord,
+  userBlocked,
+  userBanned,
+  empty,
+  pairBlocked,
+  peerBlocked, // الشخص التاني حظرك شخصياً (أو إنت حظرته)
+  spamLink, // فيها رابط والروابط ممنوعة
+  duplicate, // تكرار نفس الرسالة
+  rateLimited, // عدّى حد الرسائل في الدقيقة
+  featureLocked, // الميزة المطلوبة (مؤقتة مثلاً) مقفولة عندك
+  globalBanned, // محظور من الشات العالمي بس
+}
+
+class ChatStore extends ChangeNotifier {
+  bool isLoading = true;
+
+  /// المستخدم الحالي اللي فاتح التطبيق (افتراضياً محمود — الأدمن).
+  /// فيه مبدّل مستخدم في الرئيسية للتجربة: لو اخترت مستخدم محظور
+  /// هتشوف شاشة "تم حظرك" زي ما هيحصل على جهاز حقيقي.
+  String currentUserId = AppConstants.meId;
+
+  List<ChatUser> users = [];
+  List<Conversation> conversations = [];
+  List<SupportTicket> tickets = [];
+  List<AppNotification> notifications = [];
+  List<BanRecord> banRecords = [];
+  List<PairBlock> pairBlocks = []; // حظر محادثة بين اتنين محددين
+  // محظورين من الشات العالمي بس (يقدروا يستخدموا باقي التطبيق عادي).
+  List<String> globalBannedIds = [];
+  // طلبات المراسلة: لازم قبول الطرف التاني قبل ما يتفتح شات خاص.
+  List<ChatRequest> chatRequests = [];
+  // سجل تغييرات الأسماء (القديم/الجديد/التاريخ) — للأدمن.
+  List<NameChangeRecord> nameChangeHistory = [];
+
+  /// تغيير اسمي من إعدادات البروفايل: بيتسجل في سجل تغييرات الاسم
+  /// (القديم والجديد والتاريخ) وبيسمع فوراً في كل مكان — البروفايل
+  /// والشات العالمي والمحادثات — لأن العرض بيجيب الاسم الحي من
+  /// الحساب. الرسائل الجديدة بتاخد الاسم الجديد (لقطة senderName)،
+  /// والرسائل القديمة بتفضل بالاسم اللي اتبعتت بيه.
+  /// بيرجع رسالة خطأ أو null لو نجح.
+  Future<String?> changeMyName(String newName) async {
+    final clean = newName.trim();
+    if (clean.isEmpty) return 'اكتب اسم';
+    if (clean.length < 2) return 'الاسم قصير أوي';
+    if (clean == me.name) return null;
+    final old = me.name;
+    me.name = clean;
+    nameChangeHistory.insert(
+      0,
+      NameChangeRecord(
+        id: 'nc_${DateTime.now().millisecondsSinceEpoch}',
+        userId: currentUserId,
+        userName: clean,
+        oldName: old,
+        newName: clean,
+        changedAt: DateTime.now(),
+      ),
+    );
+    await _saveAndNotify();
+    return null;
+  }
+
+  /// سجل تغييرات اسم مستخدم معين (لصفحة المستخدم عند الأدمن).
+  List<NameChangeRecord> nameHistoryOf(String userId) =>
+      nameChangeHistory.where((r) => r.userId == userId).toList();
+
+  /// عنوان المحادثة للعرض: الشات العالمي بعنوانه، والمحادثة الفردية
+  /// باسم الطرف التاني الحي (من حسابه — فتغيير الاسم يسمع فوراً)،
+  /// والمجموعة بعنوانها المحفوظ.
+  String displayTitle(Conversation conv) {
+    if (conv.isGlobal) return 'الشات العالمي 🌍';
+    if (!conv.isGroup) {
+      final otherId = conv.memberIds.firstWhere(
+        (id) => id != currentUserId,
+        orElse: () => '',
+      );
+      if (otherId.isNotEmpty) return userName(otherId);
+    }
+    return conv.title;
+  }
+
+  /// هل المستخدم الحالي أدمن (رئيسي أو معيّن)؟ — الأدمن بيشوف
+  /// الرسائل المجهولة بهوية صاحبها الحقيقية + علامة "مجهول".
+  bool get isAdminViewer =>
+      me.role == UserRole.superAdmin || me.role == UserRole.admin;
+
+  /// هل المستخدم ده محظور من الشات العالمي؟
+  bool isGlobalBanned(String userId) => globalBannedIds.contains(userId);
+  List<AdminNotice> notices = []; // تنبيهات بارزة من الأدمن
+  List<AdminBroadcast> broadcasts = []; // بث/إعلانات الأدمن
+  List<Report> reports = []; // طابور البلاغات
+  List<ActivityLogEntry> activityLog = []; // سجل نشاط الأدمن والمشرفين
+  List<ScheduledMessage> scheduledMessages = []; // رسائل مجدولة
+  List<InviteCode> inviteCodes = []; // أكواد الدعوة
+  List<Poll> polls = []; // الاستطلاعات داخل المحادثات
+  List<BadgeDef> badgeDefs = []; // تعريفات الشارات (الاسم/اللون/الشروط/المزايا)
+  List<ForcedMessage> forcedMessages = []; // رسائل الأدمن الإجبارية
+  List<StatusPost> statuses = []; // الحالات (بتختفي بعد 24 ساعة)
+
+  // ----- تخصيص الشكل للمستخدم العادي (بيتحفظ) -----
+  int? userThemeColorValue; // لون التطبيق اللي اختاره المستخدم (null = لون الأدمن)
+  bool bubbleRounded = true; // شكل الفقاعات: مستديرة أو مربعة
+
+  /// مصفوفة صلاحيات الأدوار (الأدمن المعيّن والمشرف) — الأدمن الرئيسي
+  /// يعدّلها من لوحة التحكم. الأدمن الرئيسي نفسه مش في المصفوفة:
+  /// عنده كل الصلاحيات دايماً ومحدش يقدر يعدّل عليه.
+  Map<String, Map<String, bool>> rolePermissions =
+      Permissions.defaults();
+  List<String> blockedWords = ['كلمة-سيئة'];
+
+  // ----- الدخول بكود دعوة -----
+  bool hasJoined = true; // الجهاز ده دخل قبل كده (تخطّي بوابة الدعوة)
+  bool inviteRequired = true; // لازم كود دعوة للدخول لأول مرة
+
+  // ----- إعدادات حسابي (المستخدم العادي) -----
+  bool darkMode = false; // الوضع الليلي
+  bool notificationsEnabled = true; // الإشعارات داخل التطبيق
+  String accountPassword = '1234'; // كلمة سر حسابي (بتتغير من "حسابي")
+
+  // ----- تخصيص التطبيق من الأدمن (من غير تعديل كود) -----
+  String appName = 'شات';
+  String welcomeMessage = 'أهلاً بيك في شات 👋 ابعت رسالة وابدأ المحادثة!';
+  int primaryColorValue = 0xFF00796B; // لون التطبيق الأساسي
+
+  // ----- وضع الصيانة -----
+  bool maintenanceMode = false;
+  String maintenanceMessage =
+      'التطبيق تحت الصيانة حالياً — هنرجع قريب إن شاء الله.';
+  // الوقت المتوقع لرجوع التطبيق (لو الأدمن حدده) — بيظهر في شاشة الصيانة.
+  DateTime? maintenanceReturnAt;
+  // صيانة مجدولة: بداية ونهاية — المؤقت الدوري يفعّلها ويلغيها تلقائياً.
+  DateTime? scheduledMaintenanceStart;
+  DateTime? scheduledMaintenanceEnd;
+
+  // ----- حظر الجهاز الشامل (النوع التالت من الحظر) -----
+  // في النسخة المحلية: معرّف جهاز محلي محفوظ + علامة حظر محفوظة
+  // على نفس الجهاز. الحظر ده شامل: التطبيق نفسه ما يتفتحش عند
+  // المستخدم أبداً، وما يقدرش يعمل حساب جديد من نفس الجهاز —
+  // الحظر مش على الحساب بس، ده على الجهاز.
+  // ملاحظة: الحظر الشامل الحقيقي عبر إعادة التثبيت أو جهاز جديد
+  // هيحتاج سيرفر بعدين (بصمة جهاز من السيرفر).
+  String deviceId = ''; // معرّف الجهاز المحلي (بيتولد مرة واحدة ويتحفظ)
+  bool deviceBanned = false;
+  String? deviceBanReason;
+  DateTime? deviceBanUntil; // null = حظر جهاز دائم
+
+  /// هل حظر الجهاز لسه ساري دلوقتي؟ (المؤقت بيفك لوحده لما مدته تعدّي).
+  bool get isDeviceCurrentlyBanned {
+    if (!deviceBanned) return false;
+    if (deviceBanUntil == null) return true;
+    return DateTime.now().isBefore(deviceBanUntil!);
+  }
+
+  // ----- حماية من السبام -----
+  int maxMessagesPerMinute = 10; // حد الرسائل في الدقيقة
+  bool blockLinks = true; // منع الروابط
+  bool blockDuplicates = true; // منع تكرار نفس الرسالة
+
+  /// أوقات إرسال المستخدم الحالي (في الذاكرة بس — لحد الرسائل في الدقيقة).
+  final List<DateTime> _mySentTimes = [];
+
+  /// مؤقت فحص الرسائل المجدولة (كل 20 ثانية).
+  Timer? _schedulerTimer;
+
+  Color get primaryColor => Color(primaryColorValue);
+
+  /// لون التطبيق الفعّال: لون المستخدم (لو اختار) وإلا لون الأدمن.
+  Color get effectiveThemeColor =>
+      Color(userThemeColorValue ?? primaryColorValue);
+  String adminPassword = AppConstants.defaultAdminPassword;
+
+  /// المفاتيح العامة للمزايا (لو الأدمن قفل ميزة عالمياً بتتقفل على الكل).
+  Map<String, bool> globalFeatures = {
+    AppConstants.featureImages: true,
+    AppConstants.featureGroups: true,
+    AppConstants.featureVoice: true,
+  };
+
+  ChatUser get me =>
+      users.firstWhere((u) => u.id == currentUserId, orElse: () => users.first);
+
+  ChatUser userById(String id) =>
+      users.firstWhere((u) => u.id == id, orElse: () => users.first);
+
+  String userName(String id) => userById(id).name;
+
+  /// هل المستخدم الحالي محظور حظر كامل ساري؟ (شاشة "تم حظرك").
+  bool get isCurrentUserBanned => isUserBanned(me);
+
+  // ---------------- التحميل والحفظ ----------------
+
+  Future<void> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(AppConstants.storageKey);
+    if (raw == null) {
+      _seedDemo();
+    } else {
+      try {
+        final data = jsonDecode(raw) as Map<String, dynamic>;
+        users = (data['users'] as List)
+            .map((e) => ChatUser.fromJson(e as Map<String, dynamic>))
+            .toList();
+        conversations = (data['conversations'] as List)
+            .map((e) => Conversation.fromJson(e as Map<String, dynamic>))
+            .toList();
+        tickets = (data['tickets'] as List)
+            .map((e) => SupportTicket.fromJson(e as Map<String, dynamic>))
+            .toList();
+        notifications = (data['notifications'] as List)
+            .map((e) => AppNotification.fromJson(e as Map<String, dynamic>))
+            .toList();
+        banRecords = (data['banRecords'] as List? ?? [])
+            .map((e) => BanRecord.fromJson(e as Map<String, dynamic>))
+            .toList();
+        pairBlocks = (data['pairBlocks'] as List? ?? [])
+            .map((e) => PairBlock.fromJson(e as Map<String, dynamic>))
+            .toList();
+        globalBannedIds =
+            (data['globalBannedIds'] as List? ?? []).cast<String>();
+        chatRequests = (data['chatRequests'] as List? ?? [])
+            .map((e) => ChatRequest.fromJson(e as Map<String, dynamic>))
+            .toList();
+        nameChangeHistory = (data['nameChangeHistory'] as List? ?? [])
+            .map((e) => NameChangeRecord.fromJson(e as Map<String, dynamic>))
+            .toList();
+        notices = (data['notices'] as List? ?? [])
+            .map((e) => AdminNotice.fromJson(e as Map<String, dynamic>))
+            .toList();
+        broadcasts = (data['broadcasts'] as List? ?? [])
+            .map((e) => AdminBroadcast.fromJson(e as Map<String, dynamic>))
+            .toList();
+        reports = (data['reports'] as List? ?? [])
+            .map((e) => Report.fromJson(e as Map<String, dynamic>))
+            .toList();
+        activityLog = (data['activityLog'] as List? ?? [])
+            .map((e) => ActivityLogEntry.fromJson(e as Map<String, dynamic>))
+            .toList();
+        scheduledMessages = (data['scheduledMessages'] as List? ?? [])
+            .map((e) => ScheduledMessage.fromJson(e as Map<String, dynamic>))
+            .toList();
+        inviteCodes = (data['inviteCodes'] as List? ?? [])
+            .map((e) => InviteCode.fromJson(e as Map<String, dynamic>))
+            .toList();
+        polls = (data['polls'] as List? ?? [])
+            .map((e) => Poll.fromJson(e as Map<String, dynamic>))
+            .toList();
+        badgeDefs = (data['badgeDefs'] as List? ?? [])
+            .map((e) => BadgeDef.fromJson(e as Map<String, dynamic>))
+            .toList();
+        forcedMessages = (data['forcedMessages'] as List? ?? [])
+            .map((e) => ForcedMessage.fromJson(e as Map<String, dynamic>))
+            .toList();
+        statuses = (data['statuses'] as List? ?? [])
+            .map((e) => StatusPost.fromJson(e as Map<String, dynamic>))
+            .toList();
+        userThemeColorValue = data['userThemeColorValue'] as int?;
+        bubbleRounded = data['bubbleRounded'] as bool? ?? true;
+        rolePermissions =
+            (data['rolePermissions'] as Map<String, dynamic>? ?? {})
+                .map((role, perms) => MapEntry(
+                      role,
+                      (perms as Map<String, dynamic>)
+                          .map((k, v) => MapEntry(k, v as bool)),
+                    ));
+        if (rolePermissions.isEmpty) {
+          rolePermissions = Permissions.defaults();
+        }
+        hasJoined = data['hasJoined'] as bool? ?? true;
+        inviteRequired = data['inviteRequired'] as bool? ?? true;
+        darkMode = data['darkMode'] as bool? ?? false;
+        notificationsEnabled = data['notificationsEnabled'] as bool? ?? true;
+        accountPassword = data['accountPassword'] as String? ?? '1234';
+        appName = data['appName'] as String? ?? 'شات';
+        welcomeMessage = data['welcomeMessage'] as String? ??
+            'أهلاً بيك في شات 👋 ابعت رسالة وابدأ المحادثة!';
+        primaryColorValue =
+            data['primaryColorValue'] as int? ?? 0xFF00796B;
+        maintenanceMode = data['maintenanceMode'] as bool? ?? false;
+        maintenanceMessage = data['maintenanceMessage'] as String? ??
+            'التطبيق تحت الصيانة حالياً — هنرجع قريب إن شاء الله.';
+        maintenanceReturnAt = data['maintenanceReturnAt'] == null
+            ? null
+            : DateTime.parse(data['maintenanceReturnAt'] as String);
+        scheduledMaintenanceStart =
+            data['scheduledMaintenanceStart'] == null
+                ? null
+                : DateTime.parse(
+                    data['scheduledMaintenanceStart'] as String);
+        scheduledMaintenanceEnd = data['scheduledMaintenanceEnd'] == null
+            ? null
+            : DateTime.parse(data['scheduledMaintenanceEnd'] as String);
+        deviceId = data['deviceId'] as String? ?? '';
+        if (deviceId.isEmpty) {
+          // أول مرة: توليد معرّف جهاز محلي ويتحفظ (للحظر الشامل).
+          deviceId =
+              'dev_${DateTime.now().millisecondsSinceEpoch}';
+        }
+        deviceBanned = data['deviceBanned'] as bool? ?? false;
+        deviceBanReason = data['deviceBanReason'] as String?;
+        deviceBanUntil = data['deviceBanUntil'] == null
+            ? null
+            : DateTime.parse(data['deviceBanUntil'] as String);
+        maxMessagesPerMinute = data['maxMessagesPerMinute'] as int? ?? 10;
+        blockLinks = data['blockLinks'] as bool? ?? true;
+        blockDuplicates = data['blockDuplicates'] as bool? ?? true;
+        blockedWords =
+            (data['blockedWords'] as List? ?? []).cast<String>();
+        adminPassword = data['adminPassword'] as String? ??
+            AppConstants.defaultAdminPassword;
+        globalFeatures =
+            (data['globalFeatures'] as Map<String, dynamic>? ?? {}).map(
+          (k, v) => MapEntry(k, v as bool),
+        );
+        currentUserId =
+            data['currentUserId'] as String? ?? AppConstants.meId;
+        sessionUserId = data['sessionUserId'] as String?;
+        lastLoginAt = data['lastLoginAt'] == null
+            ? null
+            : DateTime.parse(data['lastLoginAt'] as String);
+        oneTimeAdminCodes =
+            (data['oneTimeAdminCodes'] as List? ?? []).cast<String>();
+        rememberMe = data['rememberMe'] as bool? ?? true;
+        // الجلسة المحفوظة: لو "تذكرني" مفعّلة وفيه جلسة، نرجّع المستخدم ليها.
+        if (rememberMe &&
+            sessionUserId != null &&
+            users.any((u) => u.id == sessionUserId)) {
+          currentUserId = sessionUserId!;
+        }
+      } catch (_) {
+        _seedDemo(); // لو البيانات المحفوظة باظت، نرجع للتجريبي
+      }
+    }
+    _expireBans(); // فك الحظر المؤقت اللي مدته خلصت
+    _expireDeviceBan(); // فك حظر الجهاز المؤقت اللي مدته خلصت
+    _purgeExpiredMessages(DateTime.now()); // مسح الرسائل المؤقتة المنتهية
+    checkAndAwardBadges(); // منح الشارات المستحقة حسب الشروط
+    isLoading = false;
+    notifyListeners();
+  }
+
+  void _seedDemo() {
+    // معرّف الجهاز المحلي (بيتولد مرة واحدة ويتحفظ — للحظر الشامل).
+    if (deviceId.isEmpty) {
+      deviceId = 'dev_${DateTime.now().millisecondsSinceEpoch}';
+    }
+    users = demoUsers();
+    conversations = demoConversations();
+    tickets = demoTickets();
+    notifications = demoNotifications();
+    banRecords = demoBanRecords();
+    pairBlocks = [];
+    globalBannedIds = [];
+    chatRequests = [];
+    nameChangeHistory = [];
+    oneTimeAdminCodes = [];
+    notices = [];
+    broadcasts = demoBroadcasts();
+    reports = [];
+    activityLog = [
+      ActivityLogEntry(
+        id: 'log0',
+        actorId: AppConstants.meId,
+        actorName: 'محمود (أنت)',
+        action: 'إنشاء التطبيق',
+        details: 'تم إنشاء نسخة تجريبية محلية من تطبيق شات',
+        time: DateTime.now(),
+      ),
+    ];
+    scheduledMessages = [];
+    inviteCodes = [
+      InviteCode(
+        id: 'inv0',
+        code: 'CHAT-2026',
+        createdBy: 'محمود (أنت)',
+        createdAt: DateTime.now(),
+        isActive: true,
+        maxUses: 10, // لمجموعة — حتى 10 استخدامات
+        // الكود ده بيدّي مميزات للي يدخل بيه + شارة برونزية مبدئية.
+        features: {
+          AppConstants.featureImages: true,
+          AppConstants.featureVoice: true,
+          AppConstants.featureGroups: true,
+          AppConstants.featureStatuses: true,
+        },
+        badgeId: 'b_bronze',
+      ),
+    ];
+    polls = [];
+    badgeDefs = demoBadgeDefs();
+    forcedMessages = [];
+    statuses = [
+      StatusPost(
+        id: 'st0',
+        userId: 'sara',
+        userName: 'سارة علي',
+        text: 'يوم جميل ☀️ أهلاً بيكم في شات!',
+        colorValue: 0xFF7E57C2,
+        createdAt: DateTime.now().subtract(const Duration(hours: 3)),
+      ),
+      StatusPost(
+        id: 'st1',
+        userId: 'ahmed',
+        userName: 'أحمد محمد',
+        text: 'القهوة النهاردة على حسابي ☕😄',
+        colorValue: 0xFF1565C0,
+        createdAt: DateTime.now().subtract(const Duration(hours: 1)),
+      ),
+    ];
+    userThemeColorValue = null;
+    bubbleRounded = true;
+    rolePermissions = Permissions.defaults();
+    hasJoined = true;
+    inviteRequired = true;
+    darkMode = false;
+    notificationsEnabled = true;
+    accountPassword = '1234';
+    appName = 'شات';
+    welcomeMessage = 'أهلاً بيك في شات 👋 ابعت رسالة وابدأ المحادثة!';
+    primaryColorValue = 0xFF00796B;
+    maintenanceMode = false;
+    maintenanceMessage =
+        'التطبيق تحت الصيانة حالياً — هنرجع قريب إن شاء الله.';
+    maxMessagesPerMinute = 10;
+    blockLinks = true;
+    blockDuplicates = true;
+    blockedWords = ['كلمة-سيئة'];
+    adminPassword = AppConstants.defaultAdminPassword;
+    globalFeatures = {
+      AppConstants.featureImages: true,
+      AppConstants.featureGroups: true,
+      AppConstants.featureVoice: true,
+    };
+    currentUserId = AppConstants.meId;
+    sessionUserId = AppConstants.meId; // الجلسة التجريبية: الأدمن داخل
+    rememberMe = true;
+  }
+
+  Future<void> _save() async {
+    final prefs = await SharedPreferences.getInstance();
+    final data = {
+      'users': users.map((u) => u.toJson()).toList(),
+      'conversations': conversations.map((c) => c.toJson()).toList(),
+      'tickets': tickets.map((t) => t.toJson()).toList(),
+      'notifications': notifications.map((n) => n.toJson()).toList(),
+      'banRecords': banRecords.map((b) => b.toJson()).toList(),
+      'pairBlocks': pairBlocks.map((p) => p.toJson()).toList(),
+      'globalBannedIds': globalBannedIds,
+      'chatRequests': chatRequests.map((r) => r.toJson()).toList(),
+      'nameChangeHistory':
+          nameChangeHistory.map((r) => r.toJson()).toList(),
+      'notices': notices.map((n) => n.toJson()).toList(),
+      'broadcasts': broadcasts.map((b) => b.toJson()).toList(),
+      'reports': reports.map((r) => r.toJson()).toList(),
+      'activityLog': activityLog.map((a) => a.toJson()).toList(),
+      'scheduledMessages':
+          scheduledMessages.map((s) => s.toJson()).toList(),
+      'inviteCodes': inviteCodes.map((c) => c.toJson()).toList(),
+      'polls': polls.map((p) => p.toJson()).toList(),
+      'badgeDefs': badgeDefs.map((b) => b.toJson()).toList(),
+      'forcedMessages': forcedMessages.map((f) => f.toJson()).toList(),
+      'statuses': statuses.map((s) => s.toJson()).toList(),
+      'userThemeColorValue': userThemeColorValue,
+      'bubbleRounded': bubbleRounded,
+      'rolePermissions': rolePermissions,
+      'hasJoined': hasJoined,
+      'inviteRequired': inviteRequired,
+      'darkMode': darkMode,
+      'notificationsEnabled': notificationsEnabled,
+      'accountPassword': accountPassword,
+      'appName': appName,
+      'welcomeMessage': welcomeMessage,
+      'primaryColorValue': primaryColorValue,
+      'maintenanceMode': maintenanceMode,
+      'maintenanceMessage': maintenanceMessage,
+      'maintenanceReturnAt':
+          maintenanceReturnAt?.toIso8601String(),
+      'scheduledMaintenanceStart':
+          scheduledMaintenanceStart?.toIso8601String(),
+      'scheduledMaintenanceEnd':
+          scheduledMaintenanceEnd?.toIso8601String(),
+      'deviceId': deviceId,
+      'deviceBanned': deviceBanned,
+      'deviceBanReason': deviceBanReason,
+      'deviceBanUntil': deviceBanUntil?.toIso8601String(),
+      'maxMessagesPerMinute': maxMessagesPerMinute,
+      'blockLinks': blockLinks,
+      'blockDuplicates': blockDuplicates,
+      'blockedWords': blockedWords,
+      'adminPassword': adminPassword,
+      'globalFeatures': globalFeatures,
+      'currentUserId': currentUserId,
+      'sessionUserId': rememberMe ? sessionUserId : null,
+      'lastLoginAt': lastLoginAt?.toIso8601String(),
+      'oneTimeAdminCodes': oneTimeAdminCodes,
+      'rememberMe': rememberMe,
+    };
+    await prefs.setString(AppConstants.storageKey, jsonEncode(data));
+  }
+
+  Future<void> _saveAndNotify() async {
+    await _save();
+    notifyListeners();
+  }
+
+  // ---------------- إحصائيات لوحة الأدمن ----------------
+
+  int get totalUsers => users.length;
+  int get activeUsers => users.where((u) => u.isOnline).length;
+  int get bannedUsers => users.where((u) => isUserBanned(u)).length;
+  int get totalMessages =>
+      conversations.fold(0, (sum, c) => sum + c.messages.length);
+  int get todayMessages => countTodayMessages(conversations);
+  int get openTickets =>
+      tickets.where((t) => t.status != TicketStatus.closed).length;
+  int get closedTickets =>
+      tickets.where((t) => t.status == TicketStatus.closed).length;
+  int get totalGroups => conversations.where((c) => c.isGroup).length;
+  int get unreadNotifications =>
+      notifications.where((n) => !n.isRead).length;
+
+  // ---------------- تبديل المستخدم الحالي (للتجربة) ----------------
+
+  Future<void> switchUser(String userId) async {
+    currentUserId = userId;
+    sessionUserId = userId;
+    await _saveAndNotify();
+  }
+
+  // ---------------- الرسائل ----------------
+
+  /// إرسال رسالة نصية/صورة/صوتية. بيرجع سبب المنع لو اتمنعت.
+  /// [expiresIn]: مدة الرسالة المؤقتة (null = رسالة عادية).
+  Future<SendResult> sendMessage({
+    required String conversationId,
+    required String text,
+    MessageType type = MessageType.text,
+    String? replyToId,
+    String? replyToText,
+    Duration? expiresIn,
+    bool anonymous = false, // انشر كمجهول (في الشات العالمي بس)
+  }) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return SendResult.empty;
+    if (isCurrentUserBanned) return SendResult.userBanned;
+    if (me.isBlocked) return SendResult.userBlocked;
+    if (type == MessageType.text &&
+        containsBlockedWord(trimmed, blockedWords)) {
+      return SendResult.blockedWord;
+    }
+    final conv =
+        conversations.firstWhere((c) => c.id == conversationId);
+    // حظر من الشات العالمي: محظور من الغرفة دي بس، باقي التطبيق شغال.
+    if (conv.isGlobal && isGlobalBanned(currentUserId)) {
+      return SendResult.globalBanned;
+    }
+    // حظر محادثة بين اتنين: لو الطرف التاني في المحادثة الفردية
+    // ممنوع أكلمه (أو هو ممنوع يكلمني)، الرسالة ما تتبعتش.
+    if (!conv.isGroup) {
+      final otherId = conv.memberIds.firstWhere(
+        (id) => id != currentUserId,
+        orElse: () => '',
+      );
+      if (otherId.isNotEmpty &&
+          isPairBlocked(me, userById(otherId))) {
+        return SendResult.pairBlocked;
+      }
+      // حظر شخصي: لو حد فينا حظر التاني من بروفايله، مفيش رسايل.
+      if (otherId.isNotEmpty &&
+          isPersonallyBlocked(me, userById(otherId))) {
+        return SendResult.peerBlocked;
+      }
+    }
+    // الرسائل المؤقتة ميزة مقفولة: لو مش مفتوحة ليك (أو للمجموعة دي)
+    // ما ينفعش تبعت رسالة مؤقتة.
+    if (expiresIn != null &&
+        !canSendEphemeral(conversation: conv)) {
+      return SendResult.featureLocked;
+    }
+    // حماية من السبام: روابط ممنوعة، تكرار ممنوع، حد في الدقيقة.
+    if (type == MessageType.text) {
+      if (blockLinks && containsLink(trimmed)) {
+        return SendResult.spamLink;
+      }      final lastMine = conv.messages
+          .where((m) => m.senderId == currentUserId && !m.isDeleted)
+          .toList();
+      if (blockDuplicates &&
+          isDuplicateMessage(
+              trimmed, lastMine.isEmpty ? null : lastMine.last.text)) {
+        return SendResult.duplicate;
+      }
+      if (countRecentMessages(_mySentTimes, 60) >=
+          effectiveRateLimit(me)) {
+        return SendResult.rateLimited;
+      }
+    }
+    _mySentTimes.add(DateTime.now());
+    final msg = ChatMessage(
+      id: 'm_${DateTime.now().millisecondsSinceEpoch}',
+      senderId: currentUserId,
+      senderName: me.name, // لقطة الاسم وقت الإرسال (الشات العالمي)
+      text: trimmed,
+      time: DateTime.now(),
+      type: type,
+      status: MessageStatus.sent,
+      replyToId: replyToId,
+      replyToText: replyToText,
+      expiresAt:
+          expiresIn == null ? null : DateTime.now().add(expiresIn),
+      // المجهول مسموح في الشات العالمي بس — والهوية الحقيقية
+      // (senderId) بتتحفظ دايماً عشان الأدمن يعرف مين المجهول.
+      isAnonymous: anonymous && conv.isGlobal,
+    );
+    conv.messages.add(msg);
+    // محاكاة التسليم: بعد ثانية تبقى "اتسلمت" (صحين رمادي).
+    Timer(const Duration(seconds: 1), () {
+      msg.status = MessageStatus.delivered;
+      notifyListeners();
+    });
+    await _saveAndNotify();
+    _scheduleAutoReply(conv);
+    return SendResult.ok;
+  }
+
+  /// رد تلقائي من الطرف التاني (محاكاة للرسائل الفورية بين الأجهزة).
+  void _scheduleAutoReply(Conversation conv) {
+    if (conv.isGroup) return; // المجموعات مالهاش رد تلقائي
+    final otherId = conv.memberIds.firstWhere(
+      (id) => id != currentUserId,
+      orElse: () => '',
+    );
+    if (otherId.isEmpty) return;
+    final other = userById(otherId);
+    if (other.isBlocked || isUserBanned(other)) return;
+    conv.isTyping = true;
+    notifyListeners();
+    Timer(const Duration(seconds: 2), () {
+      conv.isTyping = false;
+      final reply = ChatMessage(
+        id: 'm_${DateTime.now().millisecondsSinceEpoch}',
+        senderId: otherId,
+        text: demoAutoReplies[
+            Random().nextInt(demoAutoReplies.length)],
+        time: DateTime.now(),
+        status: MessageStatus.delivered,
+      );
+      conv.messages.add(reply);
+      // إشعار: رسالة جديدة — لو المُرسل مكتوم، الرسالة توصل من غير إشعار.
+      // الضغط على الإشعار في مركز الإشعارات بيفتح المحادثة دي.
+      if (!other.isMuted) {
+        _addNotification(
+          title: 'رسالة جديدة من ${other.name}',
+          body: reply.text,
+          kind: 'message',
+          targetType: 'conversation',
+          targetId: conv.id,
+        );
+      }
+      _saveAndNotify();
+    });
+  }
+
+  /// فتح محادثة = قراءة رسايل الطرف التاني + إشعار "تمت قراءة رسالتك".
+  Future<void> markConversationRead(String conversationId) async {
+    final conv =
+        conversations.firstWhere((c) => c.id == conversationId);
+    var changed = false;
+    for (final msg in conv.messages) {
+      if (msg.senderId != currentUserId &&
+          msg.status != MessageStatus.read &&
+          !msg.isDeleted) {
+        msg.status = MessageStatus.read;
+        changed = true;
+      }
+    }
+    // رسايلي اللي اتقرأت: علّمها مقروءة وسجّل وقت القراءة،
+    // ونبّهني إن الطرف التاني قرأها.
+    var mineRead = false;
+    for (final msg in conv.messages) {
+      if (msg.senderId == currentUserId &&
+          msg.status == MessageStatus.delivered) {
+        msg.status = MessageStatus.read;
+        msg.readAt = DateTime.now();
+        mineRead = true;
+      }
+    }
+    if (mineRead && !conv.isGroup) {
+      final otherId = conv.memberIds.firstWhere(
+        (id) => id != currentUserId,
+        orElse: () => '',
+      );
+      if (otherId.isNotEmpty) {
+        _addNotification(
+          title: '${userName(otherId)} قرأ رسالتك ✓✓',
+          body: 'تمت قراءة رسالتك في محادثة ${conv.title}',
+          kind: 'read',
+          targetType: 'conversation',
+          targetId: conv.id,
+        );
+      }
+    }
+    if (changed || mineRead) await _saveAndNotify();
+  }
+
+  /// تعديل رسالتي (صاحب الرسالة بس).
+  Future<void> editMessage(
+      String conversationId, String messageId, String newText) async {
+    final conv =
+        conversations.firstWhere((c) => c.id == conversationId);
+    final msg = conv.messages.firstWhere((m) => m.id == messageId);
+    if (msg.senderId != currentUserId) return;
+    if (containsBlockedWord(newText, blockedWords)) return;
+    msg.text = newText.trim();
+    msg.isEdited = true;
+    await _saveAndNotify();
+  }
+
+  /// حذف رسالة: صاحبها يقدر يحذفها، والأدمن/المشرف يقدروا يحذفوا أي رسالة.
+  Future<void> deleteMessage(
+      String conversationId, String messageId) async {
+    final conv =
+        conversations.firstWhere((c) => c.id == conversationId);
+    final msg = conv.messages.firstWhere((m) => m.id == messageId);
+    final canDelete = msg.senderId == currentUserId ||
+        canDeleteAnyMessage(me.role);
+    if (!canDelete) return;
+    if (msg.senderId != currentUserId) {
+      _logActivity('حذف رسالة', 'رسالة من ${userName(msg.senderId)}');
+    }
+    msg.isDeleted = true;
+    msg.text = '';
+    msg.reaction = null;
+    await _saveAndNotify();
+  }
+
+  /// ريأكشن على رسالة (إيموجي واحد — الضغط تاني بيشيله).
+  Future<void> toggleReaction(
+      String conversationId, String messageId, String emoji) async {
+    final conv =
+        conversations.firstWhere((c) => c.id == conversationId);
+    final msg = conv.messages.firstWhere((m) => m.id == messageId);
+    msg.reaction = msg.reaction == emoji ? null : emoji;
+    await _saveAndNotify();
+  }
+
+  // ---------------- محادثات ومجموعات جديدة ----------------
+
+  /// هل المستخدم الحالي يقدر ينشئ مجموعة؟ (ميزة مقفولة — أو من شارة).
+  bool get canCreateGroups => hasFeature(me, AppConstants.featureGroups);
+
+  bool canSendImages() => hasFeature(me, AppConstants.featureImages);
+
+  bool canSendVoice() => hasFeature(me, AppConstants.featureVoice);
+
+  /// هل يقدر يثبّت رسائل؟ (ميزة مقفولة — أو من شارة — أو أدمن/مشرف).
+  bool canPinMessages() =>
+      hasFeature(me, AppConstants.featurePin) ||
+      me.role == UserRole.superAdmin ||
+      me.role == UserRole.admin ||
+      me.role == UserRole.moderator;
+
+  Conversation? findDirectChat(String otherUserId) {
+    for (final conv in conversations) {
+      if (!conv.isGroup &&
+          conv.memberIds.contains(otherUserId) &&
+          conv.memberIds.contains(currentUserId)) {
+        return conv;
+      }
+    }
+    return null;
+  }
+
+  Future<Conversation> startDirectChat(String otherUserId) async {
+    final existing = findDirectChat(otherUserId);
+    if (existing != null) return existing;
+    final conv = Conversation(
+      id: 'c_${DateTime.now().millisecondsSinceEpoch}',
+      title: userName(otherUserId),
+      memberIds: [currentUserId, otherUserId],
+    );
+    conversations.insert(0, conv);
+    await _saveAndNotify();
+    return conv;
+  }
+
+  Future<Conversation?> createGroup(
+      String title, List<String> memberIds) async {
+    if (!canCreateGroups) return null;
+    final conv = Conversation(
+      id: 'c_${DateTime.now().millisecondsSinceEpoch}',
+      title: title.trim(),
+      memberIds: [currentUserId, ...memberIds],
+      isGroup: true,
+    );
+    conversations.insert(0, conv);
+    await _saveAndNotify();
+    return conv;
+  }
+
+  Future<void> deleteConversation(String conversationId) async {
+    conversations.removeWhere((c) => c.id == conversationId);
+    await _saveAndNotify();
+  }
+
+  // ---------------- تذاكر خدمة العملاء ----------------
+
+  Future<SupportTicket> createTicket(String title, String message) async {
+    final ticket = SupportTicket(
+      id: 't_${DateTime.now().millisecondsSinceEpoch}',
+      userId: currentUserId,
+      userName: me.name,
+      title: title.trim(),
+      createdAt: DateTime.now(),
+      // أولوية في خدمة العملاء لو معاه شارة فيها الميزة دي.
+      isPriority: hasPrioritySupport,
+      messages: [
+        TicketMessage(
+          id: 'tm_${DateTime.now().millisecondsSinceEpoch}',
+          senderId: currentUserId,
+          senderName: me.name,
+          text: message.trim(),
+          time: DateTime.now(),
+        ),
+      ],
+    );
+    tickets.insert(0, ticket);
+    _addNotification(
+      title: 'تم استلام تذكرتك',
+      body: 'هنرد عليك في أقرب وقت — رقم التذكرة ${ticket.id}',
+      kind: 'ticket',
+      targetType: 'ticket',
+      targetId: ticket.id,
+    );
+    await _saveAndNotify();
+    return ticket;
+  }
+
+  List<SupportTicket> myTickets() =>
+      tickets.where((t) => t.userId == currentUserId).toList();
+
+  /// إنشاء تذكرة من المساعد الذكي (حالتها "عند الـ AI" أولاً):
+  /// بتتفتح أول ما المستخدم يبدأ يحكي مشكلته للمساعد، وبعدين
+  /// تتحول لـ "بانتظار الأدمن" أو "تم الحل" حسب النتيجة.
+  Future<SupportTicket> createAiTicket(String title) async {
+    final ticket = SupportTicket(
+      id: 't_${DateTime.now().millisecondsSinceEpoch}',
+      userId: currentUserId,
+      userName: me.name,
+      title: title.trim(),
+      status: TicketStatus.ai,
+      createdAt: DateTime.now(),
+      isPriority: hasPrioritySupport,
+    );
+    tickets.insert(0, ticket);
+    await _saveAndNotify();
+    return ticket;
+  }
+
+  /// تحديث تذكرة الـ AI بعد انتهاء المحادثة مع المساعد:
+  /// يضيف كل المحادثة + الملخص، ويغيّر الحالة (بانتظار الأدمن / تم الحل).
+  Future<void> updateAiTicket(
+    String ticketId, {
+    required List<Map<String, String>> transcript,
+    required String summary,
+    required TicketStatus status,
+  }) async {
+    final ticket = tickets.firstWhere((t) => t.id == ticketId);
+    for (var i = 0; i < transcript.length; i++) {
+      final entry = transcript[i];
+      final fromUser = entry['from'] == 'user';
+      ticket.messages.add(TicketMessage(
+        id: 'tm_${DateTime.now().millisecondsSinceEpoch}_$i',
+        senderId: fromUser ? currentUserId : 'ai',
+        senderName: fromUser ? me.name : 'المساعد الذكي 🤖',
+        text: entry['text'] ?? '',
+        time: DateTime.now(),
+        fromSupport: !fromUser,
+      ));
+    }
+    ticket.aiSummary = summary;
+    ticket.status = status;
+    if (status == TicketStatus.waitingAdmin) {
+      _addNotification(
+        title: 'تم تحويل مشكلتك للأدمن',
+        body: 'المساعد الذكي حوّل التذكرة للأدمن مع الملخص — هيرد عليك قريب.',
+        kind: 'ticket',
+        targetType: 'ticket',
+        targetId: ticket.id,
+      );
+    }
+    await _saveAndNotify();
+  }
+
+  /// إنشاء تذكرة من المساعد الذكي: بيحوّل المشكلة للأدمن تلقائياً
+  /// مع ملخص المشكلة وكل المحادثة مع المساعد، وحالتها "بانتظار الأدمن".
+  /// [category] نوع التذكرة (مثلاً "اعتراض على الحظر") — عشان الأدمن
+  /// يشوف في التذكرة إن صاحبها محظور وسبب الحظر ومدته.
+  Future<SupportTicket> createTicketFromAi({
+    required String title,
+    required String summary,
+    required List<Map<String, String>> transcript,
+    String? category,
+  }) async {
+    final messages = <TicketMessage>[];
+    for (var i = 0; i < transcript.length; i++) {
+      final entry = transcript[i];
+      final fromUser = entry['from'] == 'user';
+      messages.add(TicketMessage(
+        id: 'tm_${DateTime.now().millisecondsSinceEpoch}_$i',
+        senderId: fromUser ? currentUserId : 'ai',
+        senderName: fromUser ? me.name : 'المساعد الذكي 🤖',
+        text: entry['text'] ?? '',
+        time: DateTime.now(),
+        fromSupport: !fromUser,
+      ));
+    }
+    final ticket = SupportTicket(
+      id: 't_${DateTime.now().millisecondsSinceEpoch}',
+      userId: currentUserId,
+      userName: me.name,
+      title: title.trim(),
+      status: TicketStatus.waitingAdmin, // بانتظار الأدمن
+      createdAt: DateTime.now(),
+      isPriority: hasPrioritySupport,
+      aiSummary: summary,
+      category: category,
+      messages: messages,
+    );
+    tickets.insert(0, ticket);
+    _addNotification(
+      title: 'تم تحويل مشكلتك للأدمن',
+      body: 'المساعد الذكي حوّل التذكرة للأدمن مع الملخص — هيرد عليك قريب.',
+      kind: 'ticket',
+    );
+    await _saveAndNotify();
+    return ticket;
+  }
+
+  /// ⛔ تدفق موافقة فك الحظر (من المستخدم):
+  /// 1) الـ AI يحوّل طلب فك الحظر للأدمن لازماً وما يقدرش يفك ولا يوافق.
+  /// 2) الأدمن هو اللي لازم يدي الإذن الأول — من التذكرة دي أو من لوحة
+  ///    التحكم (unbanUser).
+  /// 3) بعد موافقة الأدمن بس يتفك الحظر، ويوصل للمستخدم إشعار
+  ///    "الأدمن وافق وتم فك الحظر، تقدر تدخل دلوقتي".
+  /// 4) لو الأدمن رفض (rejectBanAppeal) يفضل الحظر ويوصل للمستخدم
+  ///    الرد بالرفض والسبب.
+  /// الدالة دي = زر "موافقة وفك الحظر" في التذكرة: بتفك الحظر
+  /// (ويتسيجل في سجل النشاط مين فك الحظر وإمتى) + بترد على التذكرة
+  /// + بتقفلها.
+  Future<bool> approveBanAppeal(String ticketId) async {
+    if (!canBanUsers(me.role)) return false;
+    final ticket = tickets.firstWhere((t) => t.id == ticketId);
+    final owner = userById(ticket.userId);
+    if (!owner.isBanned) return false;
+    await unbanUser(ticket.userId);
+    ticket.messages.add(TicketMessage(
+      id: 'tm_appr_${DateTime.now().millisecondsSinceEpoch}',
+      senderId: currentUserId,
+      senderName: me.name,
+      text: '✅ الأدمن وافق وتم فك الحظر، تقدر تدخل دلوقتي. أهلاً بيك تاني!',
+      time: DateTime.now(),
+      fromSupport: true,
+    ));
+    ticket.status = TicketStatus.resolved;
+    _addNotification(
+      title: '✅ الأدمن وافق وتم فك الحظر',
+      body: 'تقدر تدخل دلوقتي — أهلاً بيك تاني في التطبيق!',
+      kind: 'ticket',
+      targetType: 'ticket',
+      targetId: ticket.id,
+    );
+    _logActivity('الموافقة على اعتراض وفك حظر', '${owner.name} — تذكرة ${ticket.title}');
+    await _saveAndNotify();
+    return true;
+  }
+
+  /// رفض اعتراض على الحظر: الحظر يفضل زي ما هو، والتذكرة تتقفل،
+  /// ويوصل للمستخدم الرد بالرفض والسبب + إشعار.
+  Future<bool> rejectBanAppeal(String ticketId, String reason) async {
+    if (!canReplyToTickets(me.role)) return false;
+    final ticket = tickets.firstWhere((t) => t.id == ticketId);
+    ticket.messages.add(TicketMessage(
+      id: 'tm_rej_${DateTime.now().millisecondsSinceEpoch}',
+      senderId: currentUserId,
+      senderName: me.name,
+      text: '❌ الأدمن رفض طلب فك الحظر.\nالسبب: ${reason.trim()}',
+      time: DateTime.now(),
+      fromSupport: true,
+    ));
+    ticket.status = TicketStatus.resolved;
+    _addNotification(
+      title: '❌ تم رفض طلب فك الحظر',
+      body: reason.trim(),
+      kind: 'ticket',
+      targetType: 'ticket',
+      targetId: ticket.id,
+    );
+    _logActivity('رفض اعتراض على الحظر', '${ticket.userName} — $reason');
+    await _saveAndNotify();
+    return true;
+  }
+
+  /// الأدمن يحوّل تذكرة لمشرف معيّن.
+  Future<bool> assignTicket(String ticketId, String moderatorId) async {
+    if (me.role != UserRole.superAdmin && me.role != UserRole.admin) {
+      return false;
+    }
+    final ticket = tickets.firstWhere((t) => t.id == ticketId);
+    final mod = userById(moderatorId);
+    if (mod.role != UserRole.moderator && mod.role != UserRole.admin) {
+      return false;
+    }
+    ticket.assignedToId = moderatorId;
+    ticket.assignedToName = mod.name;
+    if (ticket.status == TicketStatus.waitingAdmin) {
+      ticket.status = TicketStatus.inProgress;
+    }
+    _logActivity('تحويل تذكرة لمشرف', '${ticket.title} → ${mod.name}');
+    await _saveAndNotify();
+    return true;
+  }
+
+  /// قفل تذكرة بعد الحل (الأدمن/المشرف أو صاحب التذكرة).
+  Future<bool> closeTicket(String ticketId) async {
+    final ticket = tickets.firstWhere((t) => t.id == ticketId);
+    final isStaff = canReplyToTickets(me.role);
+    final isOwner = ticket.userId == currentUserId;
+    if (!isStaff && !isOwner) return false;
+    if (ticket.status == TicketStatus.closed) return false;
+    ticket.status = TicketStatus.closed;
+    _logActivity('قفل تذكرة', ticket.title);
+    await _saveAndNotify();
+    return true;
+  }
+
+  /// رد الأدمن/المشرف على تذكرة + إشعار لصاحب التذكرة.
+  Future<bool> replyToTicket(String ticketId, String text) async {
+    if (!canReplyToTickets(me.role)) return false;
+    final ticket = tickets.firstWhere((t) => t.id == ticketId);
+    if (ticket.status == TicketStatus.closed) return false;
+    ticket.messages.add(TicketMessage(
+      id: 'tm_${DateTime.now().millisecondsSinceEpoch}',
+      senderId: currentUserId,
+      senderName: me.name,
+      text: text.trim(),
+      time: DateTime.now(),
+      fromSupport: true,
+    ));
+    if (ticket.status == TicketStatus.open ||
+        ticket.status == TicketStatus.waitingAdmin) {
+      ticket.status = TicketStatus.inProgress;
+    }
+    _addNotification(
+      title: 'رد من خدمة العملاء على تذكرتك',
+      body: text.trim(),
+      kind: 'ticket',
+    );
+    await _saveAndNotify();
+    return true;
+  }
+
+  /// المستخدم يرد على تذكرته (متابعة).
+  Future<void> replyAsUser(String ticketId, String text) async {
+    final ticket = tickets.firstWhere((t) => t.id == ticketId);
+    if (ticket.status == TicketStatus.closed) return;
+    ticket.messages.add(TicketMessage(
+      id: 'tm_${DateTime.now().millisecondsSinceEpoch}',
+      senderId: currentUserId,
+      senderName: me.name,
+      text: text.trim(),
+      time: DateTime.now(),
+    ));
+    await _saveAndNotify();
+  }
+
+  Future<void> changeTicketStatus(
+      String ticketId, TicketStatus status) async {
+    final ticket = tickets.firstWhere((t) => t.id == ticketId);
+    ticket.status = status;
+    await _saveAndNotify();
+  }
+
+  // ---------------- إشعارات ----------------
+
+  void _addNotification({
+    required String title,
+    required String body,
+    String kind = 'message',
+    String? targetType,
+    String? targetId,
+  }) {
+    if (!notificationsEnabled) return; // المستخدم قافل الإشعارات من "حسابي"
+    notifications.insert(
+      0,
+      AppNotification(
+        id: 'n_${DateTime.now().millisecondsSinceEpoch}',
+        title: title,
+        body: body,
+        time: DateTime.now(),
+        kind: kind,
+        targetType: targetType,
+        targetId: targetId,
+      ),
+    );
+  }
+
+  /// تعليم إشعار واحد كمقروء (لما المستخدم يضغط عليه ويروح لمكانه).
+  Future<void> markNotificationRead(String id) async {
+    for (final n in notifications) {
+      if (n.id == id) n.isRead = true;
+    }
+    await _saveAndNotify();
+  }
+
+  Future<void> markAllNotificationsRead() async {
+    for (final n in notifications) {
+      n.isRead = true;
+    }
+    await _saveAndNotify();
+  }
+
+  Future<void> clearNotifications() async {
+    notifications.clear();
+    await _saveAndNotify();
+  }
+
+  // ---------------- إدارة المستخدمين (أدمن) ----------------
+
+  /// ترقية مستخدم لأدمن/مشرف أو سحب الصلاحيات منه — الأدمن الرئيسي بس.
+  /// مستحيل تغيير دور الأدمن الرئيسي نفسه أو سحب صلاحياته.
+  /// كل تغيير بيتسجل في سجل النشاط (مين رقّى مين ومين شال من مين وإمتى).
+  Future<bool> setUserRole(String userId, UserRole role) async {
+    if (!canManageRoles(me.role)) return false;
+    final target = userById(userId);
+    if (target.role == UserRole.superAdmin) return false; // محمي نهائياً
+    if (target.role == role) return false;
+    final oldLabel = roleLabel(target.role);
+    final newLabel = roleLabel(role);
+    target.role = role;
+    final action = role == UserRole.user
+        ? 'سحب صلاحيات'
+        : (oldLabel == 'مستخدم عادي' ? 'ترقية مستخدم' : 'تغيير دور');
+    _logActivity(
+      action,
+      '${me.name} غيّر دور ${target.name} من "$oldLabel" إلى "$newLabel"',
+    );
+    await _saveAndNotify();
+    return true;
+  }
+
+  /// تعديل صلاحية معينة لدور معين (مصفوفة الصلاحيات) — الأدمن الرئيسي بس.
+  /// ملاحظة: صلاحية manageRoles (الترقيات) مقفولة على الأدمن الرئيسي دايماً
+  /// ومش بتتعدل من المصفوفة.
+  Future<bool> updateRolePermission(
+      UserRole role, String permission, bool value) async {
+    if (me.role != UserRole.superAdmin) return false;
+    if (role == UserRole.superAdmin || role == UserRole.user) return false;
+    if (permission == Permissions.manageRoles) return false;
+    rolePermissions[role.name]?[permission] = value;
+    _logActivity(
+      'تعديل صلاحيات دور',
+      '${me.name} عدّل صلاحية "$permission" لدور ${roleLabel(role)} إلى ${value ? 'مفعّلة' : 'مقفولة'}',
+    );
+    await _saveAndNotify();
+    return true;
+  }
+
+  Future<void> toggleUserBlocked(String userId) async {
+    final user = userById(userId);
+    user.isBlocked = !user.isBlocked;
+    await _saveAndNotify();
+  }
+
+  Future<void> toggleUserMuted(String userId) async {
+    final user = userById(userId);
+    user.isMuted = !user.isMuted;
+    await _saveAndNotify();
+  }
+
+  Future<void> deleteUser(String userId) async {
+    final target = userById(userId);
+    if (target.role == UserRole.superAdmin) return; // الأدمن الرئيسي محمي
+    if (userId == AppConstants.meId) return;
+    users.removeWhere((u) => u.id == userId);
+    // شيله من كل المجموعات والمحادثات الفردية معاه.
+    conversations.removeWhere(
+      (c) => !c.isGroup && c.memberIds.contains(userId),
+    );
+    for (final conv in conversations) {
+      conv.memberIds.remove(userId);
+    }
+    tickets.removeWhere((t) => t.userId == userId);
+    await _saveAndNotify();
+  }
+
+  Future<void> setUserFeature(
+      String userId, String feature, bool value) async {
+    if (!canManageFeatures(me.role)) return;
+    final user = userById(userId);
+    if (user.features[feature] == value) return;
+    user.features[feature] = value;
+    _notifyFeatureChange(
+      feature: feature,
+      opened: value,
+      userName: user.name,
+    );
+    _logActivity(
+      value ? 'فتح ميزة' : 'قفل ميزة',
+      '${user.name}: ${AppConstants.featureNames[feature] ?? feature}',
+    );
+    await _saveAndNotify();
+  }
+
+  Future<void> setGlobalFeature(String feature, bool value) async {
+    if (!canManageFeatures(me.role)) return;
+    if (globalFeatures[feature] == value) return;
+    globalFeatures[feature] = value;
+    _notifyFeatureChange(feature: feature, opened: value);
+    await _saveAndNotify();
+  }
+
+  // ---------------- الحظر الكامل (منع الوصول) ----------------
+
+  /// حظر مستخدم حظر كامل: دائم (durationDays = null) أو مؤقت بعدد أيام.
+  /// المحظور ما يقدرش يدخل التطبيق أصلاً وبيشوف شاشة "تم حظرك" بالسبب.
+  /// أنواع الحظر (3 أنواع):
+  /// 1) حظر مؤقت بوقت معين (ساعات/أيام) — بيفك لوحده بعد انتهاء المدة،
+  ///    والمحظور يقدر يتواصل مع الدعم للاعتراض (إلا لو blockSupport).
+  /// 2) حظر نهائي على الحساب (durationDays و durationHours == null) —
+  ///    الحساب يتقفل نهائياً لحد ما الأدمن يفكه يدوياً، والمحظور يقدر
+  ///    يعترض عند الدعم (إلا لو blockSupport).
+  /// 3) حظر شامل على الجهاز — شوف banDevice (التطبيق نفسه ما يتفتحش).
+  /// [blockSupport]: خيار إضافي مع كل حظر — الأدمن يقدر يقفل على
+  /// المحظور التواصل مع الدعم تماماً (ما يعرفش يكلّم الدعم ولا يبعت
+  /// اعتراض) أو يسيبه مفتوح.
+  Future<void> banUser(
+    String userId, {
+    required String reason,
+    int? durationDays,
+    int? durationHours,
+    bool blockSupport = false,
+  }) async {
+    if (!canBanUsers(me.role)) return;
+    final user = userById(userId);
+    if (user.role == UserRole.superAdmin) return; // الأدمن الرئيسي محمي
+    if (userId == AppConstants.meId) return; // ما ينفعش تحظر نفسك
+    final until = durationDays == null && durationHours == null
+        ? null
+        : DateTime.now().add(Duration(
+            days: durationDays ?? 0,
+            hours: durationHours ?? 0,
+          ));
+    user.isBanned = true;
+    user.banReason = reason.trim();
+    user.banUntil = until;
+    user.supportBlocked = blockSupport;
+    // اقفل أي سجل حظر قديم ساري لنفس المستخدم، وسجّل الجديد.
+    for (final record in banRecords.where((r) => r.userId == userId)) {
+      record.isActive = false;
+    }
+    banRecords.insert(
+      0,
+      BanRecord(
+        id: 'b_${DateTime.now().millisecondsSinceEpoch}',
+        userId: userId,
+        userName: user.name,
+        reason: reason.trim(),
+        bannedAt: DateTime.now(),
+        bannedUntil: until,
+        bannedBy: me.name,
+        isActive: true,
+      ),
+    );
+    _logActivity(
+      'حظر كامل',
+      '${user.name}: $reason (${until == null ? 'دائم' : 'مؤقت'})'
+      '${blockSupport ? ' — الدعم مقفول عليه' : ''}',
+    );
+    await _saveAndNotify();
+  }
+
+  /// تبديل قفل الدعم على مستخدم محظور (يقدر يعترض أو لا) — من لوحة الأدمن.
+  Future<void> setSupportBlocked(String userId, bool blocked) async {
+    if (!canBanUsers(me.role)) return;
+    final user = userById(userId);
+    user.supportBlocked = blocked;
+    _logActivity(
+      blocked ? 'قفل الدعم على محظور' : 'فتح الدعم لمحظور',
+      user.name,
+    );
+    await _saveAndNotify();
+  }
+
+  /// النوع التالت — حظر شامل على الجهاز: التطبيق نفسه ما يتفتحش
+  /// عند المستخدم أبداً، كل مرة يفتح يظهر له رسالة حظر والتطبيق
+  /// يتقفل، وما يقدرش يعمل حساب جديد من نفس الجهاز (الحظر على
+  /// الجهاز مش على الحساب بس — عبر معرّف الجهاز المحلي المحفوظ).
+  /// ملاحظة: الحظر الشامل الحقيقي عبر إعادة التثبيت أو جهاز جديد
+  /// هيحتاج سيرفر بعدين.
+  Future<void> banDevice({
+    required String reason,
+    int? durationDays,
+    int? durationHours,
+  }) async {
+    if (!canBanUsers(me.role)) return;
+    final until = durationDays == null && durationHours == null
+        ? null
+        : DateTime.now().add(Duration(
+            days: durationDays ?? 0,
+            hours: durationHours ?? 0,
+          ));
+    deviceBanned = true;
+    deviceBanReason = reason.trim();
+    deviceBanUntil = until;
+    _logActivity(
+      'حظر جهاز شامل',
+      '$reason (${until == null ? 'دائم' : 'مؤقت'}) — الجهاز $deviceId',
+    );
+    await _saveAndNotify();
+  }
+
+  /// فك حظر الجهاز (من لوحة الأدمن — الأدمن نفسه مش محظور جهازه).
+  Future<void> unbanDevice() async {
+    if (!canBanUsers(me.role)) return;
+    deviceBanned = false;
+    deviceBanReason = null;
+    deviceBanUntil = null;
+    _logActivity('فك حظر جهاز', deviceId);
+    await _saveAndNotify();
+  }
+
+  /// فك الحظر في أي وقت.
+  Future<void> unbanUser(String userId) async {
+    if (!canBanUsers(me.role)) return;
+    final user = userById(userId);
+    user.isBanned = false;
+    user.banReason = null;
+    user.banUntil = null;
+    for (final record in banRecords.where((r) => r.userId == userId)) {
+      if (record.isActive) {
+        record.isActive = false;
+        record.unbannedAt = DateTime.now();
+      }
+    }
+    _logActivity('فك حظر', user.name);
+    // إشعار للمستخدم: الأدمن وافق وتم فك الحظر، تقدر تدخل دلوقتي.
+    _addNotification(
+      title: '✅ الأدمن وافق وتم فك الحظر',
+      body: 'تقدر تدخل دلوقتي — أهلاً بيك تاني في التطبيق!',
+      kind: 'system',
+    );
+    await _saveAndNotify();
+  }
+
+  /// فك تلقائي لحظر الجهاز المؤقت اللي مدته خلصت.
+  /// بيرجع true لو فك الحظر (عشان المؤقت يعمل notifyListeners).
+  bool _expireDeviceBan() {
+    if (!deviceBanned) return false;
+    if (deviceBanUntil == null) return false; // حظر جهاز دائم
+    if (DateTime.now().isBefore(deviceBanUntil!)) return false;
+    deviceBanned = false;
+    deviceBanReason = null;
+    deviceBanUntil = null;
+    return true;
+  }
+
+  /// فك تلقائي للحظر المؤقت اللي مدته خلصت (بيتنادى عند كل تحميل
+  /// وعند كل فحص دوري). بيرجع true لو فك حظر حد — عشان المؤقت
+  /// يبعت notifyListeners فترجع شاشة المستخدم للشات فوراً.
+  /// الحظر الدائم (banUntil == null) بيفضل لحد ما الأدمن يفكه يدوياً.
+  bool _expireBans() {
+    final now = DateTime.now();
+    var changed = false;
+    for (final user in users) {
+      if (user.isBanned &&
+          user.banUntil != null &&
+          now.isAfter(user.banUntil!)) {
+        final until = user.banUntil;
+        user.isBanned = false;
+        user.banReason = null;
+        user.banUntil = null;
+        for (final record in banRecords.where((r) => r.userId == user.id)) {
+          if (record.isActive) {
+            record.isActive = false;
+            record.unbannedAt = until;
+          }
+        }
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  // ---------------- الكلمات المحظورة ----------------
+
+  Future<void> addBlockedWord(String word) async {
+    final w = word.trim();
+    if (w.isEmpty || blockedWords.contains(w)) return;
+    blockedWords.add(w);
+    await _saveAndNotify();
+  }
+
+  Future<void> removeBlockedWord(String word) async {
+    blockedWords.remove(word);
+    await _saveAndNotify();
+  }
+
+  // ---------------- إعدادات وكلمة سر الأدمن ----------------
+
+  /// تغيير كلمة سر لوحة التحكم — الأدمن الرئيسي فقط.
+  /// محدش غيره يقدر يغيّرها (لا أدمن معيّن ولا مشرف ولا مستخدم).
+  Future<bool> changeAdminPassword(
+      String oldPassword, String newPassword) async {
+    if (me.role != UserRole.superAdmin) return false;
+    if (oldPassword != adminPassword) return false;
+    if (newPassword.trim().length < 4) return false;
+    adminPassword = newPassword.trim();
+    _logActivity('تغيير كلمة سر الأدمن', 'بواسطة الأدمن الرئيسي');
+    await _saveAndNotify();
+    return true;
+  }
+
+  /// هل المستخدم الحالي مسموح له يدخل لوحة التحكم؟
+  /// (أدمن رئيسي / أدمن معيّن / مشرف — المشرف بيشوف تبويبات محدودة.
+  /// المستخدم العادي مرفوض تماماً.)
+  bool get canAccessAdminPanel =>
+      me.role == UserRole.superAdmin ||
+      me.role == UserRole.admin ||
+      me.role == UserRole.moderator;
+
+  /// تسجيل محاولة دخول غير مصرحة للوحة التحكم في سجل النشاط:
+  /// مين حاول وإمتى — بتتنادى لما حساب غير أدمن يحاول يفتح الأدمن.
+  void logUnauthorizedAdminAttempt() {
+    _logActivity(
+      '⛔ محاولة دخول غير مصرحة للوحة التحكم',
+      '${me.name} (@${me.username}) — دور: ${roleLabel(me.role)}',
+    );
+    _save();
+  }
+
+  // ---------------- الأرشيف: بحث وفلترة وتصدير ----------------
+
+  /// كل رسائل التطبيق مفلترة (للأرشيف في لوحة الأدمن).
+  List<ChatMessage> archiveMessages({
+    String? senderId,
+    String? conversationId,
+    MessageType? type,
+    DateTime? from,
+    DateTime? to,
+    String? query,
+  }) {
+    return filterArchiveMessages(
+      conversations: conversations,
+      senderId: senderId,
+      conversationId: conversationId,
+      type: type,
+      from: from,
+      to: to,
+      query: query,
+    );
+  }
+
+  /// نص محادثة كاملة (للتصدير — النسخ أو الحفظ).
+  String exportConversationText(Conversation conv) {
+    final buffer = StringBuffer();
+    buffer.writeln('محادثة: ${conv.title}');
+    buffer.writeln('النوع: ${conv.isGroup ? 'مجموعة' : 'فردية'}');
+    buffer.writeln('الأعضاء: ${conv.memberIds.map(userName).join('، ')}');
+    buffer.writeln('عدد الرسائل: ${conv.messages.length}');
+    buffer.writeln('------------------------------');
+    for (final msg in conv.messages) {
+      if (msg.isDeleted) continue;
+      final time = msg.time;
+      final stamp =
+          '${time.day}/${time.month}/${time.year} ${time.hour}:${time.minute.toString().padLeft(2, '0')}';
+      buffer.writeln('[${userName(msg.senderId)} - $stamp] ${msg.text}');
+    }
+    return buffer.toString();
+  }
+
+  /// تصدير كل بيانات التطبيق كنص (للعرض والنسخ من لوحة الأدمن).
+  String exportAllText() {
+    final buffer = StringBuffer();
+    buffer.writeln('=== تصدير بيانات تطبيق شات ===');
+    buffer.writeln('المستخدمون: $totalUsers (نشط: $activeUsers، محظور: $bannedUsers)');
+    buffer.writeln('إجمالي الرسائل: $totalMessages (اليوم: $todayMessages)');
+    buffer.writeln('المجموعات: $totalGroups');
+    buffer.writeln('التذاكر: مفتوحة $openTickets، مغلقة $closedTickets');
+    buffer.writeln();
+    for (final conv in conversations) {
+      buffer.writeln(exportConversationText(conv));
+      buffer.writeln();
+    }
+    buffer.writeln('=== سجل الحظر ===');
+    for (final record in banRecords) {
+      buffer.writeln(
+          '- ${record.userName}: ${record.reason} (${record.durationLabel}) — ${record.isActive ? 'ساري' : 'انتهى'}');
+    }
+    return buffer.toString();
+  }
+
+  // ---------------- التوثيق والبث والتنبيهات وحظر المحادثة ----------------
+
+  /// تبديل علامة التوثيق (صح زرقاء) لمستخدم — الأدمن الرئيسي بس.
+  Future<void> toggleVerified(String userId) async {
+    if (!canVerifyUsers(me.role)) return;
+    final user = userById(userId);
+    user.isVerified = !user.isVerified;
+    _logActivity(
+      user.isVerified ? 'توثيق مستخدم' : 'إلغاء توثيق مستخدم',
+      user.name,
+    );
+    await _saveAndNotify();
+  }
+
+  /// حظر محادثة بين اتنين محددين (الاتنين ما يقدروش يكلموا بعض).
+  Future<void> blockPair(String aId, String bId, String reason) async {
+    if (!canControlUsers(me.role)) return;
+    final a = userById(aId);
+    final b = userById(bId);
+    if (!a.blockedChatWithIds.contains(bId)) {
+      a.blockedChatWithIds.add(bId);
+    }
+    if (!b.blockedChatWithIds.contains(aId)) {
+      b.blockedChatWithIds.add(aId);
+    }
+    pairBlocks.insert(
+      0,
+      PairBlock(
+        id: 'pb_${DateTime.now().millisecondsSinceEpoch}',
+        userAId: aId,
+        userAName: a.name,
+        userBId: bId,
+        userBName: b.name,
+        reason: reason.trim(),
+        createdAt: DateTime.now(),
+      ),
+    );
+    _logActivity('حظر محادثة بين اتنين', '${a.name} ↔ ${b.name}: $reason');
+    await _saveAndNotify();
+  }
+
+  /// فك حظر المحادثة بين اتنين.
+  Future<void> unblockPair(String aId, String bId) async {
+    if (!canControlUsers(me.role)) return;
+    userById(aId).blockedChatWithIds.remove(bId);
+    userById(bId).blockedChatWithIds.remove(aId);
+    for (final p in pairBlocks) {
+      if ((p.userAId == aId && p.userBId == bId) ||
+          (p.userAId == bId && p.userBId == aId)) {
+        p.isActive = false;
+      }
+    }
+    _logActivity('فك حظر محادثة', '${userName(aId)} ↔ ${userName(bId)}');
+    await _saveAndNotify();
+  }
+
+  /// إخفاء/إظهار قسم معيّن عن مستخدم محدد (مجموعات/دعم/إشعارات/...).
+  Future<void> setUserSectionHidden(
+      String userId, String section, bool hidden) async {
+    if (!canControlUsers(me.role)) return;
+    final user = userById(userId);
+    if (hidden) {
+      if (!user.hiddenSections.contains(section)) {
+        user.hiddenSections.add(section);
+      }
+    } else {
+      user.hiddenSections.remove(section);
+    }
+    await _saveAndNotify();
+  }
+
+  /// هل القسم ده مخفي عن المستخدم الحالي؟ (للتحديث الفوري في الواجهة).
+  bool isSectionHiddenForMe(String section) =>
+      isSectionHidden(me, section);
+
+  /// بث/إعلان من الأدمن: للكل (targetUserId = null) أو لمستخدم محدد.
+  /// بيوصل فوراً (ChangeNotifier) + إشعار داخل التطبيق.
+  Future<void> sendBroadcast(String text, {String? targetUserId}) async {
+    if (!canBroadcast(me.role)) return;
+    broadcasts.insert(
+      0,
+      AdminBroadcast(
+        id: 'bc_${DateTime.now().millisecondsSinceEpoch}',
+        targetUserId: targetUserId,
+        targetUserName:
+            targetUserId == null ? null : userName(targetUserId),
+        text: text.trim(),
+        createdAt: DateTime.now(),
+        fromAdminName: me.name,
+      ),
+    );
+    _addNotification(
+      title: '📢 إعلان من الإدارة',
+      body: text.trim(),
+      kind: 'system',
+    );
+    _logActivity(
+      'بث إعلان',
+      targetUserId == null
+          ? 'للكل: $text'
+          : 'لـ ${userName(targetUserId)}: $text',
+    );
+    await _saveAndNotify();
+  }
+
+  Future<void> deleteBroadcast(String id) async {
+    broadcasts.removeWhere((b) => b.id == id);
+    await _saveAndNotify();
+  }
+
+  /// البث اللي يخص المستخدم الحالي (للكل + الموجه ليه).
+  List<AdminBroadcast> get broadcastsForMe => broadcasts
+      .where((b) => b.targetUserId == null || b.targetUserId == currentUserId)
+      .toList();
+
+  /// تنبيه بارز يظهر على شاشة مستخدم معيّن (أو الكل) لحد ما الأدمن يلغيه.
+  Future<void> sendNotice(String text, {String? targetUserId}) async {
+    if (!canBroadcast(me.role)) return;
+    notices.insert(
+      0,
+      AdminNotice(
+        id: 'nt_${DateTime.now().millisecondsSinceEpoch}',
+        targetUserId: targetUserId,
+        targetUserName:
+            targetUserId == null ? null : userName(targetUserId),
+        text: text.trim(),
+        createdAt: DateTime.now(),
+      ),
+    );
+    _logActivity(
+      'تنبيه بارز',
+      targetUserId == null
+          ? 'للكل: $text'
+          : 'لـ ${userName(targetUserId)}: $text',
+    );
+    await _saveAndNotify();
+  }
+
+  Future<void> deactivateNotice(String id) async {
+    final notice = notices.firstWhere((n) => n.id == id);
+    notice.isActive = false;
+    await _saveAndNotify();
+  }
+
+  /// التنبيهات البارزة السارية للمستخدم الحالي.
+  List<AdminNotice> get noticesForMe => notices
+      .where((n) =>
+          n.isActive &&
+          (n.targetUserId == null || n.targetUserId == currentUserId))
+      .toList();
+
+  /// رسالة إعلان داخل محادثة معينة (شكل فخم مميز + شارة Admin).
+  Future<void> sendAnnouncement(
+      String conversationId, String text) async {
+    if (!canBroadcast(me.role)) return;
+    final conv =
+        conversations.firstWhere((c) => c.id == conversationId);
+    conv.messages.add(ChatMessage(
+      id: 'm_${DateTime.now().millisecondsSinceEpoch}',
+      senderId: currentUserId,
+      text: text.trim(),
+      time: DateTime.now(),
+      type: MessageType.announcement,
+      status: MessageStatus.delivered,
+    ));
+    await _saveAndNotify();
+  }
+
+  // ---------------- الشارات ----------------
+
+  /// شارات مستخدم معيّن (تعريفاتها الكاملة).
+  List<BadgeDef> userBadges(ChatUser user) => badgeDefs
+      .where((b) => user.badgeIds.contains(b.id))
+      .toList();
+
+  /// أعلى شارة عند المستخدم (الأولى في قائمته) — للون الاسم والإطار.
+  BadgeDef? topBadge(ChatUser user) {
+    final badges = userBadges(user);
+    return badges.isEmpty ? null : badges.first;
+  }
+
+  /// هل الميزة مفعّلة للمستخدم؟ (الأساسية أو من شارة من شاراته).
+  /// لو اتبعتت محادثة جماعية: إعداد المجموعة بيغلّب — لو الأدمن فاتح
+  /// الميزة للمجموعة دي بالذات بتشتغل لأعضائها، ولو قافلها بتتقفل
+  /// حتى لو مفتوحة للشخص. (3 مستويات: الكل / الشخص / المجموعة).
+  /// ملاحظة: المزايا دي مفعّلة افتراضياً للمستخدم العادي ما لم تُقفل:
+  /// تخصيص الشكل، حفظ الرسائل، الحالات — والأدمن يقدر يقفلها.
+  /// والشارة بتفتح الميزة المرتبطة بيها تلقائياً (الأدمن بيحدد الربط).
+  bool hasFeature(ChatUser user, String feature,
+      {Conversation? conversation}) {
+    if (conversation != null && conversation.isGroup) {
+      final override = conversation.featureOverrides[feature];
+      if (override != null) {
+        return override && (globalFeatures[feature] ?? true);
+      }
+    }
+    if (user.role == UserRole.superAdmin || user.role == UserRole.admin) {
+      return true;
+    }
+    final globalOn = globalFeatures[feature] ?? true;
+    if (!globalOn) return false;
+    // القيمة الافتراضية للميزة عند المستخدم (لو الأدمن ما حددهاش):
+    // المزايا "الخاصة بالمستخدم" مفتوحة افتراضياً، والباقي مقفول.
+    final userOn = user.features[feature] ?? _featureDefaultOn(feature);
+    if (userOn) return true;
+    // الشارة بتفتح الميزة المرتبطة بيها تلقائياً.
+    for (final badge in userBadges(user)) {
+      if (badge.perks[feature] == true) return true;
+    }
+    return false;
+  }
+
+  /// المزايا المفعّلة افتراضياً للمستخدم العادي (من غير تدخل الأدمن).
+  static bool _featureDefaultOn(String feature) {
+    return feature == AppConstants.featureCustomTheme ||
+        feature == AppConstants.featureSavedMessages ||
+        feature == AppConstants.featureStatuses;
+  }
+
+  /// حد الرسائل في الدقيقة الفعّال للمستخدم (الأساسي + إضافي الشارات).
+  int effectiveRateLimit(ChatUser user) {
+    var limit = maxMessagesPerMinute;
+    for (final badge in userBadges(user)) {
+      limit += badge.extraMessageLimit;
+    }
+    return limit;
+  }
+
+  /// هل عنده أولوية في خدمة العملاء؟ (من شارة).
+  bool get hasPrioritySupport =>
+      userBadges(me).any((b) => b.perks['prioritySupport'] == true);
+
+  /// رسالة احتفالية فورية لما مستخدم ياخد شارة (يدوياً من الأدمن أو
+  /// باستيفاء شروطها): "مبروك! حصلت على شارة كذا" + شكلها ولونها
+  /// وشرحها والمزايا اللي اتفتحت له بسببها + زر "شوف شاراتي".
+  /// بتتحفظ في مركز الإشعارات (نوع badge) وبتظهر في صفحة الشارات.
+  void _notifyBadgeAwarded(ChatUser user, BadgeDef badge) {
+    final perks = badge.perks.entries
+        .where((e) => e.value)
+        .map((e) => AppConstants.featureNames[e.key] ?? e.key)
+        .toList();
+    final perksText = perks.isEmpty
+        ? 'شارة شرفية من غير مزايا إضافية.'
+        : 'المزايا اللي اتفتحت لك بسببها: ${perks.join('، ')}'
+            '${badge.extraMessageLimit > 0 ? ' + ${badge.extraMessageLimit} رسالة في الدقيقة.' : '.'}';
+    _addNotification(
+      title: '🎉 مبروك ${user.name}! حصلت على شارة "${badge.name}" ${badge.icon}',
+      body: '${badge.conditionLabel}. $perksText',
+      kind: 'badge',
+      targetType: 'badges',
+      targetId: badge.id,
+    );
+  }
+
+  /// منح شارة يدوياً لمستخدم — الأدمن الرئيسي أو أدمن بصلاحية الشارات.
+  Future<void> grantBadge(String userId, String badgeId) async {
+    if (!canManageBadges(me.role)) return;
+    final user = userById(userId);
+    if (!user.badgeIds.contains(badgeId)) {
+      user.badgeIds.add(badgeId);
+      final badge = badgeDefs.firstWhere((b) => b.id == badgeId);
+      _logActivity('منح شارة', '${user.name} ← شارة "${badge.name}"');
+      _notifyBadgeAwarded(user, badge);
+      await _saveAndNotify();
+    }
+  }
+
+  /// سحب شارة من مستخدم.
+  Future<void> revokeBadge(String userId, String badgeId) async {
+    if (!canManageBadges(me.role)) return;
+    final user = userById(userId);
+    if (user.badgeIds.remove(badgeId)) {
+      final badge = badgeDefs.firstWhere((b) => b.id == badgeId);
+      _logActivity('سحب شارة', '${user.name} ← شارة "${badge.name}"');
+      await _saveAndNotify();
+    }
+  }
+
+  /// إنشاء شارة جديدة (اسم، أيقونة، لون، شكل، شرط، مزايا، ستايل اسم).
+  Future<void> createBadge(BadgeDef badge) async {
+    if (!canManageBadges(me.role)) return;
+    badgeDefs.add(badge);
+    _logActivity('إنشاء شارة', '"${badge.name}" (${badge.conditionLabel})');
+    await _saveAndNotify();
+  }
+
+  Future<void> deleteBadge(String badgeId) async {
+    if (!canManageBadges(me.role)) return;
+    badgeDefs.removeWhere((b) => b.id == badgeId);
+    for (final user in users) {
+      user.badgeIds.remove(badgeId);
+    }
+    await _saveAndNotify();
+  }
+
+  /// فحص تلقائي: أي مستخدم حقق شرط شارة بياخدها لوحده + إشعار.
+  /// بيتنادى عند التحميل وبعد كل رسالة.
+  void checkAndAwardBadges() {
+    final counts = messageCountByUser;
+    var changed = false;
+    for (final user in users) {
+      for (final badge in badgeDefs) {
+        if (user.badgeIds.contains(badge.id)) continue;
+        if (badgeEligible(
+          badge: badge,
+          messageCount: counts[user.id] ?? 0,
+          joinedAt: user.joinedAt,
+        )) {
+          user.badgeIds.add(badge.id);
+          changed = true;
+          // رسالة احتفالية فورية بالشارة والمزايا اللي فتحتها.
+          _notifyBadgeAwarded(user, badge);
+        }
+      }
+    }
+    if (changed) {
+      _save();
+      notifyListeners();
+    }
+  }
+
+  // ---------------- فك/قفل المميزات واحدة واحدة (3 مستويات) ----------------
+
+  /// فتح/قفل ميزة واحدة لشخص معيّن (أو كل المزايا دفعة واحدة بـ null).
+  Future<void> setUserFeatures(
+    String userId, {
+    String? feature,
+    required bool value,
+  }) async {
+    if (!canManageFeatures(me.role)) return;
+    final user = userById(userId);
+    if (feature == null) {
+      for (final f in AppConstants.allFeatures) {
+        if (user.features[f] != value) {
+          user.features[f] = value;
+          _notifyFeatureChange(
+            feature: f,
+            opened: value,
+            userName: user.name,
+          );
+        }
+      }
+      _logActivity(
+        value ? 'فتح كل المزايا' : 'قفل كل المزايا',
+        user.name,
+      );
+    } else {
+      if (user.features[feature] != value) {
+        user.features[feature] = value;
+        _notifyFeatureChange(
+          feature: feature,
+          opened: value,
+          userName: user.name,
+        );
+      }
+      _logActivity(
+        value ? 'فتح ميزة' : 'قفل ميزة',
+        '${user.name}: ${AppConstants.featureNames[feature] ?? feature}',
+      );
+    }
+    await _saveAndNotify();
+  }
+
+  /// فتح/قفل ميزة واحدة لمجموعة معينة (أو كل المزايا دفعة واحدة).
+  Future<void> setGroupFeatures(
+    String conversationId, {
+    String? feature,
+    required bool value,
+  }) async {
+    if (!canManageFeatures(me.role)) return;
+    final conv =
+        conversations.firstWhere((c) => c.id == conversationId);
+    if (feature == null) {
+      for (final f in AppConstants.allFeatures) {
+        if (conv.featureOverrides[f] != value) {
+          conv.featureOverrides[f] = value;
+          _notifyFeatureChange(
+            feature: f,
+            opened: value,
+            groupName: conv.title,
+          );
+        }
+      }
+    } else {
+      if (conv.featureOverrides[feature] != value) {
+        conv.featureOverrides[feature] = value;
+        _notifyFeatureChange(
+          feature: feature,
+          opened: value,
+          groupName: conv.title,
+        );
+      }
+    }
+    _logActivity(
+      value ? 'فتح ميزة لمجموعة' : 'قفل ميزة لمجموعة',
+      '${conv.title}: ${feature == null ? 'كل المزايا' : AppConstants.featureNames[feature]}',
+    );
+    await _saveAndNotify();
+  }
+
+  /// فتح/قفل ميزة واحدة للتطبيق كله (أو كل المزايا دفعة واحدة).
+  Future<void> setGlobalFeatures({
+    String? feature,
+    required bool value,
+  }) async {
+    if (!canManageFeatures(me.role)) return;
+    if (feature == null) {
+      for (final f in AppConstants.allFeatures) {
+        if (globalFeatures[f] != value) {
+          globalFeatures[f] = value;
+          _notifyFeatureChange(feature: f, opened: value);
+        }
+      }
+    } else {
+      if (globalFeatures[feature] != value) {
+        globalFeatures[feature] = value;
+        _notifyFeatureChange(feature: feature, opened: value);
+      }
+    }
+    _logActivity(
+      value ? 'فتح ميزة للكل' : 'قفل ميزة للكل',
+      feature == null
+          ? 'كل المزايا'
+          : AppConstants.featureNames[feature] ?? feature,
+    );
+    await _saveAndNotify();
+  }
+
+  /// هل المستخدم الحالي يقدر يبعت رسائل مؤقتة؟ (في المحادثة دي).
+  bool canSendEphemeral({Conversation? conversation}) =>
+      hasFeature(me, AppConstants.featureEphemeral,
+          conversation: conversation);
+
+  // ---------------- الرسائل الإجبارية من الأدمن ----------------
+
+  /// إرسال رسالة إجبارية: توقف الشاشة عند المستهدف (أو الكل) بملء الشاشة
+  /// لحد ما يضغط تأكيد. بتظهر فوراً (ChangeNotifier) من غير إعادة تشغيل.
+  Future<void> sendForcedMessage(String text, {String? targetUserId}) async {
+    if (!canBroadcast(me.role)) return;
+    forcedMessages.insert(
+      0,
+      ForcedMessage(
+        id: 'fm_${DateTime.now().millisecondsSinceEpoch}',
+        text: text.trim(),
+        targetUserId: targetUserId,
+        targetUserName:
+            targetUserId == null ? null : userName(targetUserId),
+        createdAt: DateTime.now(),
+        createdBy: me.name,
+      ),
+    );
+    _logActivity(
+      'رسالة إجبارية',
+      targetUserId == null ? 'للكل: $text' : 'لـ ${userName(targetUserId)}: $text',
+    );
+    await _saveAndNotify();
+  }
+
+  /// أول رسالة إجبارية لسه ما أكّدهاش المستخدم الحالي (لو فيه).
+  ForcedMessage? get pendingForcedMessage {
+    for (final fm in forcedMessages) {
+      if (fm.isPendingFor(currentUserId)) return fm;
+    }
+    return null;
+  }
+
+  /// المستخدم أكّد إنه قرأ الرسالة الإجبارية — يرجع للتطبيق.
+  Future<void> acknowledgeForcedMessage(String id) async {
+    final fm = forcedMessages.firstWhere((f) => f.id == id);
+    if (!fm.acknowledgedBy.contains(currentUserId)) {
+      fm.acknowledgedBy.add(currentUserId);
+    }
+    await _saveAndNotify();
+  }
+
+  Future<void> deleteForcedMessage(String id) async {
+    forcedMessages.removeWhere((f) => f.id == id);
+    await _saveAndNotify();
+  }
+
+  /// إشعار فوري لما ميزة تتفتح أو تتقفل لمستخدم (أو مجموعة أو الكل):
+  /// "اتفتحت لك ميزة كذا: تقدر دلوقتي تعمل كذا" + شرح قصير + زر "جرّبها"
+  /// (الضغط على الإشعار في مركز الإشعارات بيفتح الميزة).
+  /// ولو اتقفلت: إشعار يقول اتقفلت ليه. بتتحفظ في مركز الإشعارات.
+  void _notifyFeatureChange({
+    required String feature,
+    required bool opened,
+    String? userName,
+    String? groupName,
+    String reason = '',
+  }) {
+    final scope = groupName != null
+        ? 'في مجموعة "$groupName"'
+        : userName != null
+            ? 'لـ $userName'
+            : 'للكل';
+    final featureName =
+        AppConstants.featureNames[feature] ?? feature;
+    if (opened) {
+      _addNotification(
+        title: '🔓 اتفتحت لك ميزة: $featureName $scope',
+        body: featureUnlockMessage(feature),
+        kind: 'feature',
+        targetType: 'feature',
+        targetId: feature,
+      );
+    } else {
+      _addNotification(
+        title: '🔒 اتقفلت ميزة: $featureName $scope',
+        body: featureLockMessage(feature, reason),
+        kind: 'feature',
+        targetType: 'feature',
+        targetId: feature,
+      );
+    }
+  }
+
+  // ---------------- سجل النشاط ----------------
+
+  /// تسجيل أي إجراء للأدمن/المشرف (بيتنده من دوال الإدارة).
+  void _logActivity(String action, String details) {
+    activityLog.insert(
+      0,
+      ActivityLogEntry(
+        id: 'log_${DateTime.now().millisecondsSinceEpoch}',
+        actorId: currentUserId,
+        actorName: me.name,
+        action: action,
+        details: details,
+        time: DateTime.now(),
+      ),
+    );
+    if (activityLog.length > 200) {
+      activityLog = activityLog.sublist(0, 200); // نحتفظ بآخر 200 بس
+    }
+  }
+
+  // ---------------- البلاغات ----------------
+
+  /// المستخدم يبلّغ عن رسالة أو شخص (سبب + تفاصيل).
+  Future<void> createReport({
+    required String targetType, // 'message' أو 'user'
+    required String targetId,
+    required String targetUserId,
+    String? messageText,
+    required String reason,
+  }) async {
+    reports.insert(
+      0,
+      Report(
+        id: 'r_${DateTime.now().millisecondsSinceEpoch}',
+        reporterId: currentUserId,
+        reporterName: me.name,
+        targetType: targetType,
+        targetId: targetId,
+        targetUserId: targetUserId,
+        targetUserName: userName(targetUserId),
+        messageText: messageText,
+        reason: reason.trim(),
+        createdAt: DateTime.now(),
+      ),
+    );
+    _addNotification(
+      title: 'تم استلام بلاغك',
+      body: 'الأدمن هيراجع البلاغ وياخد قرار قريب.',
+      kind: 'system',
+    );
+    await _saveAndNotify();
+  }
+
+  int get pendingReports =>
+      reports.where((r) => r.status == 'pending').length;
+
+  /// الأدمن يقرر في بلاغ: حذف الرسالة / حظر المستخدم / تجاهل.
+  Future<void> resolveReport(
+    String reportId, {
+    required String decision, // 'delete' | 'ban' | 'dismiss'
+    String? banReason,
+  }) async {
+    final report = reports.firstWhere((r) => r.id == reportId);
+    if (decision == 'delete' && report.targetType == 'message') {
+      for (final conv in conversations) {
+        for (final msg in conv.messages) {
+          if (msg.id == report.targetId) {
+            msg.isDeleted = true;
+            msg.text = '';
+          }
+        }
+      }
+      report.actionTaken = 'تم حذف الرسالة';
+    } else if (decision == 'ban') {
+      await banUser(
+        report.targetUserId,
+        reason: banReason ?? 'بلاغ مقبول من الأدمن',
+      );
+      report.actionTaken = 'تم حظر المستخدم';
+    } else {
+      report.actionTaken = 'تم تجاهل البلاغ';
+    }
+    report.status = 'resolved';
+    report.reviewedBy = me.name;
+    _logActivity('مراجعة بلاغ', '${report.targetUserName}: ${report.actionTaken}');
+    await _saveAndNotify();
+  }
+
+  // ---------------- الرسائل المجدولة ----------------
+
+  /// جدولة إعلان يتبعت تلقائياً في وقت معيّن.
+  Future<void> scheduleBroadcast(
+    String text, {
+    String? targetUserId,
+    required DateTime at,
+  }) async {
+    if (!canBroadcast(me.role)) return;
+    scheduledMessages.add(ScheduledMessage(
+      id: 'sm_${DateTime.now().millisecondsSinceEpoch}',
+      text: text.trim(),
+      targetUserId: targetUserId,
+      targetUserName:
+          targetUserId == null ? null : userName(targetUserId),
+      scheduledAt: at,
+      createdBy: me.name,
+    ));
+    _logActivity('جدولة إعلان', 'هيتبعت يوم ${at.day}/${at.month} الساعة ${at.hour}:${at.minute}');
+    await _saveAndNotify();
+  }
+
+  Future<void> cancelScheduled(String id) async {
+    scheduledMessages.removeWhere((s) => s.id == id);
+    await _saveAndNotify();
+  }
+
+  /// فحص دوري: أي رسالة مجدولة جه وقتها بتتبعت كبث + إشعار.
+  /// وأي رسالة مؤقتة انتهت بتتمسح. بيتنادى كل 20 ثانية من المؤقت.
+  void _checkScheduledAndExpired() {
+    final now = DateTime.now();
+    var changed = false;
+    // صيانة مجدولة: تفعيل تلقائي لما ييجي وقت البداية...
+    if (!maintenanceMode &&
+        scheduledMaintenanceStart != null &&
+        !now.isBefore(scheduledMaintenanceStart!)) {
+      maintenanceMode = true;
+      forcedMessages.insert(
+        0,
+        ForcedMessage(
+          id: 'fm_sched_${DateTime.now().millisecondsSinceEpoch}',
+          text: '⚠️ بدأت الصيانة المجدولة دلوقتي.\n$maintenanceMessage',
+          createdAt: now,
+          createdBy: 'النظام (صيانة مجدولة)',
+        ),
+      );
+      _addNotification(
+        title: '🔧 بدأت الصيانة المجدولة',
+        body: maintenanceMessage,
+        kind: 'system',
+      );
+      _logActivity('بدء صيانة مجدولة تلقائياً', maintenanceMessage);
+      changed = true;
+    }
+    // ...وإلغاء تلقائي لما ييجي وقت النهاية.
+    if (maintenanceMode &&
+        scheduledMaintenanceEnd != null &&
+        !now.isBefore(scheduledMaintenanceEnd!)) {
+      maintenanceMode = false;
+      maintenanceReturnAt = null;
+      scheduledMaintenanceStart = null;
+      scheduledMaintenanceEnd = null;
+      _addNotification(
+        title: '✅ الصيانة المجدولة خلصت',
+        body: 'التطبيق رجع يشتغل تاني — أهلاً بيك!',
+        kind: 'system',
+      );
+      _logActivity('انتهاء صيانة مجدولة تلقائياً', '');
+      changed = true;
+    }
+    // فك الحظر المؤقت اللي مدته خلصت (ويرجع المستخدم يدخل عادي).
+    if (_expireBans()) changed = true;
+    // فك حظر الجهاز المؤقت اللي مدته خلصت.
+    if (_expireDeviceBan()) changed = true;
+    for (final sm in scheduledMessages) {
+      if (!sm.isSent && !now.isBefore(sm.scheduledAt)) {
+        sm.isSent = true;
+        broadcasts.insert(
+          0,
+          AdminBroadcast(
+            id: 'bc_${sm.id}',
+            targetUserId: sm.targetUserId,
+            targetUserName: sm.targetUserName,
+            text: sm.text,
+            createdAt: now,
+            fromAdminName: sm.createdBy,
+          ),
+        );
+        _addNotification(
+          title: '📢 إعلان مجدول من الإدارة',
+          body: sm.text,
+          kind: 'system',
+        );
+        changed = true;
+      }
+    }
+    if (_purgeExpiredMessages(now)) changed = true;
+    if (_purgeExpiredStatuses()) changed = true;
+    if (changed) {
+      _save();
+      notifyListeners();
+    }
+  }
+
+  /// بدء المؤقت الدوري (من main بعد التحميل).
+  /// ملاحظة: التحديث الفوري هنا محلي (ChangeNotifier) — الشاشات
+  /// بتتحدث في نفس اللحظة من غير إعادة تشغيل. بين أجهزة مختلفة
+  /// هيحتاج سيرفر/Firebase بعدين.
+  void startScheduler() {
+    _schedulerTimer?.cancel();
+    _schedulerTimer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => _checkScheduledAndExpired(),
+    );
+  }
+
+  // ---------------- الرسائل المؤقتة والتثبيت والنجمة ----------------
+
+  /// مسح الرسائل المؤقتة اللي انتهت (بيرجع true لو مسح حاجة).
+  bool _purgeExpiredMessages(DateTime now) {
+    var removed = false;
+    for (final conv in conversations) {
+      final before = conv.messages.length;
+      conv.messages.removeWhere((m) =>
+          m.expiresAt != null && now.isAfter(m.expiresAt!));
+      if (conv.messages.length != before) removed = true;
+      if (conv.pinnedMessageId != null &&
+          !conv.messages.any((m) => m.id == conv.pinnedMessageId)) {
+        conv.pinnedMessageId = null;
+      }
+    }
+    return removed;
+  }
+
+  /// تثبيت رسالة مهمة فوق المحادثة (المجموعات أساساً).
+  /// ميزة مقفولة: لازم تكون مفتوحة للمستخدم أو يكون أدمن/مشرف.
+  Future<void> pinMessage(String conversationId, String messageId) async {
+    if (!canPinMessages()) return;
+    final conv =
+        conversations.firstWhere((c) => c.id == conversationId);
+    conv.pinnedMessageId = messageId;
+    await _saveAndNotify();
+  }
+
+  Future<void> unpinMessage(String conversationId) async {
+    final conv =
+        conversations.firstWhere((c) => c.id == conversationId);
+    conv.pinnedMessageId = null;
+    await _saveAndNotify();
+  }
+
+  /// نجمة/حفظ رسالة مميزة عندي.
+  Future<void> toggleStar(String conversationId, String messageId) async {
+    final conv =
+        conversations.firstWhere((c) => c.id == conversationId);
+    final msg = conv.messages.firstWhere((m) => m.id == messageId);
+    msg.isStarred = !msg.isStarred;
+    await _saveAndNotify();
+  }
+
+  List<ChatMessage> starredMessages() {
+    final result = <ChatMessage>[];
+    for (final conv in conversations) {
+      result.addAll(conv.messages.where((m) => m.isStarred && !m.isDeleted));
+    }
+    return result;
+  }
+
+  // ---------------- أكواد الدعوة ----------------
+
+  /// توليد كود دعوة جديد (6 حروف وأرقام) — مع تحديد مميزاته وشارة
+  /// مبدئية وعدد الاستخدامات وتاريخ الانتهاء (شخص واحد أو مجموعة).
+  Future<InviteCode> generateInviteCode({
+    int maxUses = 1,
+    Map<String, bool>? features,
+    String? badgeId,
+    DateTime? expiresAt,
+  }) async {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final rand = Random();
+    final code =
+        'CHAT-${List.generate(4, (_) => chars[rand.nextInt(chars.length)]).join()}';
+    final invite = InviteCode(
+      id: 'inv_${DateTime.now().millisecondsSinceEpoch}',
+      code: code,
+      createdBy: me.name,
+      createdAt: DateTime.now(),
+      maxUses: maxUses,
+      features: features ?? {},
+      badgeId: badgeId,
+      expiresAt: expiresAt,
+    );
+    inviteCodes.insert(0, invite);
+    _logActivity('توليد كود دعوة', code);
+    await _saveAndNotify();
+    return invite;
+  }
+
+  /// تعديل كود دعوة: مميزاته، شارته، عدد الاستخدامات، تاريخ الانتهاء.
+  Future<void> updateInviteCode(
+    String id, {
+    Map<String, bool>? features,
+    String? badgeId,
+    int? maxUses,
+    DateTime? expiresAt,
+    bool clearBadge = false,
+    bool clearExpiry = false,
+  }) async {
+    if (!canManageInvites(me.role)) return;
+    final code = inviteCodes.firstWhere((c) => c.id == id);
+    if (features != null) code.features = features;
+    if (clearBadge) {
+      code.badgeId = null;
+    } else if (badgeId != null) {
+      code.badgeId = badgeId;
+    }
+    if (maxUses != null && maxUses > 0) code.maxUses = maxUses;
+    if (clearExpiry) {
+      code.expiresAt = null;
+    } else if (expiresAt != null) {
+      code.expiresAt = expiresAt;
+    }
+    _logActivity('تعديل كود دعوة', code.code);
+    await _saveAndNotify();
+  }
+
+  Future<void> toggleInviteCode(String id) async {
+    final code = inviteCodes.firstWhere((c) => c.id == id);
+    code.isActive = !code.isActive;
+    await _saveAndNotify();
+  }
+
+  Future<void> deleteInviteCode(String id) async {
+    inviteCodes.removeWhere((c) => c.id == id);
+    await _saveAndNotify();
+  }
+
+  /// الدخول بكود دعوة: ينشئ مستخدم جديد وينبّه الأدمن (تنبيه دخول جديد).
+  Future<bool> joinViaInvite(String code, String name) async {
+    final clean = code.trim().toUpperCase();
+    InviteCode? found;
+    for (final c in inviteCodes) {
+      if (c.code.toUpperCase() == clean) found = c;
+    }
+    if (found == null || !found.isUsable) return false;
+    if (name.trim().isEmpty) return false;
+    final newUser = ChatUser(
+      id: 'u_${DateTime.now().millisecondsSinceEpoch}',
+      name: name.trim(),
+      username: 'user_${DateTime.now().millisecondsSinceEpoch % 100000}',
+      password: '1234',
+      role: UserRole.user,
+      isOnline: true,
+      bio: 'عضو جديد 👋',
+      joinedAt: DateTime.now(),
+      memberNumber: '#${1000 + users.length + 1}',
+      joinedViaInvite: true,
+      inviteCodeUsed: found.code,
+      features: {
+        for (final entry in found.features.entries)
+          if (entry.value) entry.key: true,
+      },
+      badgeIds: [
+        if (found.badgeId != null) found.badgeId!,
+      ],
+    );
+    users.add(newUser);
+    found.usesCount++;
+    found.usedBy = newUser.name;
+    found.usedAt = DateTime.now();
+    if (!found.usedByNames.contains(newUser.name)) {
+      found.usedByNames.add(newUser.name);
+    }
+    // رسالة فورية بمميزات الكود.
+    final openedFeatures = found.features.entries
+        .where((e) => e.value)
+        .map((e) => AppConstants.featureNames[e.key] ?? e.key)
+        .toList();
+    if (openedFeatures.isNotEmpty) {
+      _addNotification(
+        title: '🎟️ دخلت بكود دعوة (${found.code})',
+        body:
+            'اتفتحت لك المميزات دي تلقائياً: ${openedFeatures.join('، ')}.',
+        kind: 'system',
+        targetType: 'badges',
+      );
+    }
+    currentUserId = newUser.id;
+    sessionUserId = newUser.id;
+    hasJoined = true;
+    // تنبيه دخول جديد للأدمن (بيظهر في الإشعارات وسجل النشاط).
+    _addNotification(
+      title: '👤 مستخدم جديد سجّل في التطبيق',
+      body: '${newUser.name} دخل بكود الدعوة ${found.code}',
+      kind: 'system',
+    );
+    activityLog.insert(
+      0,
+      ActivityLogEntry(
+        id: 'log_${DateTime.now().millisecondsSinceEpoch}',
+        actorId: newUser.id,
+        actorName: newUser.name,
+        action: 'تسجيل مستخدم جديد',
+        details: 'دخل بكود الدعوة ${found.code}',
+        time: DateTime.now(),
+      ),
+    );
+    await _saveAndNotify();
+    return true;
+  }
+
+  // ---------------- الاستطلاعات ----------------
+
+  /// الأدمن يعمل استطلاع داخل محادثة (سؤال + خيارات).
+  Future<Poll?> createPoll(
+    String conversationId,
+    String question,
+    List<String> options,
+  ) async {
+    if (me.role == UserRole.user) return null;
+    final cleanOptions =
+        options.map((o) => o.trim()).where((o) => o.isNotEmpty).toList();
+    if (question.trim().isEmpty || cleanOptions.length < 2) return null;
+    final conv =
+        conversations.firstWhere((c) => c.id == conversationId);
+    final msgId = 'm_${DateTime.now().millisecondsSinceEpoch}';
+    final poll = Poll(
+      id: 'p_$msgId',
+      conversationId: conversationId,
+      messageId: msgId,
+      question: question.trim(),
+      options: cleanOptions.map((o) => PollOption(text: o)).toList(),
+      createdBy: me.name,
+      createdAt: DateTime.now(),
+    );
+    polls.add(poll);
+    conv.messages.add(ChatMessage(
+      id: msgId,
+      senderId: currentUserId,
+      text: question.trim(),
+      time: DateTime.now(),
+      type: MessageType.poll,
+      pollId: poll.id,
+      status: MessageStatus.delivered,
+    ));
+    await _saveAndNotify();
+    return poll;
+  }
+
+  Poll? pollByMessageId(String messageId) {
+    for (final p in polls) {
+      if (p.messageId == messageId) return p;
+    }
+    return null;
+  }
+
+  /// التصويت (صوت واحد لكل مستخدم — يقدر يغيّره).
+  Future<void> voteOnPoll(String pollId, int optionIndex) async {
+    final poll = polls.firstWhere((p) => p.id == pollId);
+    if (poll.isClosed) return;
+    for (final option in poll.options) {
+      option.voterIds.remove(currentUserId);
+    }
+    poll.options[optionIndex].voterIds.add(currentUserId);
+    await _saveAndNotify();
+  }
+
+  Future<void> closePoll(String pollId) async {
+    final poll = polls.firstWhere((p) => p.id == pollId);
+    poll.isClosed = true;
+    await _saveAndNotify();
+  }
+
+  // ---------------- البروفايل والخصوصية والأرشيف ----------------
+
+  /// عدد رسائل كل مستخدم (للمستويات والشارات).
+  Map<String, int> get messageCountByUser =>
+      countMessagesPerUser(conversations);
+
+  /// عدد الرسائل غير المقروءة في محادثة (لشارة العدد في القائمة).
+  int unreadCount(String conversationId) {
+    final conv =
+        conversations.firstWhere((c) => c.id == conversationId);
+    return conv.messages
+        .where((m) =>
+            m.senderId != currentUserId &&
+            m.status != MessageStatus.read &&
+            !m.isDeleted)
+        .length;
+  }
+
+  /// تحديث بيانات بروفايلي (الاسم/الحالة/النبذة/لون الصورة).
+  Future<void> updateMyProfile({
+    String? name,
+    String? bio,
+    int? avatarColorValue,
+  }) async {
+    // تغيير الاسم يمر من changeMyName عشان يتسجل في سجل تغييرات الاسم.
+    if (name != null &&
+        name.trim().isNotEmpty &&
+        name.trim() != me.name) {
+      await changeMyName(name.trim());
+    }
+    if (bio != null) me.bio = bio;
+    if (avatarColorValue != null) me.avatarColorValue = avatarColorValue;
+    await _saveAndNotify();
+  }
+
+  /// إعدادات الخصوصية: مين يشوف صورتي/حالتي/آخر ظهور.
+  Future<void> setPrivacy({
+    String? photo,
+    String? status,
+    String? lastSeen,
+  }) async {
+    if (photo != null) me.whoCanSeePhoto = photo;
+    if (status != null) me.whoCanSeeStatus = status;
+    if (lastSeen != null) me.whoCanSeeLastSeen = lastSeen;
+    await _saveAndNotify();
+  }
+
+  /// كتم/إلغاء كتم إشعارات محادثة معينة.
+  Future<void> toggleConversationMute(String conversationId) async {
+    final conv =
+        conversations.firstWhere((c) => c.id == conversationId);
+    conv.isMuted = !conv.isMuted;
+    await _saveAndNotify();
+  }
+
+  /// أرشفة/إلغاء أرشفة محادثة.
+  Future<void> toggleConversationArchive(String conversationId) async {
+    final conv =
+        conversations.firstWhere((c) => c.id == conversationId);
+    conv.isArchived = !conv.isArchived;
+    await _saveAndNotify();
+  }
+
+  List<Conversation> get archivedConversations =>
+      conversations.where((c) => c.isArchived).toList();
+
+  /// حظر شخص بنفسي (قائمة المحظورين عندي) / فك الحظر.
+  /// ⛔ حصانة الأدمن: محدش يقدر يحظر الأدمن إطلاقاً — لو الهدف أدمن
+  /// (رئيسي أو معيّن) الدالة بترجع false والواجهة بتقول
+  /// "لا يمكن حظر الأدمن".
+  Future<bool> togglePersonalBlock(String userId) async {
+    final target = userById(userId);
+    if (isAdminUser(target)) return false; // حصانة الأدمن
+    if (me.personalBlockedIds.contains(userId)) {
+      me.personalBlockedIds.remove(userId);
+    } else {
+      me.personalBlockedIds.add(userId);
+      // لو فيه طلب مراسلة معلّق بينا، يتلغي لما أحظره.
+      chatRequests.removeWhere((r) =>
+          (r.fromUserId == userId && r.toUserId == currentUserId) ||
+          (r.fromUserId == currentUserId && r.toUserId == userId));
+    }
+    await _saveAndNotify();
+    return true;
+  }
+
+  /// حظر مستخدم تاني من بروفايله أو من المحادثة.
+  /// بيرجع: 'ok' | 'self' | 'admin' (لا يمكن حظر الأدمن) | 'already'.
+  /// المحظور ما يقدرش يبعت رسايل للي حظره ولا يشوف حالاته.
+  Future<String> blockUser(String userId) async {
+    if (userId == currentUserId) return 'self';
+    final target = userById(userId);
+    if (isAdminUser(target)) return 'admin'; // ⛔ حصانة الأدمن
+    if (me.personalBlockedIds.contains(userId)) return 'already';
+    me.personalBlockedIds.add(userId);
+    chatRequests.removeWhere((r) =>
+        (r.fromUserId == userId && r.toUserId == currentUserId) ||
+        (r.fromUserId == currentUserId && r.toUserId == userId));
+    await _saveAndNotify();
+    return 'ok';
+  }
+
+  /// فك حظر شخصي من قائمة المحظورين عندي.
+  Future<void> unblockUser(String userId) async {
+    me.personalBlockedIds.remove(userId);
+    await _saveAndNotify();
+  }
+
+  // ---------------- طلبات المراسلة ----------------
+
+  /// طلبات المراسلة اللي وصلتني ولسه مستنية (قبول أو حظر).
+  List<ChatRequest> get pendingRequestsToMe => chatRequests
+      .where((r) =>
+          r.toUserId == currentUserId &&
+          r.status == ChatRequestStatus.pending)
+      .toList();
+
+  /// هل فيه طلب مراسلة معلّق بيني وبين المستخدم ده؟ (أنا اللي بعته).
+  ChatRequest? pendingRequestTo(String userId) {
+    for (final r in chatRequests) {
+      if (r.fromUserId == currentUserId &&
+          r.toUserId == userId &&
+          r.status == ChatRequestStatus.pending) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  /// هل فيه شات خاص أصلاً بيني وبين المستخدم ده؟
+  Conversation? dmWith(String userId) {
+    for (final c in conversations) {
+      if (!c.isGroup &&
+          !c.isGlobal &&
+          c.memberIds.contains(currentUserId) &&
+          c.memberIds.contains(userId)) {
+        return c;
+      }
+    }
+    return null;
+  }
+
+  /// إرسال طلب مراسلة لشخص (من الشات العالمي أو من بروفايله).
+  /// بيرجع: 'ok' | 'self' | 'exists' (فيه شات خاص أصلاً) |
+  /// 'alreadySent' | 'blocked' (هو حظرك أو إنت حظرته أو الأدمن منع
+  /// المحادثة بينكم).
+  Future<String> sendChatRequest(String toUserId) async {
+    if (toUserId == currentUserId) return 'self';
+    final target = userById(toUserId);
+    if (dmWith(toUserId) != null) return 'exists';
+    if (pendingRequestTo(toUserId) != null) return 'alreadySent';
+    if (isPersonallyBlocked(me, target) || isPairBlocked(me, target)) {
+      return 'blocked';
+    }
+    chatRequests.insert(
+      0,
+      ChatRequest(
+        id: 'cr_${DateTime.now().millisecondsSinceEpoch}',
+        fromUserId: currentUserId,
+        fromUserName: me.name,
+        toUserId: toUserId,
+        toUserName: target.name,
+        createdAt: DateTime.now(),
+      ),
+    );
+    _addNotification(
+      title: '💬 طلب مراسلة جديد',
+      body: '${me.name} عايز يكلّمك — اقبل أو احظر.',
+      kind: 'message',
+      targetType: 'request',
+      targetId: chatRequests.first.id,
+    );
+    await _saveAndNotify();
+    return 'ok';
+  }
+
+  /// الرد على طلب مراسلة وصلني:
+  /// - قبول: يتفتح شات خاص بيننا عادي، ويوصله إشعار بالقبول.
+  /// - حظر: المرسل يتحظر فوراً (حظر شخصي) وما يقدرش يبعت تاني،
+  ///   ويبان له إنه محظور.
+  Future<bool> respondChatRequest(
+    String requestId, {
+    required bool accept,
+  }) async {
+    final request =
+        chatRequests.firstWhere((r) => r.id == requestId);
+    if (request.toUserId != currentUserId) return false;
+    if (request.status != ChatRequestStatus.pending) return false;
+    if (accept) {
+      request.status = ChatRequestStatus.accepted;
+      // افتح (أو أنشئ) الشات الخاص بيننا.
+      if (dmWith(request.fromUserId) == null) {
+        conversations.insert(
+          0,
+          Conversation(
+            id: 'c_dm_${request.fromUserId}_$currentUserId',
+            title: userName(request.fromUserId),
+            memberIds: [currentUserId, request.fromUserId],
+          ),
+        );
+      }
+      _addNotification(
+        title: '✅ ${me.name} قبل طلب المراسلة',
+        body: 'تقدر دلوقتي تكلّمه في شات خاص.',
+        kind: 'message',
+      );
+    } else {
+      request.status = ChatRequestStatus.blocked;
+      // حظر فوري للمرسل: يتحط في قائمة المحظورين عندي.
+      if (!me.personalBlockedIds.contains(request.fromUserId)) {
+        me.personalBlockedIds.add(request.fromUserId);
+      }
+      _addNotification(
+        title: '🚫 تم حظرك',
+        body: '${me.name} رفض طلب المراسلة وحظرك — مش هتقدر تبعت له تاني.',
+        kind: 'system',
+      );
+    }
+    await _saveAndNotify();
+    return true;
+  }
+
+  // ---------------- حظر الشات العالمي ----------------
+
+  /// حظر مستخدم من الشات العالمي بس (من لوحة الأدمن أو من بلاغ).
+  /// يقدر يستخدم باقي التطبيق عادي، بس ما يقدرش يبعت في العالمي.
+  Future<void> banFromGlobal(String userId) async {
+    if (!canBanUsers(me.role)) return;
+    if (!globalBannedIds.contains(userId)) {
+      globalBannedIds.add(userId);
+    }
+    _logActivity('حظر من الشات العالمي', userName(userId));
+    await _saveAndNotify();
+  }
+
+  /// فك حظر الشات العالمي.
+  Future<void> unbanFromGlobal(String userId) async {
+    if (!canBanUsers(me.role)) return;
+    globalBannedIds.remove(userId);
+    _logActivity('فك حظر الشات العالمي', userName(userId));
+    await _saveAndNotify();
+  }
+
+  // ---------------- فك حظر بين مستخدمين (للأدمن) ----------------
+
+  /// كل الحظورات بين المستخدمين في التطبيق (للأدمن):
+  /// حظر شخصي + حظر محادثة من الأدمن — عشان الأدمن يشوفهم
+  /// ويفك أي حظر من لوحة التحكم.
+  List<({String blockerId, String blockerName, String blockedId, String blockedName, String kind})>
+      get allUserBlocks {
+    final list = <({
+      String blockerId,
+      String blockerName,
+      String blockedId,
+      String blockedName,
+      String kind,
+    })>[];
+    for (final u in users) {
+      for (final blockedId in u.personalBlockedIds) {
+        list.add((
+          blockerId: u.id,
+          blockerName: u.name,
+          blockedId: blockedId,
+          blockedName: userName(blockedId),
+          kind: 'شخصي',
+        ));
+      }
+    }
+    for (final p in pairBlocks.where((p) => p.isActive)) {
+      list.add((
+        blockerId: p.userAId,
+        blockerName: 'الأدمن',
+        blockedId: p.userAId,
+        blockedName: '${p.userAName} ↔ ${p.userBName}',
+        kind: 'منع محادثة',
+      ));
+    }
+    return list;
+  }
+
+  /// الأدمن يفك أي حظر بين أي مستخدمين (شخصي أو منع محادثة).
+  Future<void> adminUnblockPair(String aId, String bId) async {
+    if (!canBanUsers(me.role)) return;
+    final a = userById(aId);
+    final b = userById(bId);
+    a.personalBlockedIds.remove(bId);
+    b.personalBlockedIds.remove(aId);
+    a.blockedChatWithIds.remove(bId);
+    b.blockedChatWithIds.remove(aId);
+    pairBlocks.removeWhere((p) =>
+        (p.userAId == aId && p.userBId == bId) ||
+        (p.userAId == bId && p.userBId == aId));
+    _logActivity(
+      'فك حظر بين مستخدمين',
+      '${a.name} ↔ ${b.name}',
+    );
+    await _saveAndNotify();
+  }
+
+  /// تبديل الوضع الليلي / الإشعارات.
+  Future<void> setDarkMode(bool value) async {
+    darkMode = value;
+    await _saveAndNotify();
+  }
+
+  Future<void> setNotificationsEnabled(bool value) async {
+    notificationsEnabled = value;
+    await _saveAndNotify();
+  }
+
+  /// تغيير كلمة سر حسابي.
+  Future<bool> changeAccountPassword(
+      String oldPassword, String newPassword) async {
+    if (oldPassword != accountPassword) return false;
+    if (newPassword.trim().length < 4) return false;
+    accountPassword = newPassword.trim();
+    await _saveAndNotify();
+    return true;
+  }
+
+  // ---------------- التخصيص والصيانة والسبام (إعدادات الأدمن) ----------------
+
+  Future<void> updateCustomization({
+    String? name,
+    String? welcome,
+    int? colorValue,
+  }) async {
+    if (!canChangeSettings(me.role)) return;
+    if (name != null && name.trim().isNotEmpty) appName = name.trim();
+    if (welcome != null) welcomeMessage = welcome;
+    if (colorValue != null) primaryColorValue = colorValue;
+    _logActivity('تخصيص التطبيق', 'اسم/لون/رسالة ترحيب جديدة');
+    await _saveAndNotify();
+  }
+
+  /// تفعيل/إلغاء وضع الصيانة — فوري: أول ما الأدمن يفعّلها، كل
+  /// مستخدم فاتح التطبيق يوصله تنبيه فوراً (رسالة إجبارية + إشعار)
+  /// وبعدها شاشته بتتبدل لشاشة الصيانة في نفس اللحظة (من main.dart
+  /// اللي بيسمع تغييرات المخزن)، حتى لو كان في محادثة — وما يقدرش
+  /// يعمل أي حاجة غير قراءة رسالة الصيانة. الأدمن بس اللي بيدخل.
+  /// الإلغاء اليدوي بيرجّع التطبيق للمستخدمين فوراً بنفس الطريقة.
+  /// حفظ الإعدادات فقط (من غير منطق إضافي) — للتبديلات البسيطة
+  /// زي إجبارية الدعوات من لوحة التحكم.
+  Future<void> saveOnly() async {
+    await _saveAndNotify();
+  }
+
+  /// جدولة رسالة/إعلان: بتتبعت تلقائياً كبث + إشعار لما ييجي وقتها
+  /// (المؤقت الدوري بيفحص كل 20 ثانية).
+  Future<void> scheduleMessage({
+    required String text,
+    required DateTime at,
+    String? targetUserId,
+  }) async {
+    if (!canBroadcast(me.role)) return;
+    scheduledMessages.add(ScheduledMessage(
+      id: 'sm_${DateTime.now().millisecondsSinceEpoch}',
+      text: text.trim(),
+      targetUserId: targetUserId,
+      targetUserName:
+          targetUserId == null ? null : userName(targetUserId),
+      scheduledAt: at,
+      createdBy: me.name,
+    ));
+    _logActivity('جدولة رسالة', text.trim());
+    await _saveAndNotify();
+  }
+
+  /// حذف رسالة مجدولة لسه ما اتبعتتش.
+  Future<void> deleteScheduledMessage(String id) async {
+    if (!canBroadcast(me.role)) return;
+    scheduledMessages.removeWhere((s) => s.id == id);
+    await _saveAndNotify();
+  }
+
+  /// تخصيص التطبيق من الأدمن: تغيير الاسم واللون ورسالة الترحيب
+  /// بدون تعديل كود — بيسمع فوراً في كل الشاشات.
+  Future<void> updateAppCustomization({
+    String? appName,
+    String? welcomeMessage,
+    int? primaryColorValue,
+  }) async {
+    if (!canChangeSettings(me.role)) return;
+    if (appName != null && appName.trim().isNotEmpty) {
+      this.appName = appName.trim();
+    }
+    if (welcomeMessage != null) {
+      this.welcomeMessage = welcomeMessage;
+    }
+    if (primaryColorValue != null) {
+      this.primaryColorValue = primaryColorValue;
+    }
+    _logActivity('تخصيص التطبيق', 'اسم/لون/رسالة ترحيب جديدة');
+    await _saveAndNotify();
+  }
+
+  /// مسح كل البيانات والرجوع للبيانات التجريبية (الأدمن الرئيسي بس).
+  Future<void> clearAllData() async {
+    if (me.role != UserRole.superAdmin) return;
+    _seedDemo();
+    _logActivity('مسح كل البيانات', 'رجوع للبيانات التجريبية');
+    await _saveAndNotify();
+  }
+
+  Future<void> setMaintenance(
+    bool enabled, [
+    String? message,
+    DateTime? returnAt,
+  ]) async {
+    if (!canChangeSettings(me.role)) return;
+    if (message != null && message.trim().isNotEmpty) {
+      maintenanceMessage = message.trim();
+    }
+    if (returnAt != null) maintenanceReturnAt = returnAt;
+    if (enabled) {
+      // تنبيه فوري لكل المستخدمين قبل ما التطبيق يتقفل قدامهم.
+      final warn =
+          '⚠️ تنبيه: التطبيق هيدخل وضع الصيانة دلوقتي.\n$maintenanceMessage';
+      forcedMessages.insert(
+        0,
+        ForcedMessage(
+          id: 'fm_maint_${DateTime.now().millisecondsSinceEpoch}',
+          text: warn,
+          createdAt: DateTime.now(),
+          createdBy: me.name,
+        ),
+      );
+      _addNotification(
+        title: '🔧 التطبيق دخل وضع الصيانة',
+        body: maintenanceMessage,
+        kind: 'system',
+      );
+    } else {
+      maintenanceReturnAt = null;
+      scheduledMaintenanceStart = null;
+      scheduledMaintenanceEnd = null;
+      _addNotification(
+        title: '✅ الصيانة خلصت',
+        body: 'التطبيق رجع يشتغل تاني — أهلاً بيك!',
+        kind: 'system',
+      );
+    }
+    maintenanceMode = enabled;
+    _logActivity(
+      enabled ? 'تفعيل وضع الصيانة' : 'إلغاء وضع الصيانة',
+      maintenanceMessage,
+    );
+    await _saveAndNotify();
+  }
+
+  /// جدولة صيانة بوقت بداية ونهاية: المؤقت الدوري يفعّلها تلقائياً
+  /// لما ييجي وقت البداية، ويلغيها تلقائياً لما ييجي وقت النهاية —
+  /// والأدمن يقدر ينهيها يدوياً في أي وقت بـ setMaintenance(false).
+  Future<void> scheduleMaintenance({
+    required DateTime start,
+    DateTime? end,
+    String? message,
+    DateTime? returnAt,
+  }) async {
+    if (!canChangeSettings(me.role)) return;
+    scheduledMaintenanceStart = start;
+    scheduledMaintenanceEnd = end;
+    if (message != null && message.trim().isNotEmpty) {
+      maintenanceMessage = message.trim();
+    }
+    if (returnAt != null) maintenanceReturnAt = returnAt;
+    _logActivity(
+      'جدولة صيانة',
+      'من ${start.day}/${start.month} ${start.hour}:${start.minute.toString().padLeft(2, '0')}'
+      '${end == null ? '' : ' إلى ${end.day}/${end.month} ${end.hour}:${end.minute.toString().padLeft(2, '0')}'}',
+    );
+    await _saveAndNotify();
+  }
+
+  /// إلغاء صيانة مجدولة قبل ما تبدأ.
+  Future<void> cancelScheduledMaintenance() async {
+    if (!canChangeSettings(me.role)) return;
+    scheduledMaintenanceStart = null;
+    scheduledMaintenanceEnd = null;
+    _logActivity('إلغاء صيانة مجدولة', '');
+    await _saveAndNotify();
+  }
+
+  Future<void> updateSpamSettings({
+    int? maxPerMinute,
+    bool? links,
+    bool? duplicates,
+  }) async {
+    if (maxPerMinute != null && maxPerMinute > 0) {
+      maxMessagesPerMinute = maxPerMinute;
+    }
+    if (links != null) blockLinks = links;
+    if (duplicates != null) blockDuplicates = duplicates;
+    await _saveAndNotify();
+  }
+
+  // ---------------- نسخة احتياطية: تصدير واسترجاع ----------------
+
+  /// تصدير نسخة احتياطية كاملة JSON (كل المحادثات والمستخدمين والإعدادات).
+  String exportBackupJson() {
+    final data = {
+      'app': 'chat_app',
+      'version': '1.0.0+1',
+      'exportedAt': DateTime.now().toIso8601String(),
+      'users': users.map((u) => u.toJson()).toList(),
+      'conversations': conversations.map((c) => c.toJson()).toList(),
+      'tickets': tickets.map((t) => t.toJson()).toList(),
+      'notifications': notifications.map((n) => n.toJson()).toList(),
+      'banRecords': banRecords.map((b) => b.toJson()).toList(),
+      'pairBlocks': pairBlocks.map((p) => p.toJson()).toList(),
+      'globalBannedIds': globalBannedIds,
+      'chatRequests': chatRequests.map((r) => r.toJson()).toList(),
+      'nameChangeHistory':
+          nameChangeHistory.map((r) => r.toJson()).toList(),
+      'notices': notices.map((n) => n.toJson()).toList(),
+      'broadcasts': broadcasts.map((b) => b.toJson()).toList(),
+      'reports': reports.map((r) => r.toJson()).toList(),
+      'activityLog': activityLog.map((a) => a.toJson()).toList(),
+      'scheduledMessages':
+          scheduledMessages.map((s) => s.toJson()).toList(),
+      'inviteCodes': inviteCodes.map((c) => c.toJson()).toList(),
+      'polls': polls.map((p) => p.toJson()).toList(),
+      'badgeDefs': badgeDefs.map((b) => b.toJson()).toList(),
+      'forcedMessages': forcedMessages.map((f) => f.toJson()).toList(),
+      'statuses': statuses.map((s) => s.toJson()).toList(),
+      'userThemeColorValue': userThemeColorValue,
+      'bubbleRounded': bubbleRounded,
+      'rolePermissions': rolePermissions,
+      'blockedWords': blockedWords,
+      'adminPassword': adminPassword,
+      'globalFeatures': globalFeatures,
+      'appName': appName,
+      'welcomeMessage': welcomeMessage,
+      'primaryColorValue': primaryColorValue,
+    };
+    return jsonEncode(data);
+  }
+
+  /// استرجاع نسخة احتياطية من JSON (بيرجع false لو الملف مش صالح).
+  Future<bool> restoreFromBackup(String jsonText) async {
+    try {
+      final data = jsonDecode(jsonText) as Map<String, dynamic>;
+      if (data['app'] != 'chat_app') return false;
+      users = (data['users'] as List)
+          .map((e) => ChatUser.fromJson(e as Map<String, dynamic>))
+          .toList();
+      conversations = (data['conversations'] as List)
+          .map((e) => Conversation.fromJson(e as Map<String, dynamic>))
+          .toList();
+      tickets = (data['tickets'] as List? ?? [])
+          .map((e) => SupportTicket.fromJson(e as Map<String, dynamic>))
+          .toList();
+      notifications = (data['notifications'] as List? ?? [])
+          .map((e) => AppNotification.fromJson(e as Map<String, dynamic>))
+          .toList();
+      banRecords = (data['banRecords'] as List? ?? [])
+          .map((e) => BanRecord.fromJson(e as Map<String, dynamic>))
+          .toList();
+      pairBlocks = (data['pairBlocks'] as List? ?? [])
+          .map((e) => PairBlock.fromJson(e as Map<String, dynamic>))
+          .toList();
+      globalBannedIds =
+          (data['globalBannedIds'] as List? ?? []).cast<String>();
+      chatRequests = (data['chatRequests'] as List? ?? [])
+          .map((e) => ChatRequest.fromJson(e as Map<String, dynamic>))
+          .toList();
+      nameChangeHistory = (data['nameChangeHistory'] as List? ?? [])
+          .map((e) => NameChangeRecord.fromJson(e as Map<String, dynamic>))
+          .toList();
+      notices = (data['notices'] as List? ?? [])
+          .map((e) => AdminNotice.fromJson(e as Map<String, dynamic>))
+          .toList();
+      broadcasts = (data['broadcasts'] as List? ?? [])
+          .map((e) => AdminBroadcast.fromJson(e as Map<String, dynamic>))
+          .toList();
+      reports = (data['reports'] as List? ?? [])
+          .map((e) => Report.fromJson(e as Map<String, dynamic>))
+          .toList();
+      activityLog = (data['activityLog'] as List? ?? [])
+          .map((e) => ActivityLogEntry.fromJson(e as Map<String, dynamic>))
+          .toList();
+      scheduledMessages = (data['scheduledMessages'] as List? ?? [])
+          .map((e) => ScheduledMessage.fromJson(e as Map<String, dynamic>))
+          .toList();
+      inviteCodes = (data['inviteCodes'] as List? ?? [])
+          .map((e) => InviteCode.fromJson(e as Map<String, dynamic>))
+          .toList();
+      polls = (data['polls'] as List? ?? [])
+          .map((e) => Poll.fromJson(e as Map<String, dynamic>))
+          .toList();
+      blockedWords = (data['blockedWords'] as List? ?? []).cast<String>();
+      adminPassword =
+          data['adminPassword'] as String? ?? adminPassword;
+      appName = data['appName'] as String? ?? appName;
+      welcomeMessage = data['welcomeMessage'] as String? ?? welcomeMessage;
+      primaryColorValue =
+          data['primaryColorValue'] as int? ?? primaryColorValue;
+      if (!users.any((u) => u.id == currentUserId)) {
+        currentUserId = AppConstants.meId;
+      }
+      _logActivity('استرجاع نسخة احتياطية', 'تم استرجاع كل البيانات');
+      await _saveAndNotify();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ---------------- الحالات (تختفي بعد 24 ساعة) ----------------
+
+  /// الحالات السارية دلوقتي (الأحدث أولاً).
+  List<StatusPost> get activeStatuses {
+    final now = DateTime.now();
+    // المحظور شخصياً ما يشوفش حالات اللي حظره ولا اللي حظره يشوف حالاته.
+    final list = statuses.where((s) {
+      if (!now.isBefore(s.expiresAt)) return false;
+      if (s.userId == currentUserId) return true;
+      final author = userById(s.userId);
+      return !isPersonallyBlocked(me, author);
+    }).toList();
+    list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return list;
+  }
+
+  /// هل المستخدم الحالي يقدر ينزل حالات؟
+  bool get canPostStatus =>
+      hasFeature(me, AppConstants.featureStatuses);
+
+  /// نزول حالة جديدة (نص بخلفية ملوّنة — بتختفي بعد 24 ساعة).
+  Future<bool> postStatus(String text, int colorValue) async {
+    if (!canPostStatus) return false;
+    if (text.trim().isEmpty) return false;
+    statuses.insert(
+      0,
+      StatusPost(
+        id: 'st_${DateTime.now().millisecondsSinceEpoch}',
+        userId: currentUserId,
+        userName: me.name,
+        text: text.trim(),
+        colorValue: colorValue,
+        createdAt: DateTime.now(),
+      ),
+    );
+    await _saveAndNotify();
+    return true;
+  }
+
+  Future<void> deleteStatus(String id) async {
+    statuses.removeWhere((s) => s.id == id);
+    await _saveAndNotify();
+  }
+
+  /// مسح الحالات المنتهية (أكتر من 24 ساعة).
+  bool _purgeExpiredStatuses() {
+    final before = statuses.length;
+    statuses.removeWhere((s) => !s.isActive);
+    return statuses.length != before;
+  }
+
+  // ---------------- تخصيص الشكل للمستخدم ----------------
+
+  /// تغيير لون التطبيق (بيتحفظ وبيسمع فوراً في كل الشاشات).
+  /// لو الميزة مقفولة عندك، الأدمن هو اللي بيفتحها (أو شارة بتفتحها).
+  Future<bool> setUserThemeColor(int? colorValue) async {
+    if (!hasFeature(me, AppConstants.featureCustomTheme)) return false;
+    userThemeColorValue = colorValue;
+    await _saveAndNotify();
+    return true;
+  }
+
+  Future<void> setBubbleRounded(bool value) async {
+    bubbleRounded = value;
+    await _saveAndNotify();
+  }
+
+  // ---------------- الدخول والحسابات والجلسة ----------------
+
+  /// نتيجة محاولة الدخول.
+  /// الجلسة بتتحفظ محلياً (SharedPreferences) فالمستخدم يفضل داخل
+  /// بعد ما يقفل التطبيق ويفتحه — لحد ما يعمل تسجيل خروج.
+  String? sessionUserId; // المستخدم اللي داخل دلوقتي (الجلسة المحفوظة)
+  bool rememberMe = true;
+  // آخر مرة دخل فيها المستخدم (بتظهر في شاشة الدخول).
+  DateTime? lastLoginAt;
+
+  bool get hasSession =>
+      sessionUserId != null &&
+      users.any((u) => u.id == sessionUserId);
+
+  /// معاينة كود دعوة قبل التسجيل: بيرجع الكود لو موجود وشغال،
+  /// عشان شاشة التسجيل تعرض المميزات اللي هيفتحها والشارة المبدئية.
+  InviteCode? inviteCodeByCode(String code) {
+    final clean = code.trim().toUpperCase();
+    for (final c in inviteCodes) {
+      if (c.code.toUpperCase() == clean) return c;
+    }
+    return null;
+  }
+
+  /// هل اسم المستخدم ده موجود أصلاً؟ (لازم يكون فريد).
+  bool usernameTaken(String username) {
+    final clean = username.trim().toLowerCase();
+    return users.any((u) => u.username.toLowerCase() == clean);
+  }
+
+  /// اقتراح أسماء مستخدم بديلة متاحة (لما الاسم المطلوب يكون محجوز).
+  List<String> suggestUsernames(String base) {
+    final clean = base.trim().toLowerCase().replaceAll(' ', '_');
+    final candidates = <String>[
+      '${clean}1',
+      '${clean}_1',
+      '${clean}123',
+      '${clean}_eg',
+      '${clean}2026',
+    ];
+    final available = <String>[];
+    for (final c in candidates) {
+      if (!usernameTaken(c)) available.add(c);
+      if (available.length >= 3) break;
+    }
+    return available;
+  }
+
+  /// تغيير اسم المستخدم من البروفايل — نفس قاعدة الفرادة:
+  /// لو الاسم الجديد مستخدم قبل كده، بيرفض ويرجع رسالة الخطأ.
+  /// بيرجع رسالة خطأ أو null لو نجح.
+  Future<String?> changeUsername(String newUsername) async {
+    final clean = newUsername.trim();
+    if (clean.length < 3) {
+      return 'اسم المستخدم لازم 3 حروف على الأقل';
+    }
+    if (clean.toLowerCase() != me.username.toLowerCase() &&
+        usernameTaken(clean)) {
+      return 'اسم المستخدم ده مستخدم قبل كده، اختار اسم تاني';
+    }
+    me.username = clean;
+    await _saveAndNotify();
+    return null;
+  }
+
+  /// إنشاء حساب جديد: الاسم، اسم مستخدم فريد، كلمة سر وتأكيدها،
+  /// وكود دعوة (إجباري لو الأدمن مفعّل الدعوات، اختياري لو مش مفعّل).
+  /// بيرجع رسالة خطأ أو null لو نجح.
+  Future<String?> register({
+    required String name,
+    required String username,
+    required String password,
+    required String confirmPassword,
+    String inviteCode = '',
+    String securityAnswer = 'النيل',
+  }) async {
+    if (name.trim().isEmpty) return 'اكتب اسمك';
+    if (username.trim().length < 3) {
+      return 'اسم المستخدم لازم 3 حروف على الأقل';
+    }
+    if (usernameTaken(username)) {
+      return 'اسم المستخدم ده مستخدم قبل كده، اختار اسم تاني';
+    }
+    if (password.length < 4) {
+      return 'كلمة السر لازم 4 حروف على الأقل';
+    }
+    if (password != confirmPassword) {
+      return 'كلمتا السر مش متطابقين';
+    }
+    InviteCode? code;
+    if (inviteRequired) {
+      final clean = inviteCode.trim().toUpperCase();
+      for (final c in inviteCodes) {
+        if (c.code.toUpperCase() == clean) code = c;
+      }
+      if (code == null || !code.isUsable) {
+        return 'كود الدعوة غلط أو ملغي — اطلب كود من الأدمن';
+      }
+    }
+    final user = ChatUser(
+      id: 'u_${DateTime.now().millisecondsSinceEpoch}',
+      name: name.trim(),
+      username: username.trim(),
+      password: password,
+      role: UserRole.user,
+      isOnline: true,
+      bio: 'عضو جديد 👋',
+      joinedAt: DateTime.now(),
+      memberNumber: '#${1000 + users.length + 1}',
+      securityAnswer: securityAnswer.trim().isEmpty
+          ? 'النيل'
+          : securityAnswer.trim(),
+      // لو دخل بكود دعوة: المميزات المرتبطة بالكود تتفتح له تلقائياً.
+      joinedViaInvite: code != null,
+      inviteCodeUsed: code?.code,
+      features: {
+        for (final entry in (code?.features.entries ?? <MapEntry<String, bool>>[]))
+          if (entry.value) entry.key: true,
+      },
+      badgeIds: [
+        if (code?.badgeId != null) code!.badgeId!,
+      ],
+    );
+    users.add(user);
+    // أي مستخدم جديد بيتضاف للشات العالمي تلقائياً.
+    for (final conv in conversations) {
+      if (conv.isGlobal && !conv.memberIds.contains(user.id)) {
+        conv.memberIds.add(user.id);
+      }
+    }
+    if (code != null) {
+      code.usesCount++;
+      code.usedBy = user.name;
+      code.usedAt = DateTime.now();
+      if (!code.usedByNames.contains(user.name)) {
+        code.usedByNames.add(user.name);
+      }
+      // رسالة فورية: دخلت بكود دعوة واتفتحت لك المميزات دي.
+      final openedFeatures = code.features.entries
+          .where((e) => e.value)
+          .map((e) => AppConstants.featureNames[e.key] ?? e.key)
+          .toList();
+      _addNotification(
+        title: '🎟️ دخلت بكود دعوة (${code.code})',
+        body: openedFeatures.isEmpty
+            ? 'أهلاً بيك! سجّلت بالدعوة بنجاح.'
+            : 'اتفتحت لك المميزات دي تلقائياً: ${openedFeatures.join('، ')}.'
+                '${code.badgeId != null ? ' وكمان خدت شارة مبدئية! 🎖️' : ''}',
+        kind: 'system',
+        targetType: 'badges',
+      );
+    }
+    sessionUserId = user.id;
+    currentUserId = user.id;
+    hasJoined = true;
+    _addNotification(
+      title: '👤 مستخدم جديد سجّل في التطبيق',
+      body: '${user.name} (@${user.username}) أنشأ حساب جديد',
+      kind: 'system',
+    );
+    _logActivity('تسجيل مستخدم جديد', '${user.name} (@${user.username})');
+    await _saveAndNotify();
+    return null;
+  }
+
+  /// الدخول: اسم المستخدم + كلمة السر.
+  /// بيرجع: 'ok' أو 'wrong' أو 'banned' أو 'maintenance'.
+  Future<String> login({
+    required String username,
+    required String password,
+    bool remember = true,
+  }) async {
+    final clean = username.trim().toLowerCase();
+    ChatUser? found;
+    for (final u in users) {
+      if (u.username.toLowerCase() == clean) found = u;
+    }
+    if (found == null || found.password != password) return 'wrong';
+    if (isUserBanned(found)) {
+      // المحظور يشوف شاشة "تم حظرك" بالسبب والمدة بعد محاولة الدخول.
+      currentUserId = found.id;
+      sessionUserId = found.id;
+      rememberMe = remember;
+      await _saveAndNotify();
+      return 'banned';
+    }
+    if (maintenanceMode &&
+        found.role != UserRole.superAdmin &&
+        found.role != UserRole.admin) {
+      return 'maintenance';
+    }
+    currentUserId = found.id;
+    sessionUserId = found.id;
+    rememberMe = remember;
+    found.isOnline = true;
+    lastLoginAt = DateTime.now();
+    await _saveAndNotify();
+    return 'ok';
+  }
+
+  /// دخول الأدمن من نفس شاشة الدخول — بحساب مسجّل مسبقاً فقط:
+  /// اسم مستخدم + كلمة سر لحساب أدمن/مشرف موجود أصلاً.
+  /// مفيش دخول أدمن مفتوح لأي حد: لازم الحساب يكون مسجّل ودوره
+  /// أدمن (رئيسي/معيّن) أو مشرف. بيرجع: 'ok' أو 'wrong' أو
+  /// 'notAdmin' (الحساب موجود بس مش أدمن) أو 'banned' أو 'maintenance'.
+  /// في وضع الصيانة الأدمن بس اللي يقدر يدخل.
+  Future<String> adminLogin({
+    required String username,
+    required String password,
+  }) async {
+    final clean = username.trim().toLowerCase();
+    ChatUser? found;
+    for (final u in users) {
+      if (u.username.toLowerCase() == clean) found = u;
+    }
+    if (found == null || found.password != password) return 'wrong';
+    if (found.role == UserRole.user) return 'notAdmin';
+    if (isUserBanned(found)) {
+      currentUserId = found.id;
+      sessionUserId = found.id;
+      await _saveAndNotify();
+      return 'banned';
+    }
+    if (maintenanceMode) {
+      // الأدمن بيدخل رغم الصيانة — عشان يديرها ويلغيها.
+    }
+    currentUserId = found.id;
+    sessionUserId = found.id;
+    rememberMe = true;
+    found.isOnline = true;
+    lastLoginAt = DateTime.now();
+    await _saveAndNotify();
+    return 'ok';
+  }
+
+  // ----- أكواد أدمن لمرة واحدة + إنشاء حسابات أدمن/مشرف -----
+
+  /// أكواد أدمن خاصة لمرة واحدة: السوبر أدمن ينشئ كود، واللي معاه
+  /// الكود يقدر ينشئ حساب أدمن/مشرف جديد — والكود بيتلغي بعد أول
+  /// استخدام. (بديل لإنشاء الحساب مباشرة من لوحة التحكم).
+  List<String> oneTimeAdminCodes = [];
+
+  /// توليد كود أدمن لمرة واحدة — السوبر أدمن فقط.
+  Future<String?> generateAdminCode() async {
+    if (me.role != UserRole.superAdmin) return null;
+    final code =
+        'ADMIN-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+    oneTimeAdminCodes.add(code);
+    _logActivity('توليد كود أدمن لمرة واحدة', code);
+    await _saveAndNotify();
+    return code;
+  }
+
+  /// إنشاء حساب أدمن/مشرف جديد من لوحة التحكم — السوبر أدمن فقط.
+  /// (أو ترقية مستخدم عادي موجود بـ setUserRole).
+  /// بيرجع رسالة خطأ أو null لو نجح. كل ده بيتسجل في سجل النشاط.
+  Future<String?> createStaffAccount({
+    required String name,
+    required String username,
+    required String password,
+    required UserRole role, // admin أو moderator
+  }) async {
+    if (me.role != UserRole.superAdmin) {
+      return 'السوبر أدمن بس اللي يقدر ينشئ حسابات أدمن/مشرف';
+    }
+    if (role == UserRole.superAdmin || role == UserRole.user) {
+      return 'الدور لازم يكون أدمن أو مشرف';
+    }
+    if (name.trim().isEmpty) return 'اكتب الاسم';
+    if (username.trim().length < 3) {
+      return 'اسم المستخدم لازم 3 حروف على الأقل';
+    }
+    if (usernameTaken(username)) {
+      return 'اسم المستخدم ده مستخدم قبل كده، اختار اسم تاني';
+    }
+    if (password.length < 4) {
+      return 'كلمة السر لازم 4 حروف على الأقل';
+    }
+    final user = ChatUser(
+      id: 'u_${DateTime.now().millisecondsSinceEpoch}',
+      name: name.trim(),
+      username: username.trim(),
+      password: password,
+      role: role,
+      joinedAt: DateTime.now(),
+      memberNumber:
+          '#${1000 + users.length + 1}',
+    );
+    users.add(user);
+    for (final conv in conversations) {
+      if (conv.isGlobal && !conv.memberIds.contains(user.id)) {
+        conv.memberIds.add(user.id);
+      }
+    }
+    _logActivity(
+      'إنشاء حساب ${role == UserRole.admin ? 'أدمن' : 'مشرف'}',
+      '${user.name} (@${user.username})',
+    );
+    await _saveAndNotify();
+    return null;
+  }
+
+  /// استبدال كود أدمن لمرة واحدة بحساب أدمن/مشرف جديد.
+  /// بيرجع رسالة خطأ أو null لو نجح (والكود بيتلغي بعد الاستخدام).
+  Future<String?> redeemAdminCode({
+    required String code,
+    required String name,
+    required String username,
+    required String password,
+    required UserRole role,
+  }) async {
+    final clean = code.trim().toUpperCase();
+    if (!oneTimeAdminCodes.contains(clean)) {
+      return 'الكود ده غلط أو مستخدم قبل كده';
+    }
+    if (role == UserRole.superAdmin || role == UserRole.user) {
+      return 'الدور لازم يكون أدمن أو مشرف';
+    }
+    if (name.trim().isEmpty) return 'اكتب الاسم';
+    if (username.trim().length < 3) {
+      return 'اسم المستخدم لازم 3 حروف على الأقل';
+    }
+    if (usernameTaken(username)) {
+      return 'اسم المستخدم ده مستخدم قبل كده، اختار اسم تاني';
+    }
+    if (password.length < 4) {
+      return 'كلمة السر لازم 4 حروف على الأقل';
+    }
+    oneTimeAdminCodes.remove(clean);
+    final user = ChatUser(
+      id: 'u_${DateTime.now().millisecondsSinceEpoch}',
+      name: name.trim(),
+      username: username.trim(),
+      password: password,
+      role: role,
+      joinedAt: DateTime.now(),
+      memberNumber: '#${1000 + users.length + 1}',
+    );
+    users.add(user);
+    for (final conv in conversations) {
+      if (conv.isGlobal && !conv.memberIds.contains(user.id)) {
+        conv.memberIds.add(user.id);
+      }
+    }
+    _logActivity(
+      'إنشاء حساب ${role == UserRole.admin ? 'أدمن' : 'مشرف'} بكود لمرة واحدة',
+      '${user.name} (@${user.username})',
+    );
+    currentUserId = user.id;
+    sessionUserId = user.id;
+    rememberMe = true;
+    lastLoginAt = DateTime.now();
+    await _saveAndNotify();
+    return null;
+  }
+
+  /// تسجيل الخروج (بيمسح الجلسة المحفوظة).
+  Future<void> logout() async {
+    sessionUserId = null;
+    await _save();
+    notifyListeners();
+  }
+
+  /// نسيت كلمة السر: إعادة تعيين محلية عبر سؤال الأمان.
+  /// (أو الأدمن يعمل إعادة تعيين من لوحة التحكم).
+  Future<String?> resetPasswordViaSecurity({
+    required String username,
+    required String answer,
+    required String newPassword,
+  }) async {
+    final clean = username.trim().toLowerCase();
+    ChatUser? found;
+    for (final u in users) {
+      if (u.username.toLowerCase() == clean) found = u;
+    }
+    if (found == null) return 'مفيش حساب بالاسم ده';
+    if (found.securityAnswer.trim().toLowerCase() !=
+        answer.trim().toLowerCase()) {
+      return 'إجابة سؤال الأمان غلط';
+    }
+    if (newPassword.length < 4) {
+      return 'كلمة السر الجديدة لازم 4 حروف على الأقل';
+    }
+    found.password = newPassword;
+    await _saveAndNotify();
+    return null;
+  }
+
+  /// الأدمن يعمل إعادة تعيين كلمة سر لأي مستخدم من لوحة التحكم.
+  Future<void> adminResetPassword(String userId, String newPassword) async {
+    if (!canManageRoles(me.role) && !canBanUsers(me.role)) return;
+    if (newPassword.trim().length < 4) return;
+    final user = userById(userId);
+    user.password = newPassword.trim();
+    _logActivity('إعادة تعيين كلمة سر', user.name);
+    await _saveAndNotify();
+  }
+
+  // ---------------- إعادة تعيين ----------------
+
+  /// مسح كل البيانات والرجوع للبيانات التجريبية.
+  Future<void> resetAll() async {
+    _seedDemo();
+    await _saveAndNotify();
+  }
+}

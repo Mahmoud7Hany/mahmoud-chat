@@ -1,0 +1,143 @@
+// main.dart — نقطة بداية التطبيق.
+// التوجيه كله هنا، وبيسمع تغييرات المخزن لحظياً (AnimatedBuilder):
+// أي تغيير الأدمن يعمله — حظر، فك حظر، صيانة، رسالة إجبارية،
+// تغيير لون/اسم — بينعكس فوراً على كل الشاشات من غير إعادة تشغيل.
+// ترتيب الفحص عند كل فتح للتطبيق وعند كل تغيير:
+//  1) حظر جهاز شامل → شاشة حظر الجهاز (التطبيق ما يتفتحش أبداً).
+//  2) مفيش جلسة → بوابة الدعوة (لو مطلوبة) ثم شاشة الترحيب/الدخول.
+//  3) المستخدم محظور (مؤقت/دائم) → شاشة "تم حظرك" بالسبب والمدة.
+//     (الحظر المؤقت بيفك لوحده لما مدته تعدّي ويرجع يدخل عادي).
+//  4) وضع الصيانة (والمستخدم مش أدمن) → شاشة الصيانة بالسبب
+//     والوقت المتوقع للرجوع — الأدمن بس اللي بيدخل أثناء الصيانة.
+//  5) رسالة أدمن إجبارية معلّقة → شاشة الرسالة بملء الشاشة
+//     لحد ما يضغط تأكيد.
+//  6) غير كده → الرئيسية (المحادثات).
+// ملاحظات ثابتة من مشروع كهرباء المباني:
+//  - خط Cairo محلي من assets/fonts، لا google_fonts إطلاقاً.
+//  - <html dir="ltr"> في web/index.html، والـ RTL من Flutter بس.
+//  - HTML renderer في البناء: flutter build web --web-renderer html.
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
+import 'core/app_theme.dart';
+import 'data/chat_store.dart';
+import 'models/models.dart';
+import 'screens/auth_screen.dart';
+import 'screens/banned_screen.dart';
+import 'screens/device_banned_screen.dart';
+import 'screens/forced_message_screen.dart';
+import 'screens/home_screen.dart';
+import 'screens/invite_gate_screen.dart';
+import 'screens/maintenance_screen.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final store = ChatStore();
+  await store.load(); // تحميل البيانات المحفوظة محلياً (أو التجريبية)
+  store.startScheduler(); // المؤقت الدوري (مجدولة/مؤقتة/حظر/صيانة)
+  runApp(ChatApp(store: store));
+}
+
+class ChatApp extends StatelessWidget {
+  const ChatApp({super.key, required this.store});
+
+  final ChatStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: store,
+      builder: (context, _) {
+        return MaterialApp(
+          title: store.appName,
+          debugShowCheckedModeBanner: false,
+          // الثيم بيسمع لون الأدمن/المستخدم والوضع الليلي فوراً.
+          theme: AppTheme.light(
+            primaryColor: store.effectiveThemeColor,
+          ),
+          darkTheme: AppTheme.dark(
+            primaryColor: store.effectiveThemeColor,
+          ),
+          themeMode:
+              store.darkMode ? ThemeMode.dark : ThemeMode.light,
+          // عربي RTL من Flutter فقط (الـ HTML shell نفسه dir="ltr").
+          locale: const Locale('ar'),
+          supportedLocales: const [Locale('ar'), Locale('en')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          builder: (context, child) {
+            return Directionality(
+              textDirection: TextDirection.rtl,
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
+          home: _Root(store: store),
+        );
+      },
+    );
+  }
+}
+
+/// الشاشة الجذر: بتتبدل فوراً مع أي تغيير في المخزن.
+class _Root extends StatelessWidget {
+  const _Root({required this.store});
+
+  final ChatStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: store,
+      builder: (context, _) {
+        if (store.isLoading) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        // 1) حظر جهاز شامل: التطبيق نفسه ما يتفتحش — قبل أي حاجة.
+        if (store.isDeviceCurrentlyBanned) {
+          return DeviceBannedScreen(
+            reason: store.deviceBanReason ?? 'حظر جهاز من إدارة التطبيق',
+            until: store.deviceBanUntil,
+          );
+        }
+        // 2) مفيش جلسة محفوظة → الدخول.
+        if (!store.hasSession) {
+          if (!store.hasJoined && store.inviteRequired) {
+            return InviteGateScreen(store: store);
+          }
+          return WelcomeScreen(store: store);
+        }
+        final me = store.me;
+        // 3) محظور (حظر مؤقت بمدة أو حظر نهائي على الحساب):
+        // التطبيق يتقفل قدامه فوراً وتظهر شاشة الحظر بالسبب والمدة،
+        // حتى لو كان في محادثة — وكل مرة يفتح التطبيق وهو محظور
+        // يشوف شاشة الحظر بس لحد ما الأدمن يفك الحظر.
+        // استثناء: من شاشة الحظر يقدر يتواصل مع الدعم للاعتراض
+        // (إلا لو الأدمن قفل عليه الدعم).
+        if (me.isCurrentlyBanned) {
+          return BannedScreen(store: store);
+        }
+        // 4) وضع الصيانة: كل المستخدمين العاديين يشوفوا شاشة صيانة
+        // كاملة (السبب + الوقت المتوقع للرجوع) وما يقدروش يعملوا
+        // أي حاجة — الأدمن بس اللي بيدخل ويشتغل أثناء الصيانة.
+        final isAdmin = me.role == UserRole.superAdmin ||
+            me.role == UserRole.admin;
+        if (store.maintenanceMode && !isAdmin) {
+          return MaintenanceScreen(store: store);
+        }
+        // 5) رسالة أدمن إجبارية معلّقة: توقف الشاشة بملء الشاشة
+        // لحد ما يقراها ويضغط تأكيد.
+        final forced = store.pendingForcedMessage;
+        if (forced != null) {
+          return ForcedMessageScreen(store: store, message: forced);
+        }
+        // 6) الرئيسية.
+        return HomeScreen(store: store);
+      },
+    );
+  }
+}

@@ -1,0 +1,46 @@
+# pubspec.yaml — تطبيق «شات»
+# تطبيق محادثات عربي (فردي وجماعي) مع لوحة تحكم، يعمل على الويب
+# كـ PWA ويتثبّت على التليفون من قائمة المتصفح، ويشتغل على الموبايل
+# بنفس كود Flutter. كل البيانات محلية (محاكاة بدون سيرفر).
+name: chat_app
+description: "تطبيق شات عربي - محادثات فردية وجماعية، خدمة عملاء، أدوار وصلاحيات، مع لوحة تحكم. يعمل دون إنترنت."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.5.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  # shared_preferences: حفظ كل بيانات الشات والإعدادات محلياً.
+  shared_preferences: ^2.3.2
+  # ملاحظة: لا نستخدم google_fonts إطلاقاً. الخط مضمّن محلياً
+  # (assets/fonts/Cairo) حتى يعمل التطبيق دون إنترنت تماماً.
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/fonts/
+
+  # خط Cairo مضمّن محلياً بكل الأوزان المستخدمة — يعمل دون إنترنت.
+  fonts:
+    - family: Cairo
+      fonts:
+        - asset: assets/fonts/Cairo-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Cairo-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Cairo-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Cairo-Bold.ttf
+          weight: 700

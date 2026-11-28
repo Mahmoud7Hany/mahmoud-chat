@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<!-- ملاحظة مهمة: اتجاه الصفحة لازم يفضل ltr.
+     محرك Flutter للويب (HTML renderer) بيحط لوحة الرسم (flt-glass-pane)
+     برّه الشاشة (على بعد عرض الشاشة كاملاً) لو كانت الصفحة dir="rtl"،
+     فيظهر الموقع أبيض تماماً. اتجاه التطبيق العربي نفسه بيتظبط من داخل
+     Flutter (Directionality) فالواجهة بتفضل عربي RTL زي ما هي. -->
+<html lang="ar" dir="ltr">
+<head>
+  <!--
+    إذا كنت تخدم تطبيق الويب في مسار غير الجذر، غيّر قيمة href أدناه
+    لتعكس المسار الذي تخدم منه. يجب أن يبدأ المسار وينتهي بشرطة مائلة "/".
+    هذه قيمة نائبة يستبدلها `--base-href` عند بناء `flutter build web`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="description" content="تطبيق شات عربي — محادثات فردية وجماعية، خدمة عملاء، وأدوار وصلاحيات. يعمل دون إنترنت بعد التثبيت.">
+  <meta name="theme-color" content="#00796B">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="شات">
+  <link rel="apple-touch-icon" href="icons/Icon-apple-touch-180.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>شات</title>
+  <link rel="manifest" href="manifest.json">
+</head>
+<body>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

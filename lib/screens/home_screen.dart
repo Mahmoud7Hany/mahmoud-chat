@@ -1,0 +1,779 @@
+// home_screen.dart — الشاشة الرئيسية للمستخدم العادي:
+// فوق: بحث + أيقونة إشعارات. تحتها: قائمة المحادثات (صورة واسم وآخر
+// رسالة والوقت وعلامة مقروءة/غير مقروءة وعدد الرسائل الجديدة + الشارات).
+// شريط تنقل سفلي من 4 أقسام: المحادثات، المجموعات، الإشعارات، حسابي.
+// زر عائم لبدء محادثة جديدة. المستخدم العادي ما بيشوفش أي زر أدمن.
+// تنبيهات الأدمن البارزة والبث بيظهروا فوق القائمة.
+import 'package:flutter/material.dart';
+
+import '../core/app_theme.dart';
+import '../data/chat_store.dart';
+import '../logic/chat_logic.dart';
+import '../models/models.dart';
+import '../widgets/user_avatar.dart';
+import 'admin_login_screen.dart';
+import 'chat_screen.dart';
+import 'new_chat_screen.dart';
+import 'notifications_screen.dart';
+import 'profile_screen.dart';
+import 'statuses_screen.dart';
+import 'users_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key, required this.store});
+
+  final ChatStore store;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int _tab = 0; // 0 = المحادثات، 1 = المجموعات، 2 = الإشعارات، 3 = حسابي
+  String _query = '';
+
+  ChatStore get store => widget.store;
+
+  bool get _isStaff =>
+      store.me.role == UserRole.superAdmin ||
+      store.me.role == UserRole.admin ||
+      store.me.role == UserRole.moderator;
+
+  List<Conversation> _filtered(bool groupsOnly) {
+    final q = _query.trim().toLowerCase();
+    return store.conversations.where((conv) {
+      if (conv.isArchived) return false; // الأرشيف في "حسابي" بس
+      // الشات العالمي بيظهر في تبويب المحادثات (مش المجموعات).
+      if (groupsOnly) {
+        if (!conv.isGroup || conv.isGlobal) return false;
+      } else {
+        if (conv.isGroup && !conv.isGlobal) return false;
+      }
+      if (groupsOnly && store.isSectionHiddenForMe('groups')) {
+        return false;
+      }
+      if (q.isEmpty) return true;
+      if (store.displayTitle(conv).toLowerCase().contains(q)) return true;
+      return conv.messages.any((m) => m.text.toLowerCase().contains(q));
+    }).toList();
+  }
+
+  /// ترحيب شخصي حسب الوقت: صباح الخير / مساء الخير يا {الاسم}.
+  String get _greeting {
+    final hour = DateTime.now().hour;
+    final name = store.me.name;
+    if (hour < 12) return 'صباح الخير يا $name ☀️';
+    if (hour < 18) return 'مساء الخير يا $name 🌤️';
+    return 'مساء النور يا $name 🌙';
+  }
+
+  /// اقتراح أصدقاء جدد: مستخدمين لسه مفيش شات خاص بيني وبينهم.
+  List<ChatUser> get _friendSuggestions {
+    return store.users.where((u) {
+      if (u.id == store.currentUserId) return false;
+      if (u.isBanned) return false;
+      if (store.dmWith(u.id) != null) return false;
+      if (isPersonallyBlocked(store.me, u)) return false;
+      return true;
+    }).take(5).toList();
+  }
+
+  /// الشارة الجاية: (اسم الشارة، فاضل كام رسالة، نسبة التقدم).
+  ({String name, int remaining, double progress})? get _nextBadge {
+    final count = store.messageCountByUser[store.currentUserId] ?? 0;
+    const thresholds = [
+      (5, 'البرونزية 🥉'),
+      (20, 'الفضية 🥈'),
+      (50, 'الذهبية ⭐'),
+      (100, 'الأسطورية 👑'),
+    ];
+    for (final (need, name) in thresholds) {
+      if (count < need) {
+        final prev = thresholds
+            .where((t) => t.$1 < need)
+            .map((t) => t.$1)
+            .fold(0, (a, b) => b > a ? b : a);
+        return (
+          name: name,
+          remaining: need - count,
+          progress: (count - prev) / (need - prev),
+        );
+      }
+    }
+    return null; // خدت كل الشارات حسب الرسائل
+  }
+
+  String _timeLabel(DateTime time) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(time.year, time.month, time.day);
+    if (day == today) {
+      final hour = time.hour % 12 == 0 ? 12 : time.hour % 12;
+      return '$hour:${time.minute.toString().padLeft(2, '0')} '
+          '${time.hour < 12 ? 'ص' : 'م'}';
+    }
+    return '${time.day}/${time.month}/${time.year}';
+  }
+
+  Future<void> _openChat(Conversation conv) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ChatScreen(store: store, conversation: conv),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // التحديث الفوري: أي تغيير من الأدمن (حظر/ميزة/شارة/بث) بيسمّع هنا
+    // في نفس اللحظة من غير إعادة تشغيل — عن طريق ChangeNotifier.
+    return AnimatedBuilder(
+      animation: store,
+      builder: (context, _) {
+        final titles = [
+          store.appName,
+          'المجموعات 👥',
+          'الإشعارات',
+          'حسابي',
+        ];
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(titles[_tab]),
+            actions: [
+              if (_tab == 0 || _tab == 1)
+                IconButton(
+                  icon: const Icon(Icons.people),
+                  tooltip: 'كل المستخدمين',
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => UsersScreen(store: store),
+                      ),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                ),
+              if (_tab == 0 || _tab == 1)
+                IconButton(
+                  icon: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      const Icon(Icons.notifications),
+                      if (store.unreadNotifications > 0)
+                        Positioned(
+                          top: -4,
+                          left: -6,
+                          child: Container(
+                            padding: const EdgeInsets.all(3),
+                            decoration: const BoxDecoration(
+                              color: Colors.red,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Text(
+                              '${store.unreadNotifications}',
+                              style: const TextStyle(
+                                  color: Colors.white, fontSize: 10),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  tooltip: 'الإشعارات',
+                  onPressed: () => setState(() => _tab = 2),
+                ),
+              // زر لوحة التحكم بيظهر للأدمن والمشرف بس —
+              // المستخدم العادي ما بيشوفوش إطلاقاً.
+              if (_isStaff)
+                IconButton(
+                  icon: const Icon(Icons.admin_panel_settings),
+                  tooltip: 'لوحة التحكم',
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => AdminLoginScreen(store: store),
+                      ),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                ),
+            ],
+          ),
+          body: _tab == 0
+              ? _buildListTab(groupsOnly: false)
+              : _tab == 1
+                  ? _buildListTab(groupsOnly: true)
+                  : _tab == 2
+                      ? NotificationsScreen(store: store)
+                      : ProfileScreen(store: store, user: store.me),
+          bottomNavigationBar: BottomNavigationBar(
+            currentIndex: _tab,
+            selectedItemColor: AppTheme.primary,
+            unselectedItemColor: Colors.grey,
+            type: BottomNavigationBarType.fixed,
+            onTap: (i) => setState(() => _tab = i),
+            items: [
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.chat),
+                label: 'المحادثات',
+              ),
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.group),
+                label: 'المجموعات',
+              ),
+              BottomNavigationBarItem(
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    const Icon(Icons.notifications),
+                    if (store.unreadNotifications > 0)
+                      Positioned(
+                        top: -4,
+                        left: -6,
+                        child: Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: const BoxDecoration(
+                            color: Colors.red,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Text(
+                            '${store.unreadNotifications}',
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 10),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                label: 'الإشعارات',
+              ),
+              const BottomNavigationBarItem(
+                icon: Icon(Icons.person),
+                label: 'حسابي',
+              ),
+            ],
+          ),
+          floatingActionButton: (_tab == 0 || _tab == 1) &&
+                  !store.isSectionHiddenForMe('newChat')
+              ? FloatingActionButton(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => NewChatScreen(store: store),
+                      ),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                  child: const Icon(Icons.add),
+                )
+              : null,
+        );
+      },
+    );
+  }
+
+  Widget _buildListTab({required bool groupsOnly}) {
+    final convs = _filtered(groupsOnly);
+    final notices = store.noticesForMe;
+    final broadcasts = store.broadcastsForMe;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          child: TextField(
+            decoration: InputDecoration(
+              hintText: 'ابحث في المحادثات والرسايل...',
+              prefixIcon: const Icon(Icons.search),
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(24),
+                borderSide: BorderSide.none,
+              ),
+            ),
+            onChanged: (v) => setState(() => _query = v),
+          ),
+        ),
+        // ترحيب شخصي حسب الوقت + اقتراح أصدقاء جدد.
+        if (_tab == 0 && !groupsOnly)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppTheme.primaryLight,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _greeting,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.primary,
+                  ),
+                ),
+                if (_friendSuggestions.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text('👥 اقتراح أصدقاء جدد:',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    height: 64,
+                    child: ListView.builder(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _friendSuggestions.length,
+                      itemBuilder: (context, i) {
+                        final u = _friendSuggestions[i];
+                        return GestureDetector(
+                          onTap: () async {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => ProfileScreen(
+                                    store: store, user: u),
+                              ),
+                            );
+                            if (mounted) setState(() {});
+                          },
+                          child: Container(
+                            width: 72,
+                            margin: const EdgeInsets.only(left: 8),
+                            child: Column(
+                              children: [
+                                UserAvatar(user: u, radius: 20),
+                                const SizedBox(height: 2),
+                                Text(
+                                  u.name.split(' ').first,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        // شريط الحالات فوق (دوائر) — اضغط لمشاهدة الحالة.
+        if (_tab == 0 && !groupsOnly)
+          Container(
+            height: 76,
+            margin: const EdgeInsets.symmetric(vertical: 4),
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              itemCount: store.activeStatuses.length + 1,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return GestureDetector(
+                    onTap: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => StatusesScreen(store: store),
+                        ),
+                      );
+                      if (mounted) setState(() {});
+                    },
+                    child: Container(
+                      width: 64,
+                      margin: const EdgeInsets.only(left: 8),
+                      child: Column(
+                        children: [
+                          Stack(
+                            children: [
+                              UserAvatar(user: store.me, radius: 24),
+                              Positioned(
+                                bottom: 0,
+                                left: 0,
+                                child: Container(
+                                  decoration: const BoxDecoration(
+                                    color: AppTheme.primary,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(Icons.add,
+                                      size: 16, color: Colors.white),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          const Text('حالتي',
+                              style: TextStyle(fontSize: 11)),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+                final status = store.activeStatuses[index - 1];
+                return GestureDetector(
+                  onTap: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => StatusesScreen(store: store),
+                      ),
+                    );
+                    if (mounted) setState(() {});
+                  },
+                  child: Container(
+                    width: 64,
+                    margin: const EdgeInsets.only(left: 8),
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                                color: AppTheme.primary, width: 2),
+                          ),
+                          child: CircleAvatar(
+                            radius: 22,
+                            backgroundColor: Color(status.colorValue),
+                            child: Text(
+                              String.fromCharCode(status.userName.runes.first),
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          status.userName.split(' ').first,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        // شريط تقدّم للشارة الجاية.
+        if (_tab == 0 && !groupsOnly && _nextBadge != null)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.amber.shade50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.amber.shade200),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '🏅 فاضلك ${_nextBadge!.remaining} رسائل للشارة ${_nextBadge!.name}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                LinearProgressIndicator(
+                  value: _nextBadge!.progress,
+                  backgroundColor: Colors.amber.shade100,
+                  color: Colors.amber,
+                ),
+              ],
+            ),
+          ),
+        // طلبات مراسلة وصلتني (قبول أو حظر).
+        if (_tab == 0)
+          ...store.pendingRequestsToMe.map((req) => Container(
+                width: double.infinity,
+                margin:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.blue.shade50,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.blue),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '💬 طلب مراسلة من ${req.fromUserName}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const Text('عايز يكلّمك في شات خاص — اقبل أو احظر.'),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        ElevatedButton(
+                          onPressed: () async {
+                            await store.respondChatRequest(req.id,
+                                accept: true);
+                            if (mounted) setState(() {});
+                          },
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.green),
+                          child: const Text('قبول ✅'),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          onPressed: () async {
+                            await store.respondChatRequest(req.id,
+                                accept: false);
+                            if (mounted) setState(() {});
+                          },
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.red),
+                          child: const Text('حظر 🚫'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              )),
+        // تنبيهات الأدمن البارزة (بتظهر فوق كل حاجة).
+        ...notices.map((n) => Container(
+              width: double.infinity,
+              margin:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.red.shade100,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.red),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.warning, color: Colors.red),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '📢 تنبيه من الإدارة: ${n.text}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            )),
+        // بث/إعلانات الأدمن (شكل مميز ذهبي).
+        ...broadcasts.map((b) => Container(
+              width: double.infinity,
+              margin:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF3C4),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFFFA000)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.campaign, color: Color(0xFFFFA000)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '📢 ${b.text}',
+                      style:
+                          const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            )),
+        if (_tab == 0)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: AppTheme.primaryLight,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Text(
+              '👋 ${store.welcomeMessage}',
+              style: const TextStyle(color: AppTheme.primary),
+            ),
+          ),
+        Expanded(
+          child: convs.isEmpty
+              ? Center(
+                  child: Text(
+                    groupsOnly
+                        ? (store.isSectionHiddenForMe('groups')
+                            ? 'المجموعات مخفية عنك من الأدمن'
+                            : 'مفيش مجموعات لسه — أنشئ واحدة من زر +')
+                        : 'مفيش محادثات مطابقة — جرّب كلمة تانية',
+                  ),
+                )
+              : ListView.builder(
+                  itemCount: convs.length,
+                  itemBuilder: (context, index) {
+                    final conv = convs[index];
+                    final last = conv.lastMessage;
+                    final unread = store.unreadCount(conv.id);
+                    final otherId = conv.isGroup
+                        ? null
+                        : conv.memberIds.firstWhere(
+                            (id) => id != store.currentUserId,
+                            orElse: () => '',
+                          );
+                    final other = otherId == null || otherId.isEmpty
+                        ? null
+                        : store.userById(otherId);
+                    final otherBadges =
+                        other == null ? <BadgeDef>[] : store.userBadges(other);
+                    final lastIsMine =
+                        last?.senderId == store.currentUserId;
+                    return ListTile(
+                      leading: conv.isGroup
+                          ? const CircleAvatar(
+                              backgroundColor: AppTheme.primary,
+                              child:
+                                  Icon(Icons.group, color: Colors.white),
+                            )
+                          : UserAvatar(user: other ?? store.me,
+                              showOnline: true),
+                      title: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              store.displayTitle(conv),
+                              style: TextStyle(
+                                fontWeight: unread > 0
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (conv.isGlobal)
+                            const Text('🌍',
+                                style: TextStyle(fontSize: 14)),
+                          if (other != null && other.isVerified)
+                            const Icon(Icons.verified,
+                                size: 16, color: Colors.blue),
+                          if (otherBadges.isNotEmpty)
+                            Text(
+                              otherBadges.first.icon,
+                              style: const TextStyle(fontSize: 14),
+                            ),
+                        ],
+                      ),
+                      subtitle: Row(
+                        children: [
+                          if (last != null && lastIsMine)
+                            Icon(
+                              last.status == MessageStatus.read
+                                  ? Icons.done_all
+                                  : last.status == MessageStatus.delivered
+                                      ? Icons.done_all
+                                      : Icons.check,
+                              size: 16,
+                              color: last.status == MessageStatus.read
+                                  ? AppTheme.readBlue
+                                  : Colors.grey,
+                            ),
+                          if (last != null && lastIsMine)
+                            const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              last == null
+                                  ? 'ابدأ المحادثة...'
+                                  : '${lastIsMine ? 'أنت: ' : '${last.isAnonymous && last.senderId != store.currentUserId && !store.isAdminViewer ? 'مجهول' : store.userName(last.senderId)}: '}${last.displayText}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: unread > 0
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      trailing: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          if (last != null)
+                            Text(
+                              _timeLabel(last.time),
+                              style: const TextStyle(
+                                  fontSize: 12, color: Colors.grey),
+                            ),
+                          if (unread > 0)
+                            Container(
+                              margin: const EdgeInsets.only(top: 4),
+                              padding: const EdgeInsets.all(5),
+                              decoration: const BoxDecoration(
+                                color: AppTheme.primary,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Text(
+                                '$unread',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            )
+                          else if (last != null && lastIsMine)
+                            Text(
+                              last.status == MessageStatus.read
+                                  ? 'مقروءة ✓✓'
+                                  : last.status == MessageStatus.delivered
+                                      ? 'تم التسليم ✓✓'
+                                      : 'تم الإرسال ✓',
+                              style: const TextStyle(
+                                  fontSize: 11, color: Colors.grey),
+                            ),
+                          if (conv.isMuted)
+                            const Icon(Icons.volume_off,
+                                size: 14, color: Colors.grey),
+                        ],
+                      ),
+                      onTap: () => _openChat(conv),
+                      onLongPress: () async {
+                        // أرشفة/كتم سريع بالضغط المطوّل.
+                        final action = await showDialog<String>(
+                          context: context,
+                          builder: (ctx) => SimpleDialog(
+                            title: Text(store.displayTitle(conv)),
+                            children: [
+                              SimpleDialogOption(
+                                onPressed: () =>
+                                    Navigator.of(ctx).pop('mute'),
+                                child: Text(conv.isMuted
+                                    ? 'إلغاء كتم الإشعارات'
+                                    : 'كتم إشعارات المحادثة'),
+                              ),
+                              SimpleDialogOption(
+                                onPressed: () =>
+                                    Navigator.of(ctx).pop('archive'),
+                                child: const Text('أرشفة المحادثة'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (action == 'mute') {
+                          await store
+                              .toggleConversationMute(conv.id);
+                        } else if (action == 'archive') {
+                          await store
+                              .toggleConversationArchive(conv.id);
+                          if (mounted) setState(() {});
+                        }
+                      },
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}

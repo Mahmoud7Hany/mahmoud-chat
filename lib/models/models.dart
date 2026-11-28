@@ -1,0 +1,1330 @@
+// models.dart — نماذج بيانات التطبيق (مستخدم، رسالة، محادثة، تذكرة، إشعار).
+// كل نموذج بيعرف يتحوّل لـ JSON ويرجع منه، عشان الحفظ المحلي.
+// ملاحظة: النسخة الحالية محاكاة محلية — نفس النماذج دي هي اللي هتتبعت
+// للسيرفر (مثلاً Firebase) بعدين من غير تغيير في الواجهة.
+import '../core/constants.dart';
+
+/// دور المستخدم وصلاحياته — هرم صلاحيات:
+/// superAdmin (أدمن رئيسي واحد فقط — محمود) > admin (معيّن) >
+/// moderator (مشرف) > user (مستخدم عادي).
+enum UserRole { superAdmin, admin, moderator, user }
+
+/// حالة الرسالة (لعلامات القراءة): اتبعتت / اتسلمت / اتقرأت.
+enum MessageStatus { sent, delivered, read }
+
+/// نوع الرسالة.
+enum MessageType { text, image, voice, announcement, poll }
+
+/// حالة تذكرة خدمة العملاء.
+/// جديدة / عند الـ AI / بانتظار الأدمن / قيد المعالجة / تم الحل / مغلقة.
+enum TicketStatus { open, ai, inProgress, waitingAdmin, resolved, closed }
+
+/// الأقسام اللي الأدمن يقدر يخفيها عن مستخدم معيّن.
+/// 'groups' = المجموعات، 'support' = خدمة العملاء،
+/// 'newChat' = بدء محادثات جديدة، 'notifications' = الإشعارات.
+class HiddenSections {
+  HiddenSections._();
+
+  static const String groups = 'groups';
+  static const String support = 'support';
+  static const String newChat = 'newChat';
+  static const String notifications = 'notifications';
+
+  static const Map<String, String> names = {
+    groups: 'المجموعات',
+    support: 'خدمة العملاء',
+    newChat: 'بدء محادثات جديدة',
+    notifications: 'الإشعارات',
+  };
+}
+
+/// مستخدم من مستخدمي التطبيق.
+class ChatUser {
+  ChatUser({
+    required this.id,
+    required this.name,
+    this.role = UserRole.user,
+    this.isOnline = false,
+    this.isBlocked = false,
+    this.isMuted = false,
+    this.username = '',
+    this.password = '1234',
+    this.securityQuestion = 'ما اسم أول مدرسة التحقت بها؟',
+    this.securityAnswer = 'النيل',
+    // --- الحظر الكامل من الوصول للتطبيق (يمنع الدخول أصلاً) ---
+    this.isBanned = false,
+    this.banReason,
+    this.banUntil, // null = حظر دائم، ولو فيه تاريخ = حظر مؤقت لحد التاريخ ده
+    // قفل الدعم على المحظور: true = ما يقدرش يكلم خدمة العملاء
+    // ولا يبعت اعتراض (خيار الأدمن عند تطبيق الحظر).
+    this.supportBlocked = false,
+    // --- التوثيق والإخفاء وحظر المحادثات (تحكم دقيق من الأدمن) ---
+    this.isVerified = false, // علامة التوثيق (صح زرقاء)
+    List<String>? blockedChatWithIds, // أشخاص ممنوع يكلمهم (حظر محادثة بين اتنين)
+    List<String>? hiddenSections, // أقسام مخفية عنه (مجموعات/دعم/...)
+    // --- البروفايل الكامل ---
+    this.bio = '', // نبذة/حالة
+    DateTime? joinedAt, // تاريخ الانضمام
+    this.memberNumber = '', // رقم العضوية
+    this.avatarColorValue, // لون الصورة (null = لون تلقائي من الاسم)
+    this.whoCanSeePhoto = 'everyone', // everyone | contacts | nobody
+    this.whoCanSeeStatus = 'everyone',
+    this.whoCanSeeLastSeen = 'everyone',
+    List<String>? personalBlockedIds, // أشخاص حظرتهم بنفسي
+    List<String>? badgeIds, // الشارات اللي معايا
+    this.joinedViaInvite = false,
+    this.inviteCodeUsed,
+    Map<String, bool>? features,
+  })  : joinedAt = joinedAt ?? DateTime(2026, 1, 1),
+        personalBlockedIds = personalBlockedIds ?? [],
+        badgeIds = badgeIds ?? [],
+        blockedChatWithIds = blockedChatWithIds ?? [],
+        hiddenSections = hiddenSections ?? [],
+        features = features ??
+            {
+              // المزايا المقفولة افتراضياً للمستخدم العادي —
+              // الأدمن هو اللي بيفتحها لكل مستخدم من لوحة التحكم.
+              // والمزايا دي مفعّلة افتراضياً (الأدمن يقدر يقفلها لو حب):
+              // تخصيص الشكل، حفظ الرسائل، الحالات.
+              AppConstants.featureImages: false,
+              AppConstants.featureGroups: false,
+              AppConstants.featureVoice: false,
+              AppConstants.featurePin: false,
+              AppConstants.featureEphemeral: false,
+              AppConstants.featureCustomTheme: true,
+              AppConstants.featureSavedMessages: true,
+              AppConstants.featureStatuses: true,
+            };
+
+  final String id;
+  String name;
+  UserRole role;
+  bool isOnline;
+  // --- حساب الدخول (نسخة تجريبية محلية — كلمة السر نص عادي) ---
+  // ملاحظة أمان: في نسخة الإنتاج لازم التشفير والسيرفر؛ هنا محلي للتجربة بس.
+  String username; // اسم مستخدم فريد للدخول
+  String password; // كلمة سر الحساب
+  String securityQuestion; // سؤال أمان لإعادة تعيين كلمة السر
+  String securityAnswer;
+  bool isBlocked; // محظور من إرسال الرسايل (لكن بيدخل التطبيق عادي)
+  bool isMuted; // مكتوم: رسايله توصل من غير إشعار
+  bool isBanned; // محظور بالكامل: ما يقدرش يدخل التطبيق أصلاً
+  String? banReason; // سبب الحظر (بيظهر للمستخدم في شاشة "تم حظرك")
+  DateTime? banUntil; // نهاية الحظر المؤقت، أو null للحظر الدائم
+  bool supportBlocked; // الأدمن قفل عليه التواصل مع الدعم والاعتراض
+  bool isVerified; // موثّق: علامة صح زرقاء جنب اسمه
+  List<String> blockedChatWithIds; // معرّفات أشخاص ممنوع يكلمهم
+  List<String> hiddenSections; // مفاتيح أقسام مخفية عنه من لوحة الأدمن
+  String bio; // نبذة/حالة قصيرة
+  DateTime joinedAt; // تاريخ الانضمام
+  String memberNumber; // رقم العضوية (مثال: #1001)
+  int? avatarColorValue; // لون خلفية الصورة (null = تلقائي)
+  String whoCanSeePhoto; // everyone | contacts | nobody
+  String whoCanSeeStatus;
+  String whoCanSeeLastSeen;
+  List<String> personalBlockedIds; // أشخاص حظرتهم بنفسي (قائمة المحظورين عندي)
+  List<String> badgeIds; // الشارات اللي معايا (ممنوحة يدوياً أو بشروط)
+  bool joinedViaInvite; // دخل التطبيق بكود دعوة (بيظهر في بروفايله)
+  String? inviteCodeUsed; // الكود اللي دخل بيه (لو فيه)
+  Map<String, bool> features; // المزايا المفعّلة ليه (صور/مجموعات/صوتي)
+
+  /// أول حرف من الاسم (للأفاتار).
+  String get initial => name.isNotEmpty ? String.fromCharCode(name.runes.first) : '؟';
+
+  /// هل الحظر لسه ساري دلوقتي؟ (بيخلص لوحده لما مدة الحظر المؤقت تعدّي).
+  bool get isCurrentlyBanned {
+    if (!isBanned) return false;
+    if (banUntil == null) return true; // حظر دائم
+    return DateTime.now().isBefore(banUntil!);
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'role': role.name,
+        'isOnline': isOnline,
+        'isBlocked': isBlocked,
+        'isMuted': isMuted,
+        'username': username,
+        'password': password,
+        'securityQuestion': securityQuestion,
+        'securityAnswer': securityAnswer,
+        'isBanned': isBanned,
+        'banReason': banReason,
+        'banUntil': banUntil?.toIso8601String(),
+        'supportBlocked': supportBlocked,
+        'isVerified': isVerified,
+        'blockedChatWithIds': blockedChatWithIds,
+        'hiddenSections': hiddenSections,
+        'bio': bio,
+        'joinedAt': joinedAt.toIso8601String(),
+        'memberNumber': memberNumber,
+        'avatarColorValue': avatarColorValue,
+        'whoCanSeePhoto': whoCanSeePhoto,
+        'whoCanSeeStatus': whoCanSeeStatus,
+        'whoCanSeeLastSeen': whoCanSeeLastSeen,
+        'personalBlockedIds': personalBlockedIds,
+        'badgeIds': badgeIds,
+        'joinedViaInvite': joinedViaInvite,
+        'inviteCodeUsed': inviteCodeUsed,
+        'features': features,
+      };
+
+  factory ChatUser.fromJson(Map<String, dynamic> json) {
+    return ChatUser(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      role: UserRole.values.firstWhere(
+        (r) => r.name == json['role'],
+        orElse: () => UserRole.user,
+      ),
+      isOnline: json['isOnline'] as bool? ?? false,
+      isBlocked: json['isBlocked'] as bool? ?? false,
+      isMuted: json['isMuted'] as bool? ?? false,
+      username: json['username'] as String? ?? '',
+      password: json['password'] as String? ?? '1234',
+      securityQuestion: json['securityQuestion'] as String? ??
+          'ما اسم أول مدرسة التحقت بها؟',
+      securityAnswer: json['securityAnswer'] as String? ?? 'النيل',
+      isBanned: json['isBanned'] as bool? ?? false,
+      banReason: json['banReason'] as String?,
+      supportBlocked: json['supportBlocked'] as bool? ?? false,
+      banUntil: json['banUntil'] != null
+          ? DateTime.parse(json['banUntil'] as String)
+          : null,
+      isVerified: json['isVerified'] as bool? ?? false,
+      blockedChatWithIds:
+          (json['blockedChatWithIds'] as List? ?? []).cast<String>(),
+      hiddenSections:
+          (json['hiddenSections'] as List? ?? []).cast<String>(),
+      bio: json['bio'] as String? ?? '',
+      joinedAt: json['joinedAt'] != null
+          ? DateTime.parse(json['joinedAt'] as String)
+          : DateTime(2026, 1, 1),
+      memberNumber: json['memberNumber'] as String? ?? '',
+      avatarColorValue: json['avatarColorValue'] as int?,
+      whoCanSeePhoto: json['whoCanSeePhoto'] as String? ?? 'everyone',
+      whoCanSeeStatus: json['whoCanSeeStatus'] as String? ?? 'everyone',
+      whoCanSeeLastSeen:
+          json['whoCanSeeLastSeen'] as String? ?? 'everyone',
+      personalBlockedIds:
+          (json['personalBlockedIds'] as List? ?? []).cast<String>(),
+      badgeIds: (json['badgeIds'] as List? ?? []).cast<String>(),
+      joinedViaInvite: json['joinedViaInvite'] as bool? ?? false,
+      inviteCodeUsed: json['inviteCodeUsed'] as String?,
+      features: (json['features'] as Map<String, dynamic>? ?? {}).map(
+        (k, v) => MapEntry(k, v as bool),
+      ),
+    );
+  }
+}
+
+/// سجل حظر: كل مرة الأدمن يحظر أو يفك حظر حد بتتسجل هنا،
+/// عشان لوحة الأدمن تعرض سجل أسباب الحظر كامل (مين، ليه، إمتى، لحد إمتى).
+class BanRecord {
+  BanRecord({
+    required this.id,
+    required this.userId,
+    required this.userName,
+    required this.reason,
+    required this.bannedAt,
+    this.bannedUntil, // null = دائم
+    required this.bannedBy,
+    this.isActive = true,
+    this.unbannedAt,
+  });
+
+  final String id;
+  final String userId;
+  final String userName;
+  final String reason;
+  final DateTime bannedAt;
+  final DateTime? bannedUntil;
+  final String bannedBy; // اسم اللي حظر (الأدمن)
+  bool isActive; // لسه ساري ولا اتفك؟
+  DateTime? unbannedAt; // إمتى اتفك الحظر (لو اتفك)
+
+  /// وصف مدة الحظر للعرض.
+  String get durationLabel =>
+      bannedUntil == null ? 'حظر دائم' : 'حظر مؤقت';
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'userId': userId,
+        'userName': userName,
+        'reason': reason,
+        'bannedAt': bannedAt.toIso8601String(),
+        'bannedUntil':
+            bannedUntil?.toIso8601String(),
+        'bannedBy': bannedBy,
+        'isActive': isActive,
+        'unbannedAt': unbannedAt?.toIso8601String(),
+      };
+
+  factory BanRecord.fromJson(Map<String, dynamic> json) {
+    return BanRecord(
+      id: json['id'] as String,
+      userId: json['userId'] as String,
+      userName: json['userName'] as String,
+      reason: json['reason'] as String,
+      bannedAt: DateTime.parse(json['bannedAt'] as String),
+      bannedUntil: json['bannedUntil'] != null
+          ? DateTime.parse(json['bannedUntil'] as String)
+          : null,
+      bannedBy: json['bannedBy'] as String,
+      isActive: json['isActive'] as bool? ?? true,
+      unbannedAt: json['unbannedAt'] != null
+          ? DateTime.parse(json['unbannedAt'] as String)
+          : null,
+    );
+  }
+}
+
+/// رسالة واحدة داخل محادثة.
+class ChatMessage {
+  ChatMessage({
+    required this.id,
+    required this.senderId,
+    required this.text,
+    required this.time,
+    this.type = MessageType.text,
+    this.status = MessageStatus.sent,
+    this.replyToId,
+    this.replyToText,
+    this.reaction,
+    this.isDeleted = false,
+    this.isEdited = false,
+    this.expiresAt,
+    this.pollId,
+    this.isStarred = false,
+    this.readAt,
+    this.isAnonymous = false, // اتبعتت كمجهول في الشات العالمي
+    this.senderName, // لقطة اسم المرسل وقت الإرسال (عشان الاسم الجديد
+    // يظهر في الرسائل الجديدة بس، والقديمة تفضل باسمها وقتها)
+  });
+
+  final String id;
+  final String senderId;
+  String text;
+  final DateTime time;
+  MessageType type;
+  MessageStatus status;
+  String? replyToId;
+  String? replyToText;
+  String? reaction; // إيموجي واحد: ❤️ 👍 😂 😮 😢
+  bool isDeleted;
+  bool isEdited;
+  DateTime? expiresAt; // رسالة مؤقتة: بتختفي لوحدها بعد الوقت ده
+  String? pollId; // لو الرسالة دي استطلاع، معرّف الاستطلاع
+  bool isStarred; // رسالة مميزة (محفوظة عندي)
+  DateTime? readAt; // وقت القراءة (لما الطرف التاني يقرأها)
+  bool isAnonymous; // مجهول: تظهر للباقيين باسم "مجهول" من غير
+  // صورة ولا اسم — لكن عند الأدمن تظهر بهوية صاحبها الحقيقية
+  // مع علامة إنها كانت مجهولة (senderId الحقيقي محفوظ دايماً).
+  String? senderName; // اسم المرسل وقت ما بعت الرسالة
+
+  /// هل الرسالة مؤقتة ولسه ما انتهتش؟
+  bool get isEphemeral => expiresAt != null;
+
+  /// النص اللي يظهر في الفقاعة (لو اتحذفت يظهر "تم حذف هذه الرسالة").
+  String get displayText => isDeleted ? 'تم حذف هذه الرسالة' : text;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'senderId': senderId,
+        'text': text,
+        'time': time.toIso8601String(),
+        'type': type.name,
+        'status': status.name,
+        'replyToId': replyToId,
+        'replyToText': replyToText,
+        'reaction': reaction,
+        'isDeleted': isDeleted,
+        'isEdited': isEdited,
+        'expiresAt': expiresAt?.toIso8601String(),
+        'pollId': pollId,
+        'isStarred': isStarred,
+        'readAt': readAt?.toIso8601String(),
+        'isAnonymous': isAnonymous,
+        'senderName': senderName,
+      };
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    return ChatMessage(
+      id: json['id'] as String,
+      senderId: json['senderId'] as String,
+      text: json['text'] as String,
+      time: DateTime.parse(json['time'] as String),
+      type: MessageType.values.firstWhere(
+        (t) => t.name == json['type'],
+        orElse: () => MessageType.text,
+      ),
+      status: MessageStatus.values.firstWhere(
+        (s) => s.name == json['status'],
+        orElse: () => MessageStatus.sent,
+      ),
+      replyToId: json['replyToId'] as String?,
+      replyToText: json['replyToText'] as String?,
+      reaction: json['reaction'] as String?,
+      isDeleted: json['isDeleted'] as bool? ?? false,
+      isEdited: json['isEdited'] as bool? ?? false,
+      expiresAt: json['expiresAt'] != null
+          ? DateTime.parse(json['expiresAt'] as String)
+          : null,
+      pollId: json['pollId'] as String?,
+      isStarred: json['isStarred'] as bool? ?? false,
+      readAt: json['readAt'] != null
+          ? DateTime.parse(json['readAt'] as String)
+          : null,
+      isAnonymous: json['isAnonymous'] as bool? ?? false,
+      senderName: json['senderName'] as String?,
+    );
+  }
+}
+
+/// محادثة: فردية (عضوين) أو جماعية (مجموعة).
+class Conversation {
+  Conversation({
+    required this.id,
+    required this.title,
+    required this.memberIds,
+    this.isGroup = false,
+    List<ChatMessage>? messages,
+    this.isTyping = false,
+    this.pinnedMessageId,
+    this.isMuted = false,
+    this.isArchived = false,
+    Map<String, bool>? featureOverrides,
+    this.isGlobal = false, // الشات العالمي: غرفة عامة واحدة لكل المستخدمين
+  })  : featureOverrides = featureOverrides ?? {},
+        messages = messages ?? [];
+
+  final String id;
+  String title;
+  List<String> memberIds;
+  bool isGroup;
+  bool isGlobal; // true = الشات العالمي 🌍 (كل المستخدمين أعضاء فيه)
+  List<ChatMessage> messages;
+  String? pinnedMessageId; // الرسالة المثبّتة (بتفضل ظاهرة فوق المحادثة)
+  bool isMuted; // كتم إشعارات المحادثة دي (إعداد لكل محادثة)
+  bool isArchived; // في الأرشيف (مخفية من القائمة الرئيسية)
+  Map<String, bool> featureOverrides; // مزايا خاصة بالمجموعة دي
+  // (مثال: صور مفتوحة في المجموعة دي بس حتى لو مقفولة للشخص)
+
+  /// مؤشر "يكتب الآن..." — محاكاة محلية، بيتشغّل لما يوصل رد تلقائي.
+  bool isTyping;
+
+  /// الرسالة المثبّتة (لو فيه).
+  ChatMessage? get pinnedMessage {
+    if (pinnedMessageId == null) return null;
+    for (final m in messages) {
+      if (m.id == pinnedMessageId) return m;
+    }
+    return null;
+  }
+
+  /// آخر رسالة غير محذوفة (للعرض في قائمة المحادثات).
+  ChatMessage? get lastMessage {
+    for (var i = messages.length - 1; i >= 0; i--) {
+      if (!messages[i].isDeleted) return messages[i];
+    }
+    return null;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'memberIds': memberIds,
+        'isGroup': isGroup,
+        'isGlobal': isGlobal,
+        'messages': messages.map((m) => m.toJson()).toList(),
+        'pinnedMessageId': pinnedMessageId,
+        'isMuted': isMuted,
+        'isArchived': isArchived,
+        'featureOverrides': featureOverrides,
+      };
+
+  factory Conversation.fromJson(Map<String, dynamic> json) {
+    return Conversation(
+      id: json['id'] as String,
+      title: json['title'] as String,
+      memberIds: (json['memberIds'] as List).cast<String>(),
+      isGroup: json['isGroup'] as bool? ?? false,
+      isGlobal: json['isGlobal'] as bool? ?? false,
+      messages: (json['messages'] as List)
+          .map((m) => ChatMessage.fromJson(m as Map<String, dynamic>))
+          .toList(),
+      pinnedMessageId: json['pinnedMessageId'] as String?,
+      isMuted: json['isMuted'] as bool? ?? false,
+      isArchived: json['isArchived'] as bool? ?? false,
+      featureOverrides:
+          (json['featureOverrides'] as Map<String, dynamic>? ?? {}).map(
+        (k, v) => MapEntry(k, v as bool),
+      ),
+    );
+  }
+}
+
+/// رسالة داخل تذكرة خدمة عملاء.
+class TicketMessage {
+  TicketMessage({
+    required this.id,
+    required this.senderId,
+    required this.senderName,
+    required this.text,
+    required this.time,
+    this.fromSupport = false,
+  });
+
+  final String id;
+  final String senderId;
+  final String senderName;
+  final String text;
+  final DateTime time;
+  final bool fromSupport; // true = رد من الأدمن/المشرف
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'senderId': senderId,
+        'senderName': senderName,
+        'text': text,
+        'time': time.toIso8601String(),
+        'fromSupport': fromSupport,
+      };
+
+  factory TicketMessage.fromJson(Map<String, dynamic> json) {
+    return TicketMessage(
+      id: json['id'] as String,
+      senderId: json['senderId'] as String,
+      senderName: json['senderName'] as String,
+      text: json['text'] as String,
+      time: DateTime.parse(json['time'] as String),
+      fromSupport: json['fromSupport'] as bool? ?? false,
+    );
+  }
+}
+
+/// تذكرة خدمة عملاء: المستخدم يبعت شكوى/استفسار، والأدمن يرد عليها.
+class SupportTicket {
+  SupportTicket({
+    required this.id,
+    required this.userId,
+    required this.userName,
+    required this.title,
+    this.status = TicketStatus.open,
+    required this.createdAt,
+    List<TicketMessage>? messages,
+    this.isPriority = false,
+    this.aiSummary,
+    this.assignedToId,
+    this.assignedToName,
+    this.category, // نوع التذكرة: "اعتراض على الحظر"، "مشكلة عامة"... إلخ
+  }) : messages = messages ?? [];
+
+  final String id;
+  final String userId;
+  final String userName;
+  String title;
+  TicketStatus status;
+  final DateTime createdAt;
+  List<TicketMessage> messages;
+  bool isPriority; // أولوية في خدمة العملاء (من شارة أو من الأدمن)
+  String? aiSummary; // ملخص المساعد الذكي للمشكلة (عند التحويل للأدمن)
+  String? assignedToId; // المشرف اللي التذكرة متحولة ليه (لو فيه)
+  String? assignedToName;
+  String? category; // نوع التذكرة (مثلاً: اعتراض على الحظر)
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'userId': userId,
+        'userName': userName,
+        'title': title,
+        'status': status.name,
+        'createdAt': createdAt.toIso8601String(),
+        'messages': messages.map((m) => m.toJson()).toList(),
+        'isPriority': isPriority,
+        'aiSummary': aiSummary,
+        'assignedToId': assignedToId,
+        'assignedToName': assignedToName,
+        'category': category,
+      };
+
+  factory SupportTicket.fromJson(Map<String, dynamic> json) {
+    return SupportTicket(
+      id: json['id'] as String,
+      userId: json['userId'] as String,
+      userName: json['userName'] as String,
+      title: json['title'] as String,
+      status: TicketStatus.values.firstWhere(
+        (s) => s.name == json['status'],
+        orElse: () => TicketStatus.open,
+      ),
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      messages: (json['messages'] as List)
+          .map((m) => TicketMessage.fromJson(m as Map<String, dynamic>))
+          .toList(),
+      isPriority: json['isPriority'] as bool? ?? false,
+      aiSummary: json['aiSummary'] as String?,
+      assignedToId: json['assignedToId'] as String?,
+      assignedToName: json['assignedToName'] as String?,
+      category: json['category'] as String?,
+    );
+  }
+}
+
+/// إشعار داخل التطبيق (بيظهر في صفحة الإشعارات وجرس الرئيسية).
+class AppNotification {
+  AppNotification({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.time,
+    this.isRead = false,
+    this.kind = 'message', // message | read | ticket | system | badge | forced
+    this.targetType, // 'conversation' | 'ticket' | 'badges' | 'forced' | null
+    this.targetId, // معرّف المحادثة/التذكرة اللي الإشعار يودّي ليها
+  });
+
+  final String id;
+  final String title;
+  final String body;
+  final DateTime time;
+  bool isRead;
+  final String kind;
+  final String? targetType;
+  final String? targetId;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'body': body,
+        'time': time.toIso8601String(),
+        'isRead': isRead,
+        'kind': kind,
+        'targetType': targetType,
+        'targetId': targetId,
+      };
+
+  factory AppNotification.fromJson(Map<String, dynamic> json) {
+    return AppNotification(
+      id: json['id'] as String,
+      title: json['title'] as String,
+      body: json['body'] as String,
+      time: DateTime.parse(json['time'] as String),
+      isRead: json['isRead'] as bool? ?? false,
+      kind: json['kind'] as String? ?? 'message',
+      targetType: json['targetType'] as String?,
+      targetId: json['targetId'] as String?,
+    );
+  }
+}
+
+/// حظر محادثة بين شخصين محددين: الاتنين ما يقدروش يكلموا بعض،
+//  حتى لو كل واحد فيهم يقدر يكلم باقي الناس عادي.
+class PairBlock {
+  PairBlock({
+    required this.id,
+    required this.userAId,
+    required this.userAName,
+    required this.userBId,
+    required this.userBName,
+    required this.reason,
+    required this.createdAt,
+    this.isActive = true,
+  });
+
+  final String id;
+  final String userAId;
+  final String userAName;
+  final String userBId;
+  final String userBName;
+  final String reason;
+  final DateTime createdAt;
+  bool isActive;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'userAId': userAId,
+        'userAName': userAName,
+        'userBId': userBId,
+        'userBName': userBName,
+        'reason': reason,
+        'createdAt': createdAt.toIso8601String(),
+        'isActive': isActive,
+      };
+
+  factory PairBlock.fromJson(Map<String, dynamic> json) {
+    return PairBlock(
+      id: json['id'] as String,
+      userAId: json['userAId'] as String,
+      userAName: json['userAName'] as String,
+      userBId: json['userBId'] as String,
+      userBName: json['userBName'] as String,
+      reason: json['reason'] as String,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      isActive: json['isActive'] as bool? ?? true,
+    );
+  }
+}
+
+/// تنبيه بارز من الأدمن يظهر على شاشة مستخدم معيّن (أو الكل):
+/// رسالة إجبارية باينة فوق كل حاجة لحد ما الأدمن يلغيها.
+class AdminNotice {
+  AdminNotice({
+    required this.id,
+    this.targetUserId, // null = لكل المستخدمين
+    this.targetUserName,
+    required this.text,
+    required this.createdAt,
+    this.isActive = true,
+  });
+
+  final String id;
+  final String? targetUserId;
+  final String? targetUserName;
+  final String text;
+  final DateTime createdAt;
+  bool isActive;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'targetUserId': targetUserId,
+        'targetUserName': targetUserName,
+        'text': text,
+        'createdAt': createdAt.toIso8601String(),
+        'isActive': isActive,
+      };
+
+  factory AdminNotice.fromJson(Map<String, dynamic> json) {
+    return AdminNotice(
+      id: json['id'] as String,
+      targetUserId: json['targetUserId'] as String?,
+      targetUserName: json['targetUserName'] as String?,
+      text: json['text'] as String,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      isActive: json['isActive'] as bool? ?? true,
+    );
+  }
+}
+
+/// بث/إعلان من الأدمن: رسالة توصل مباشرة لكل المستخدمين أو لمستخدم محدد،
+//  وتظهر بشكل مميز وفخم في الرئيسية + إشعار داخل التطبيق.
+class AdminBroadcast {
+  AdminBroadcast({
+    required this.id,
+    this.targetUserId, // null = بث للكل
+    this.targetUserName,
+    required this.text,
+    required this.createdAt,
+    required this.fromAdminName,
+  });
+
+  final String id;
+  final String? targetUserId;
+  final String? targetUserName;
+  final String text;
+  final DateTime createdAt;
+  final String fromAdminName;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'targetUserId': targetUserId,
+        'targetUserName': targetUserName,
+        'text': text,
+        'createdAt': createdAt.toIso8601String(),
+        'fromAdminName': fromAdminName,
+      };
+
+  factory AdminBroadcast.fromJson(Map<String, dynamic> json) {
+    return AdminBroadcast(
+      id: json['id'] as String,
+      targetUserId: json['targetUserId'] as String?,
+      targetUserName: json['targetUserName'] as String?,
+      text: json['text'] as String,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      fromAdminName: json['fromAdminName'] as String,
+    );
+  }
+}
+
+/// بلاغ من مستخدم عن رسالة أو شخص — الأدمن يراجعه ويقرر (حذف/حظر/تجاهل).
+class Report {
+  Report({
+    required this.id,
+    required this.reporterId,
+    required this.reporterName,
+    required this.targetType, // 'message' أو 'user'
+    required this.targetId,
+    required this.targetUserId,
+    required this.targetUserName,
+    this.messageText,
+    required this.reason,
+    required this.createdAt,
+    this.status = 'pending', // pending | resolved | dismissed
+    this.actionTaken,
+    this.reviewedBy,
+  });
+
+  final String id;
+  final String reporterId;
+  final String reporterName;
+  final String targetType;
+  final String targetId;
+  final String targetUserId;
+  final String targetUserName;
+  final String? messageText;
+  final String reason;
+  final DateTime createdAt;
+  String status;
+  String? actionTaken;
+  String? reviewedBy;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'reporterId': reporterId,
+        'reporterName': reporterName,
+        'targetType': targetType,
+        'targetId': targetId,
+        'targetUserId': targetUserId,
+        'targetUserName': targetUserName,
+        'messageText': messageText,
+        'reason': reason,
+        'createdAt': createdAt.toIso8601String(),
+        'status': status,
+        'actionTaken': actionTaken,
+        'reviewedBy': reviewedBy,
+      };
+
+  factory Report.fromJson(Map<String, dynamic> json) {
+    return Report(
+      id: json['id'] as String,
+      reporterId: json['reporterId'] as String,
+      reporterName: json['reporterName'] as String,
+      targetType: json['targetType'] as String,
+      targetId: json['targetId'] as String,
+      targetUserId: json['targetUserId'] as String,
+      targetUserName: json['targetUserName'] as String,
+      messageText: json['messageText'] as String?,
+      reason: json['reason'] as String,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      status: json['status'] as String? ?? 'pending',
+      actionTaken: json['actionTaken'] as String?,
+      reviewedBy: json['reviewedBy'] as String?,
+    );
+  }
+}
+
+/// سجل نشاط: كل إجراء يعمله الأدمن أو المشرف بيتسجل بالتاريخ.
+class ActivityLogEntry {
+  ActivityLogEntry({
+    required this.id,
+    required this.actorId,
+    required this.actorName,
+    required this.action,
+    required this.details,
+    required this.time,
+  });
+
+  final String id;
+  final String actorId;
+  final String actorName;
+  final String action;
+  final String details;
+  final DateTime time;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'actorId': actorId,
+        'actorName': actorName,
+        'action': action,
+        'details': details,
+        'time': time.toIso8601String(),
+      };
+
+  factory ActivityLogEntry.fromJson(Map<String, dynamic> json) {
+    return ActivityLogEntry(
+      id: json['id'] as String,
+      actorId: json['actorId'] as String,
+      actorName: json['actorName'] as String,
+      action: json['action'] as String,
+      details: json['details'] as String,
+      time: DateTime.parse(json['time'] as String),
+    );
+  }
+}
+
+/// رسالة مجدولة: إعلان يتبعت تلقائياً في وقت معيّن (للكل أو لمستخدم محدد).
+class ScheduledMessage {  ScheduledMessage({
+    required this.id,
+    required this.text,
+    this.targetUserId,
+    this.targetUserName,
+    required this.scheduledAt,
+    required this.createdBy,
+    this.isSent = false,
+  });
+
+  final String id;
+  final String text;
+  final String? targetUserId;
+  final String? targetUserName;
+  final DateTime scheduledAt;
+  final String createdBy;
+  bool isSent;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'text': text,
+        'targetUserId': targetUserId,
+        'targetUserName': targetUserName,
+        'scheduledAt': scheduledAt.toIso8601String(),
+        'createdBy': createdBy,
+        'isSent': isSent,
+      };
+
+  factory ScheduledMessage.fromJson(Map<String, dynamic> json) {
+    return ScheduledMessage(
+      id: json['id'] as String,
+      text: json['text'] as String,
+      targetUserId: json['targetUserId'] as String?,
+      targetUserName: json['targetUserName'] as String?,
+      scheduledAt: DateTime.parse(json['scheduledAt'] as String),
+      createdBy: json['createdBy'] as String,
+      isSent: json['isSent'] as bool? ?? false,
+    );
+  }
+}
+
+/// تعريف شارة: اسم وأيقونة ولون وشكل وشروط الحصول عليها ومزاياها.
+//  الشروط: 'messages' (عدد رسائل)، 'days' (مدة عضوية بالأيام)،
+//  'manual' (منح مباشر من الأدمن بس). المزايا: صور/مجموعات/صوتي/
+//  أولوية دعم/حد رسائل أعلى — الأدمن بيحددها من لوحة التحكم.
+class BadgeDef {
+  BadgeDef({
+    required this.id,
+    required this.name,
+    this.icon = '🏅',
+    this.colorValue = 0xFFFFA000,
+    this.shape = 'star', // star | crown | shield | flame
+    this.conditionType = 'manual',
+    this.conditionValue = 0,
+    Map<String, bool>? perks,
+    this.extraMessageLimit = 0,
+    this.nameStyle = 'normal', // normal | gold | glow
+  }) : perks = perks ??
+            {
+              'sendImages': false,
+              'createGroups': false,
+              'voiceMessages': false,
+              'prioritySupport': false,
+            };
+
+  final String id;
+  String name;
+  String icon;
+  int colorValue;
+  String shape;
+  String conditionType;
+  int conditionValue;
+  Map<String, bool> perks;
+  int extraMessageLimit; // رسائل إضافية في الدقيقة لصاحب الشارة
+  String nameStyle;
+
+  /// وصف شرط الحصول على الشارة (بيظهر في التطبيق).
+  String get conditionLabel {
+    switch (conditionType) {
+      case 'messages':
+        return 'ابعت $conditionValue رسالة أو أكتر';
+      case 'days':
+        return 'عضو من $conditionValue يوم أو أكتر';
+      case 'manual':
+        return 'منح مباشر من الأدمن';
+      default:
+        return 'بدون شرط محدد';
+    }
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'icon': icon,
+        'colorValue': colorValue,
+        'shape': shape,
+        'conditionType': conditionType,
+        'conditionValue': conditionValue,
+        'perks': perks,
+        'extraMessageLimit': extraMessageLimit,
+        'nameStyle': nameStyle,
+      };
+
+  factory BadgeDef.fromJson(Map<String, dynamic> json) {
+    return BadgeDef(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      icon: json['icon'] as String? ?? '🏅',
+      colorValue: json['colorValue'] as int? ?? 0xFFFFA000,
+      shape: json['shape'] as String? ?? 'star',
+      conditionType: json['conditionType'] as String? ?? 'manual',
+      conditionValue: json['conditionValue'] as int? ?? 0,
+      perks: (json['perks'] as Map<String, dynamic>? ?? {}).map(
+        (k, v) => MapEntry(k, v as bool),
+      ),
+      extraMessageLimit: json['extraMessageLimit'] as int? ?? 0,
+      nameStyle: json['nameStyle'] as String? ?? 'normal',
+    );
+  }
+}
+class InviteCode {
+  InviteCode({
+    required this.id,
+    required this.code,
+    required this.createdBy,
+    required this.createdAt,
+    this.isActive = true,
+    this.maxUses = 1,
+    this.usesCount = 0,
+    this.usedBy,
+    this.usedAt,
+    Map<String, bool>? features, // المميزات اللي الكود بيفتحها
+    this.badgeId, // شارة مبدئية للي يدخل بالكود (اختياري)
+    this.expiresAt, // تاريخ انتهاء الكود (null = من غير انتهاء)
+    List<String>? usedByNames, // مين استخدم الكود (لصفحة الأدمن)
+  })  : features = features ?? {},
+        usedByNames = usedByNames ?? [];
+
+  final String id;
+  final String code;
+  final String createdBy;
+  final DateTime createdAt;
+  bool isActive;
+  int maxUses;
+  int usesCount;
+  String? usedBy;
+  DateTime? usedAt;
+  Map<String, bool> features;
+  String? badgeId;
+  DateTime? expiresAt;
+  List<String> usedByNames;
+
+  /// هل الكود لشخص واحد ولا لمجموعة؟ (حسب عدد الاستخدامات المسموح).
+  String get scopeLabel => maxUses <= 1 ? 'لشخص واحد' : 'لمجموعة (حتى $maxUses)';
+
+  /// هل الكود لسه صالح للاستخدام؟ (فعّال + ما خلصش + ما انتهاش تاريخه).
+  bool get isUsable {
+    if (!isActive || usesCount >= maxUses) return false;
+    if (expiresAt != null && DateTime.now().isAfter(expiresAt!)) {
+      return false;
+    }
+    return true;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'createdBy': createdBy,
+        'createdAt': createdAt.toIso8601String(),
+        'isActive': isActive,
+        'maxUses': maxUses,
+        'usesCount': usesCount,
+        'usedBy': usedBy,
+        'usedAt': usedAt?.toIso8601String(),
+        'features': features,
+        'badgeId': badgeId,
+        'expiresAt': expiresAt?.toIso8601String(),
+        'usedByNames': usedByNames,
+      };
+
+  factory InviteCode.fromJson(Map<String, dynamic> json) {
+    return InviteCode(
+      id: json['id'] as String,
+      code: json['code'] as String,
+      createdBy: json['createdBy'] as String,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      isActive: json['isActive'] as bool? ?? true,
+      maxUses: json['maxUses'] as int? ?? 1,
+      usesCount: json['usesCount'] as int? ?? 0,
+      usedBy: json['usedBy'] as String?,
+      usedAt: json['usedAt'] != null
+          ? DateTime.parse(json['usedAt'] as String)
+          : null,
+      features: (json['features'] as Map<String, dynamic>? ?? {}).map(
+        (k, v) => MapEntry(k, v as bool),
+      ),
+      badgeId: json['badgeId'] as String?,
+      expiresAt: json['expiresAt'] != null
+          ? DateTime.parse(json['expiresAt'] as String)
+          : null,
+      usedByNames:
+          (json['usedByNames'] as List? ?? []).cast<String>(),
+    );
+  }
+}
+
+/// خيار واحد في الاستطلاع (نص + مين صوّت عليه).
+class PollOption {
+  PollOption({required this.text, List<String>? voterIds})
+      : voterIds = voterIds ?? [];
+
+  final String text;
+  List<String> voterIds;
+
+  Map<String, dynamic> toJson() =>
+      {'text': text, 'voterIds': voterIds};
+
+  factory PollOption.fromJson(Map<String, dynamic> json) {
+    return PollOption(
+      text: json['text'] as String,
+      voterIds: (json['voterIds'] as List? ?? []).cast<String>(),
+    );
+  }
+}
+
+/// استطلاع/تصويت داخل محادثة: سؤال + خيارات، والمستخدمين يصوتوا.
+class Poll {
+  Poll({
+    required this.id,
+    required this.conversationId,
+    required this.messageId,
+    required this.question,
+    required this.options,
+    required this.createdBy,
+    required this.createdAt,
+    this.isClosed = false,
+  });
+
+  final String id;
+  final String conversationId;
+  final String messageId;
+  final String question;
+  List<PollOption> options;
+  final String createdBy;
+  final DateTime createdAt;
+  bool isClosed;
+
+  /// إجمالي الأصوات.
+  int get totalVotes =>
+      options.fold(0, (sum, o) => sum + o.voterIds.length);
+
+  /// صوّت المستخدم ده على أي خيار؟ (رقم الخيار أو null).
+  int? myVote(String userId) {
+    for (var i = 0; i < options.length; i++) {
+      if (options[i].voterIds.contains(userId)) return i;
+    }
+    return null;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'conversationId': conversationId,
+        'messageId': messageId,
+        'question': question,
+        'options': options.map((o) => o.toJson()).toList(),
+        'createdBy': createdBy,
+        'createdAt': createdAt.toIso8601String(),
+        'isClosed': isClosed,
+      };
+
+  factory Poll.fromJson(Map<String, dynamic> json) {
+    return Poll(
+      id: json['id'] as String,
+      conversationId: json['conversationId'] as String,
+      messageId: json['messageId'] as String,
+      question: json['question'] as String,
+      options: (json['options'] as List)
+          .map((o) => PollOption.fromJson(o as Map<String, dynamic>))
+          .toList(),
+      createdBy: json['createdBy'] as String,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      isClosed: json['isClosed'] as bool? ?? false,
+    );
+  }
+}
+
+/// رسالة أدمن إجبارية: توقف الشاشة وتظهر بملء الشاشة بنص الأدمن،
+//  ولازم المستخدم يقراها ويضغط تأكيد عشان يكمل استخدام التطبيق.
+//  ممكن تتبعت لشخص معيّن أو للتطبيق كله.
+class ForcedMessage {
+  ForcedMessage({
+    required this.id,
+    required this.text,
+    this.targetUserId, // null = للكل
+    this.targetUserName,
+    required this.createdAt,
+    required this.createdBy,
+    List<String>? acknowledgedBy,
+  }) : acknowledgedBy = acknowledgedBy ?? [];
+
+  final String id;
+  final String text;
+  final String? targetUserId;
+  final String? targetUserName;
+  final DateTime createdAt;
+  final String createdBy;
+  List<String> acknowledgedBy; // مين أكّد إنه قراها
+
+  /// هل المستخدم ده لسه ما أكّدش الرسالة دي؟
+  bool isPendingFor(String userId) {
+    if (targetUserId != null && targetUserId != userId) return false;
+    return !acknowledgedBy.contains(userId);
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'text': text,
+        'targetUserId': targetUserId,
+        'targetUserName': targetUserName,
+        'createdAt': createdAt.toIso8601String(),
+        'createdBy': createdBy,
+        'acknowledgedBy': acknowledgedBy,
+      };
+
+  factory ForcedMessage.fromJson(Map<String, dynamic> json) {
+    return ForcedMessage(
+      id: json['id'] as String,
+      text: json['text'] as String,
+      targetUserId: json['targetUserId'] as String?,
+      targetUserName: json['targetUserName'] as String?,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      createdBy: json['createdBy'] as String,
+      acknowledgedBy:
+          (json['acknowledgedBy'] as List? ?? []).cast<String>(),
+    );
+  }
+}
+
+/// حالة (Story): نص بخلفية ملوّنة بتختفي لوحدها بعد 24 ساعة.
+class StatusPost {
+  StatusPost({
+    required this.id,
+    required this.userId,
+    required this.userName,
+    required this.text,
+    this.colorValue = 0xFF00796B,
+    required this.createdAt,
+  }) : expiresAt = createdAt.add(const Duration(hours: 24));
+
+  final String id;
+  final String userId;
+  final String userName;
+  final String text;
+  final int colorValue;
+  final DateTime createdAt;
+  final DateTime expiresAt;
+
+  /// هل لسه سارية؟ (ما عدّاش عليها 24 ساعة).
+  bool get isActive => DateTime.now().isBefore(expiresAt);
+
+  /// الوقت المتبقي قبل الاختفاء (بالساعات).
+  int get hoursLeft => expiresAt.difference(DateTime.now()).inHours;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'userId': userId,
+        'userName': userName,
+        'text': text,
+        'colorValue': colorValue,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory StatusPost.fromJson(Map<String, dynamic> json) {
+    return StatusPost(
+      id: json['id'] as String,
+      userId: json['userId'] as String,
+      userName: json['userName'] as String,
+      text: json['text'] as String,
+      colorValue: json['colorValue'] as int? ?? 0xFF00796B,
+      createdAt: DateTime.parse(json['createdAt'] as String),
+    );
+  }
+}
+
+/// حالة طلب المراسلة: مستني / اتقبل / اترفض بالحظر.
+enum ChatRequestStatus { pending, accepted, blocked }
+
+/// طلب مراسلة: مستخدم يبعت لشخص تاني طلب عشان يفتحوا شات خاص.
+/// التاني يوافق (يتفتح شات خاص) أو يرفض بالحظر (المرسل يتحظر فوراً
+/// وما يقدرش يبعت تاني).
+class ChatRequest {
+  ChatRequest({
+    required this.id,
+    required this.fromUserId,
+    required this.fromUserName,
+    required this.toUserId,
+    required this.toUserName,
+    this.status = ChatRequestStatus.pending,
+    required this.createdAt,
+  });
+
+  final String id;
+  final String fromUserId;
+  final String fromUserName;
+  final String toUserId;
+  final String toUserName;
+  ChatRequestStatus status;
+  final DateTime createdAt;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'fromUserId': fromUserId,
+        'fromUserName': fromUserName,
+        'toUserId': toUserId,
+        'toUserName': toUserName,
+        'status': status.name,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory ChatRequest.fromJson(Map<String, dynamic> json) {
+    return ChatRequest(
+      id: json['id'] as String,
+      fromUserId: json['fromUserId'] as String,
+      fromUserName: json['fromUserName'] as String,
+      toUserId: json['toUserId'] as String,
+      toUserName: json['toUserName'] as String,
+      status: ChatRequestStatus.values.firstWhere(
+        (s) => s.name == json['status'],
+        orElse: () => ChatRequestStatus.pending,
+      ),
+      createdAt: DateTime.parse(json['createdAt'] as String),
+    );
+  }
+}
+
+/// سجل تغيير اسم مستخدم: الاسم القديم والجديد والتاريخ.
+/// الأدمن يشوفه في صفحة المستخدم عنده في لوحة التحكم.
+class NameChangeRecord {
+  NameChangeRecord({
+    required this.id,
+    required this.userId,
+    required this.userName,
+    required this.oldName,
+    required this.newName,
+    required this.changedAt,
+  });
+
+  final String id;
+  final String userId;
+  final String userName; // اسم المستخدم الحالي (وقت التغيير)
+  final String oldName;
+  final String newName;
+  final DateTime changedAt;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'userId': userId,
+        'userName': userName,
+        'oldName': oldName,
+        'newName': newName,
+        'changedAt': changedAt.toIso8601String(),
+      };
+
+  factory NameChangeRecord.fromJson(Map<String, dynamic> json) {
+    return NameChangeRecord(
+      id: json['id'] as String,
+      userId: json['userId'] as String,
+      userName: json['userName'] as String,
+      oldName: json['oldName'] as String,
+      newName: json['newName'] as String,
+      changedAt: DateTime.parse(json['changedAt'] as String),
+    );
+  }
+}

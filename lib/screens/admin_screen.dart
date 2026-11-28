@@ -1,0 +1,2760 @@
+// admin_screen.dart — لوحة تحكم شاملة (تصميم داكن فخم بلمسة ذهبية):
+// إحصائيات حية بعدّادات متحركة ورسوم بيانية، مساعد ذكي للأدمن يلخّص
+// البلاغات والتذاكر ويقترح إجراء، تقويم واحد للرسائل المجدولة
+// والصيانة الجاية، لوحة متصدرين، أرشيف/تجميع كامل، بلاغات، سجل
+// نشاط، رسائل مجدولة، سبام، صيانة، تخصيص، نسخ احتياطي، دعوات،
+// شارات، مزايا، رسائل إجبارية، حظر (مؤقت/دائم/جهاز + قفل الدعم).
+//
+// ⛔ حماية: الصفحة مخفية تماماً عن المستخدمين العاديين، والدخول
+// ليها فقط من حساب أدمن مسجّل أو بكلمة سر الأدمن من شاشة الدخول.
+// أي محاولة دخول من حساب غير أدمن بتترفض ("غير مسموح") وبتتسجل
+// في سجل النشاط. المشرف بيشوف تبويبات محدودة بس.
+// التحديث فوري: أي تغيير هنا بيسمع فوراً عند كل المستخدمين.
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/constants.dart';
+import '../data/chat_store.dart';
+import '../logic/chat_logic.dart';
+import '../models/models.dart';
+import 'chat_screen.dart';
+import 'ticket_details_screen.dart';
+
+class AdminScreen extends StatefulWidget {
+  const AdminScreen({super.key, required this.store});
+
+  final ChatStore store;
+
+  @override
+  State<AdminScreen> createState() => _AdminScreenState();
+}
+
+// ألوان لوحة الأدمن: داكن فخم + ذهبي.
+const _gold = Color(0xFFFFC107);
+const _goldLight = Color(0xFFFFD54F);
+const _darkBg = Color(0xFF121212);
+const _darkCard = Color(0xFF1E1E1E);
+const _darkText = Colors.white;
+const _darkMuted = Colors.white70;
+
+/// عدّاد حي متحرك: الرقم بيتحرك من القيمة القديمة للجديدة.
+class _AnimatedCounter extends StatelessWidget {
+  const _AnimatedCounter({required this.value});
+
+  final int value;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<int>(
+      tween: IntTween(begin: 0, end: value),
+      duration: const Duration(milliseconds: 800),
+      builder: (context, v, _) => Text(
+        '$v',
+        style: const TextStyle(
+          fontSize: 28,
+          fontWeight: FontWeight.bold,
+          color: _gold,
+        ),
+      ),
+    );
+  }
+}
+
+class _AdminScreenState extends State<AdminScreen> {
+  int _tab = 0;
+  bool _deniedLogged = false;
+
+  ChatStore get store => widget.store;
+
+  bool get _isMod => store.me.role == UserRole.moderator;
+
+  List<({String label, IconData icon})> get _tabs {
+    if (_isMod) {
+      // المشرف: تبويبات محدودة — يرد على التذاكر ويحذف رسايل بس.
+      return const [
+        (label: 'نظرة عامة', icon: Icons.dashboard),
+        (label: 'التذاكر', icon: Icons.support_agent),
+        (label: 'البلاغات', icon: Icons.flag),
+        (label: 'الأرشيف', icon: Icons.archive),
+      ];
+    }
+    return const [
+      (label: 'نظرة عامة', icon: Icons.dashboard),
+      (label: 'المستخدمون', icon: Icons.people),
+      (label: 'المجموعات', icon: Icons.group),
+      (label: 'التذاكر', icon: Icons.support_agent),
+      (label: 'البلاغات', icon: Icons.flag),
+      (label: 'الأرشيف', icon: Icons.archive),
+      (label: 'المزايا', icon: Icons.lock_open),
+      (label: 'الشارات', icon: Icons.emoji_events),
+      (label: 'الدعوات', icon: Icons.mail),
+      (label: 'المجدولة والصيانة', icon: Icons.schedule),
+      (label: 'الكلمات والسبام', icon: Icons.shield),
+      (label: 'النشاط', icon: Icons.history),
+      (label: 'الإعدادات', icon: Icons.settings),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // ⛔ حماية مزدوجة: لو حد وصل للشاشة دي من غير صلاحية (مثلاً
+    // من رابط مباشر)، تترفض فوراً وتتسجل المحاولة.
+    if (!store.canAccessAdminPanel) {
+      if (!_deniedLogged) {
+        _deniedLogged = true;
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => store.logUnauthorizedAdminAttempt(),
+        );
+      }
+      return Scaffold(
+        backgroundColor: _darkBg,
+        appBar: AppBar(
+          title: const Text('لوحة التحكم'),
+          backgroundColor: _darkCard,
+        ),
+        body: const Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.no_encryption, size: 80, color: Colors.red),
+              SizedBox(height: 16),
+              Text(
+                'غير مسموح ⛔',
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.red,
+                ),
+              ),
+              Text(
+                'لوحة التحكم للأدمن والمشرفين بس.',
+                style: TextStyle(color: _darkMuted),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final tabs = _tabs;
+    if (_tab >= tabs.length) _tab = 0;
+    return AnimatedBuilder(
+      animation: store,
+      builder: (context, _) {
+        return Scaffold(
+          backgroundColor: _darkBg,
+          appBar: AppBar(
+            title: const Text('لوحة التحكم 👑'),
+            backgroundColor: _darkCard,
+            foregroundColor: _gold,
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.logout),
+                tooltip: 'خروج من اللوحة',
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(48),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < tabs.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: ChoiceChip(
+                          label: Text(tabs[i].label),
+                          avatar: Icon(tabs[i].icon, size: 16),
+                          selected: _tab == i,
+                          selectedColor: _gold,
+                          backgroundColor: _darkCard,
+                          labelStyle: TextStyle(
+                            color: _tab == i ? Colors.black : Colors.white,
+                          ),
+                          onSelected: (_) => setState(() => _tab = i),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          body: _buildTab(tabs[_tab].label),
+        );
+      },
+    );
+  }
+
+  Widget _buildTab(String label) {
+    switch (label) {
+      case 'نظرة عامة':
+        return _OverviewTab(store: store);
+      case 'المستخدمون':
+        return _UsersTab(store: store);
+      case 'المجموعات':
+        return _GroupsTab(store: store);
+      case 'التذاكر':
+        return _TicketsTab(store: store);
+      case 'البلاغات':
+        return _ReportsTab(store: store);
+      case 'الأرشيف':
+        return _ArchiveTab(store: store);
+      case 'المزايا':
+        return _FeaturesTab(store: store);
+      case 'الشارات':
+        return _BadgesTab(store: store);
+      case 'الدعوات':
+        return _InvitesTab(store: store);
+      case 'المجدولة والصيانة':
+        return _ScheduleTab(store: store);
+      case 'الكلمات والسبام':
+        return _WordsTab(store: store);
+      case 'النشاط':
+        return _ActivityTab(store: store);
+      case 'الإعدادات':
+        return _SettingsTab(store: store);
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+}
+
+/// بطاقة داكنة بعنوان ذهبي.
+class _DarkCard extends StatelessWidget {
+  const _DarkCard({required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: _darkCard,
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: _gold,
+              ),
+            ),
+            const SizedBox(height: 10),
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ================= نظرة عامة =================
+
+class _OverviewTab extends StatelessWidget {
+  const _OverviewTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final week = messagesLast7Days(store.conversations);
+    final maxDay =
+        week.map((e) => e.value).fold(1, (a, b) => b > a ? b : a);
+    final counts = countMessagesPerUser(store.conversations);
+    final topUsers = counts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final topMods = store.users
+        .where((u) => u.role == UserRole.moderator)
+        .map((u) => (
+              user: u,
+              resolved: store.tickets
+                  .where((t) =>
+                      t.assignedToId == u.id &&
+                      (t.status == TicketStatus.resolved ||
+                          t.status == TicketStatus.closed))
+                  .length,
+            ))
+        .toList()
+      ..sort((a, b) => b.resolved.compareTo(a.resolved));
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      children: [
+        // عدّادات حية متحركة.
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _stat('👥 المستخدمون', store.totalUsers),
+              _stat('🟢 النشطون', store.activeUsers),
+              _stat('🚫 المحظورون', store.bannedUsers),
+              _stat('💬 رسائل اليوم', store.todayMessages),
+              _stat('📨 كل الرسائل', store.totalMessages),
+              _stat('🎫 تذاكر مفتوحة', store.openTickets),
+              _stat('✅ تذاكر مغلقة', store.closedTickets),
+              _stat('🚩 بلاغات معلّقة', store.pendingReports),
+            ],
+          ),
+        ),
+        // رسائل آخر 7 أيام (رسم بياني بسيط).
+        _DarkCard(
+          title: '📊 رسائل آخر 7 أيام',
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: week.map((day) {
+              final h = 8 + (day.value / maxDay * 72);
+              return Expanded(
+                child: Column(
+                  children: [
+                    Text('${day.value}',
+                        style: const TextStyle(
+                            color: _darkText, fontSize: 11)),
+                    const SizedBox(height: 4),
+                    Container(
+                      height: h,
+                      margin:
+                          const EdgeInsets.symmetric(horizontal: 3),
+                      decoration: BoxDecoration(
+                        color: _gold,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text('${day.key.day}/${day.key.month}',
+                        style: const TextStyle(
+                            color: _darkMuted, fontSize: 10)),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        // المساعد الذكي للأدمن.
+        _AdminAssistantCard(store: store),
+        // لوحة المتصدرين.
+        _DarkCard(
+          title: '🏆 المتصدرون — أكثر المستخدمين نشاطاً',
+          child: Column(
+            children: topUsers.take(5).map((e) {
+              final top = topUsers.isEmpty ? 1 : topUsers.first.value;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 110,
+                      child: Text(
+                        store.userName(e.key),
+                        style: const TextStyle(color: _darkText),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Expanded(
+                      child: LinearProgressIndicator(
+                        value: top == 0 ? 0 : e.value / top,
+                        backgroundColor: Colors.white12,
+                        color: _gold,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text('${e.value}',
+                        style: const TextStyle(color: _gold)),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        if (topMods.isNotEmpty)
+          _DarkCard(
+            title: '🎖️ أكثر المشرفين حلاً للتذاكر',
+            child: Column(
+              children: topMods.take(5).map((e) {
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const CircleAvatar(
+                    backgroundColor: _gold,
+                    child: Icon(Icons.support_agent,
+                        color: Colors.black),
+                  ),
+                  title: Text(e.user.name,
+                      style: const TextStyle(color: _darkText)),
+                  trailing: Text('${e.resolved} تذكرة',
+                      style: const TextStyle(color: _gold)),
+                );
+              }).toList(),
+            ),
+          ),
+        // تقويم واحد: المجدولة + الصيانة الجاية.
+        _CalendarCard(store: store),
+      ],
+    );
+  }
+
+  Widget _stat(String label, int value) {
+    return Container(
+      width: 150,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _darkCard,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: _gold.withOpacity(0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _AnimatedCounter(value: value),
+          const SizedBox(height: 2),
+          Text(label,
+              style:
+                  const TextStyle(color: _darkMuted, fontSize: 12)),
+        ],
+      ),
+    );
+  }
+}
+
+/// المساعد الذكي للأدمن: يلخّص البلاغات والتذاكر ويقترح إجراء.
+class _AdminAssistantCard extends StatelessWidget {
+  const _AdminAssistantCard({required this.store});
+
+  final ChatStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    // تجميع البلاغات المعلّقة حسب الشخص المُبلَّغ عنه.
+    final byTarget = <String, int>{};
+    for (final r in store.reports.where((r) => r.status == 'pending')) {
+      byTarget[r.targetUserId] = (byTarget[r.targetUserId] ?? 0) + 1;
+    }
+    final topReported = byTarget.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final openTickets =
+        store.tickets.where((t) => t.status != TicketStatus.closed).length;
+    final waiting = store.tickets
+        .where((t) => t.status == TicketStatus.waitingAdmin)
+        .length;
+    return _DarkCard(
+      title: '🤖 المساعد الذكي للأدمن',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '• فيه $openTickets تذكرة مفتوحة ($waiting بانتظار الأدمن).\n'
+            '• فيه ${store.pendingReports} بلاغ معلّق مستني مراجعة.',
+            style: const TextStyle(color: _darkText),
+          ),
+          if (topReported.isNotEmpty &&
+              topReported.first.value >= 3) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.red.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.red),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '⚠️ ${topReported.first.value} بلاغات على نفس الشخص: '
+                    '${store.userName(topReported.first.key)} — تحب تحظره؟',
+                    style: const TextStyle(color: _darkText),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      ElevatedButton.icon(
+                        onPressed: () async {
+                          await store.banUser(
+                            topReported.first.key,
+                            reason: 'بلاغات متكررة (${topReported.first.value})',
+                          );
+                        },
+                        icon: const Icon(Icons.block),
+                        label: const Text('حظر المستخدم'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.red,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: () async {
+                          await store.banFromGlobal(
+                              topReported.first.key);
+                        },
+                        child: const Text(
+                          'حظر من العالمي بس',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ] else if (topReported.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '• أكتر شخص متبلَّغ عنه: ${store.userName(topReported.first.key)} '
+              '(${topReported.first.value} بلاغات) — لسه تحت حد الاقتراح (3).',
+              style: const TextStyle(color: _darkMuted),
+            ),
+          ],
+          if (waiting > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              '💡 اقتراح: فيه $waiting تذكرة بانتظار الأدمن — رد عليها من تبويب التذاكر.',
+              style: const TextStyle(color: _goldLight),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// تقويم واحد: الرسائل المجدولة + الصيانة الجاية مرتبين بالتاريخ.
+class _CalendarCard extends StatelessWidget {
+  const _CalendarCard({required this.store});
+
+  final ChatStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <({DateTime at, String label, IconData icon})>[];
+    for (final sm in store.scheduledMessages.where((s) => !s.isSent)) {
+      items.add((
+        at: sm.scheduledAt,
+        label: '📢 رسالة مجدولة: ${sm.text}',
+        icon: Icons.schedule,
+      ));
+    }
+    if (store.scheduledMaintenanceStart != null) {
+      items.add((
+        at: store.scheduledMaintenanceStart!,
+        label: '🔧 صيانة مجدولة تبدأ: ${store.maintenanceMessage}',
+        icon: Icons.build,
+      ));
+    }
+    if (store.scheduledMaintenanceEnd != null) {
+      items.add((
+        at: store.scheduledMaintenanceEnd!,
+        label: '✅ صيانة مجدولة تنتهي',
+        icon: Icons.check_circle,
+      ));
+    }
+    if (store.maintenanceMode) {
+      items.add((
+        at: DateTime.now(),
+        label: '🔧 الصيانة شغالة دلوقتي: ${store.maintenanceMessage}',
+        icon: Icons.build,
+      ));
+    }
+    items.sort((a, b) => a.at.compareTo(b.at));
+    return _DarkCard(
+      title: '📅 التقويم — المجدولة والصيانة الجاية',
+      child: items.isEmpty
+          ? const Text(
+              'مفيش حاجة مجدولة — جدّول رسالة أو صيانة من تبويب "المجدولة والصيانة".',
+              style: TextStyle(color: _darkMuted),
+            )
+          : Column(
+              children: items.map((e) {
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(e.icon, color: _gold),
+                  title: Text(e.label,
+                      style: const TextStyle(color: _darkText)),
+                  subtitle: Text(
+                    '${e.at.day}/${e.at.month}/${e.at.year} — ${e.at.hour}:${e.at.minute.toString().padLeft(2, '0')}',
+                    style: const TextStyle(color: _darkMuted),
+                  ),
+                );
+              }).toList(),
+            ),
+    );
+  }
+}
+
+// ================= المستخدمون =================
+
+class _UsersTab extends StatefulWidget {
+  const _UsersTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  State<_UsersTab> createState() => _UsersTabState();
+}
+
+class _UsersTabState extends State<_UsersTab> {
+  String _q = '';
+
+  ChatStore get store => widget.store;
+  bool get _isSuper => store.me.role == UserRole.superAdmin;
+
+  @override
+  Widget build(BuildContext context) {
+    final users = store.users.where((u) {
+      if (_q.isEmpty) return true;
+      return u.name.contains(_q) || u.username.contains(_q);
+    }).toList();
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: TextField(
+            style: const TextStyle(color: _darkText),
+            decoration: InputDecoration(
+              hintText: 'ابحث عن مستخدم...',
+              hintStyle: const TextStyle(color: _darkMuted),
+              prefixIcon: const Icon(Icons.search, color: _gold),
+              filled: true,
+              fillColor: _darkCard,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+            ),
+            onChanged: (v) => setState(() => _q = v.trim()),
+          ),
+        ),
+        const SizedBox(height: 8),
+        // حظر الجهاز الشامل.
+        _DarkCard(
+          title: '📱 حظر الجهاز الشامل',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                store.isDeviceCurrentlyBanned
+                    ? '⛔ الجهاز ده محظور شامل: ${store.deviceBanReason ?? ''} '
+                        '${store.deviceBanUntil == null ? '(دائم)' : 'حتى ${store.deviceBanUntil!.day}/${store.deviceBanUntil!.month}'}'
+                    : 'الجهاز مش محظور — الحظر الشامل بيقفل التطبيق نفسه على الجهاز ده حتى لو اتعمل حساب جديد.',
+                style: const TextStyle(color: _darkText),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  ElevatedButton.icon(
+                    onPressed: () => _banDeviceDialog(context),
+                    icon: const Icon(Icons.phonelink_erase),
+                    label: const Text('حظر الجهاز ده'),
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.red),
+                  ),
+                  const SizedBox(width: 8),
+                  if (store.isDeviceCurrentlyBanned)
+                    OutlinedButton(
+                      onPressed: () => store.unbanDevice(),
+                      child: const Text('فك حظر الجهاز',
+                          style: TextStyle(color: Colors.white)),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        // كل الحظورات بين المستخدمين.
+        if (store.allUserBlocks.isNotEmpty)
+          _DarkCard(
+            title: '🔒 كل الحظورات بين المستخدمين',
+            child: Column(
+              children: store.allUserBlocks.map((b) {
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    '${b.blockerName} حظر ${b.blockedName}',
+                    style:
+                        const TextStyle(color: _darkText, fontSize: 13),
+                  ),
+                  subtitle: Text(b.kind,
+                      style: const TextStyle(color: _darkMuted)),
+                  trailing: TextButton(
+                    onPressed: () async {
+                      await store.adminUnblockPair(
+                          b.blockerId, b.blockedId);
+                    },
+                    child: const Text('فك الحظر',
+                        style: TextStyle(color: _gold)),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        // إنشاء حساب أدمن/مشرف (السوبر أدمن بس).
+        if (_isSuper)
+          _DarkCard(
+            title: '👑 إنشاء حساب أدمن/مشرف جديد',
+            child: _StaffCreateForm(store: store),
+          ),
+        ...users.map((u) {
+          return Card(
+            color: _darkCard,
+            margin:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor: _gold,
+                child: Text(u.initial,
+                    style: const TextStyle(color: Colors.black)),
+              ),
+              title: Text(
+                '${u.name} ${u.isVerified ? '✅' : ''} '
+                '${u.role == UserRole.superAdmin ? '👑' : ''}',
+                style: const TextStyle(color: _darkText),
+              ),
+              subtitle: Text(
+                '@${u.username} • ${roleLabel(u.role)}'
+                '${u.isBanned ? ' • 🚫 محظور' : ''}'
+                '${u.isBlocked ? ' • ⛔ مكتوم الإرسال' : ''}',
+                style: const TextStyle(color: _darkMuted),
+              ),
+              trailing: const Icon(Icons.chevron_left, color: _gold),
+              onTap: () => _userDialog(context, u),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  Future<void> _banDeviceDialog(BuildContext context) async {
+    final reasonCtrl = TextEditingController();
+    String duration = 'permanent';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          backgroundColor: _darkCard,
+          title: const Text('حظر الجهاز الشامل 📱',
+              style: TextStyle(color: _gold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: reasonCtrl,
+                style: const TextStyle(color: _darkText),
+                decoration: const InputDecoration(
+                  labelText: 'سبب الحظر',
+                  labelStyle: TextStyle(color: _darkMuted),
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButton<String>(
+                value: duration,
+                dropdownColor: _darkCard,
+                style: const TextStyle(color: _darkText),
+                items: const [
+                  DropdownMenuItem(
+                      value: 'permanent', child: Text('دائم')),
+                  DropdownMenuItem(
+                      value: '24h', child: Text('24 ساعة')),
+                  DropdownMenuItem(
+                      value: '7d', child: Text('7 أيام')),
+                  DropdownMenuItem(
+                      value: '30d', child: Text('30 يوم')),
+                ],
+                onChanged: (v) =>
+                    setState(() => duration = v ?? 'permanent'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              child: const Text('حظر الجهاز'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) {
+      await store.banDevice(
+        reason: reasonCtrl.text.trim().isEmpty
+            ? 'حظر جهاز من الإدارة'
+            : reasonCtrl.text.trim(),
+        durationDays: duration == '7d'
+            ? 7
+            : duration == '30d'
+                ? 30
+                : null,
+        durationHours: duration == '24h' ? 24 : null,
+      );
+    }
+  }
+
+  Future<void> _userDialog(BuildContext context, ChatUser u) async {
+    final isSuperTarget = u.role == UserRole.superAdmin;
+    final isSelf = u.id == store.currentUserId;
+    final reasonCtrl = TextEditingController();
+    String duration = '7d';
+    bool blockSupport = false;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          backgroundColor: _darkCard,
+          title: Text(u.name, style: const TextStyle(color: _gold)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('الدور: ${roleLabel(u.role)}',
+                    style: const TextStyle(color: _darkText)),
+                Text('العضوية: ${u.memberNumber} • انضم ${u.joinedAt.day}/${u.joinedAt.month}/${u.joinedAt.year}',
+                    style: const TextStyle(color: _darkMuted)),
+                Text('دخل بدعوة: ${u.joinedViaInvite ? 'نعم (${u.inviteCodeUsed ?? ''})' : 'لا'}',
+                    style: const TextStyle(color: _darkMuted)),
+                if (u.isBanned)
+                  Text(
+                    '🚫 محظور: ${u.banReason ?? ''} (${banLabel(u)})'
+                    '${u.supportBlocked ? ' — الدعم مقفول عليه' : ''}',
+                    style: const TextStyle(color: Colors.red),
+                  ),
+                const SizedBox(height: 10),
+                const Text('سجل تغييرات الاسم:',
+                    style: TextStyle(
+                        color: _gold, fontWeight: FontWeight.bold)),
+                ...store.nameHistoryOf(u.id).map((r) => Text(
+                      '• ${r.oldName} → ${r.newName} (${r.changedAt.day}/${r.changedAt.month}/${r.changedAt.year})',
+                      style: const TextStyle(color: _darkMuted),
+                    )),
+                if (store.nameHistoryOf(u.id).isEmpty)
+                  const Text('مفيش تغييرات اسم.',
+                      style: TextStyle(color: _darkMuted)),
+                const SizedBox(height: 12),
+                // الدور (السوبر أدمن بس).
+                if (_isSuper && !isSuperTarget)
+                  DropdownButton<UserRole>(
+                    value: u.role,
+                    dropdownColor: _darkCard,
+                    style: const TextStyle(color: _darkText),
+                    items: UserRole.values
+                        .map((r) => DropdownMenuItem(
+                              value: r,
+                              child: Text(roleLabel(r)),
+                            ))
+                        .toList(),
+                    onChanged: (r) async {
+                      if (r != null) {
+                        await store.setUserRole(u.id, r);
+                        setDialog(() {});
+                      }
+                    },
+                  ),
+                SwitchListTile(
+                  title: const Text('موثّق ✅',
+                      style: TextStyle(color: _darkText)),
+                  value: u.isVerified,
+                  activeColor: _gold,
+                  onChanged: (_) async {
+                    await store.toggleVerified(u.id);
+                    setDialog(() {});
+                  },
+                ),
+                SwitchListTile(
+                  title: const Text('محظور من إرسال الرسايل',
+                      style: TextStyle(color: _darkText)),
+                  value: u.isBlocked,
+                  activeColor: _gold,
+                  onChanged: (_) async {
+                    await store.toggleUserBlocked(u.id);
+                    setDialog(() {});
+                  },
+                ),
+                SwitchListTile(
+                  title: const Text('مكتوم',
+                      style: TextStyle(color: _darkText)),
+                  value: u.isMuted,
+                  activeColor: _gold,
+                  onChanged: (_) async {
+                    await store.toggleUserMuted(u.id);
+                    setDialog(() {});
+                  },
+                ),
+                SwitchListTile(
+                  title: const Text('محظور من الشات العالمي',
+                      style: TextStyle(color: _darkText)),
+                  value: store.isGlobalBanned(u.id),
+                  activeColor: _gold,
+                  onChanged: (v) async {
+                    if (v) {
+                      await store.banFromGlobal(u.id);
+                    } else {
+                      await store.unbanFromGlobal(u.id);
+                    }
+                    setDialog(() {});
+                  },
+                ),
+                if (u.isBanned)
+                  SwitchListTile(
+                    title: const Text('الدعم مقفول عليه',
+                        style: TextStyle(color: _darkText)),
+                    subtitle: const Text(
+                        'ما يقدرش يعترض عند الدعم',
+                        style: TextStyle(color: _darkMuted)),
+                    value: u.supportBlocked,
+                    activeColor: _gold,
+                    onChanged: (v) async {
+                      await store.setSupportBlocked(u.id, v);
+                      setDialog(() {});
+                    },
+                  ),
+                const Divider(color: Colors.white24),
+                const Text('حظر كامل (مؤقت/دائم):',
+                    style: TextStyle(
+                        color: _gold, fontWeight: FontWeight.bold)),
+                TextField(
+                  controller: reasonCtrl,
+                  style: const TextStyle(color: _darkText),
+                  decoration: const InputDecoration(
+                    labelText: 'سبب الحظر',
+                    labelStyle: TextStyle(color: _darkMuted),
+                  ),
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButton<String>(
+                        value: duration,
+                        dropdownColor: _darkCard,
+                        style: const TextStyle(color: _darkText),
+                        isExpanded: true,
+                        items: const [
+                          DropdownMenuItem(
+                              value: '24h', child: Text('24 ساعة')),
+                          DropdownMenuItem(
+                              value: '7d', child: Text('7 أيام')),
+                          DropdownMenuItem(
+                              value: '30d', child: Text('30 يوم')),
+                          DropdownMenuItem(
+                              value: 'permanent',
+                              child: Text('دائم')),
+                        ],
+                        onChanged: (v) =>
+                            setDialog(() => duration = v ?? '7d'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: CheckboxListTile(
+                        title: const Text('اقفل الدعم',
+                            style: TextStyle(
+                                color: _darkText, fontSize: 12)),
+                        value: blockSupport,
+                        activeColor: _gold,
+                        onChanged: (v) => setDialog(
+                            () => blockSupport = v ?? false),
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: isSuperTarget || isSelf
+                            ? null
+                            : () async {
+                                await store.banUser(
+                                  u.id,
+                                  reason: reasonCtrl.text.trim().isEmpty
+                                      ? 'حظر من الإدارة'
+                                      : reasonCtrl.text.trim(),
+                                  durationDays: duration == '7d'
+                                      ? 7
+                                      : duration == '30d'
+                                          ? 30
+                                          : null,
+                                  durationHours:
+                                      duration == '24h' ? 24 : null,
+                                  blockSupport: blockSupport,
+                                );
+                                if (context.mounted) {
+                                  Navigator.of(ctx).pop();
+                                }
+                              },
+                        style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.red),
+                        child: const Text('حظر كامل'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (u.isBanned)
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: () async {
+                            await store.unbanUser(u.id);
+                            if (context.mounted) {
+                              Navigator.of(ctx).pop();
+                            }
+                          },
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.green),
+                          child: const Text('فك الحظر'),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                // مزايا المستخدم (toggle لكل ميزة).
+                const Text('مزايا المستخدم (فك/قفل واحدة واحدة):',
+                    style: TextStyle(
+                        color: _gold, fontWeight: FontWeight.bold)),
+                ...AppConstants.allFeatures.map((f) {
+                  final on = store.hasFeature(u, f);
+                  return SwitchListTile(
+                    title: Text(
+                        AppConstants.featureNames[f] ?? f,
+                        style: const TextStyle(color: _darkText)),
+                    value: on,
+                    activeColor: _gold,
+                    onChanged: (v) async {
+                      await store.setUserFeature(u.id, f, v);
+                      setDialog(() {});
+                    },
+                  );
+                }),
+                if (_isSuper && !isSuperTarget && !isSelf)
+                  TextButton(
+                    onPressed: () async {
+                      final ok = await showDialog<bool>(
+                        context: ctx,
+                        builder: (c2) => AlertDialog(
+                          backgroundColor: _darkCard,
+                          title: const Text('حذف المستخدم؟',
+                              style: TextStyle(color: Colors.red)),
+                          content: const Text(
+                              'هيتحذف نهائياً مع تذاكره.',
+                              style: TextStyle(color: _darkText)),
+                          actions: [
+                            TextButton(
+                              onPressed: () =>
+                                  Navigator.of(c2).pop(false),
+                              child: const Text('إلغاء'),
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  Navigator.of(c2).pop(true),
+                              child: const Text('حذف',
+                                  style: TextStyle(color: Colors.red)),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ok == true) {
+                        await store.deleteUser(u.id);
+                        if (context.mounted) Navigator.of(ctx).pop();
+                      }
+                    },
+                    child: const Text('🗑️ حذف المستخدم نهائياً',
+                        style: TextStyle(color: Colors.red)),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child:
+                  const Text('إغلاق', style: TextStyle(color: _gold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// نموذج إنشاء حساب أدمن/مشرف (السوبر أدمن بس).
+class _StaffCreateForm extends StatefulWidget {
+  const _StaffCreateForm({required this.store});
+
+  final ChatStore store;
+
+  @override
+  State<_StaffCreateForm> createState() => _StaffCreateFormState();
+}
+
+class _StaffCreateFormState extends State<_StaffCreateForm> {
+  final _name = TextEditingController();
+  final _username = TextEditingController();
+  final _password = TextEditingController();
+  UserRole _role = UserRole.moderator;
+  String? _msg;
+  String? _adminCode;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _username.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: _name,
+          style: const TextStyle(color: _darkText),
+          decoration: const InputDecoration(
+            labelText: 'الاسم',
+            labelStyle: TextStyle(color: _darkMuted),
+          ),
+        ),
+        TextField(
+          controller: _username,
+          style: const TextStyle(color: _darkText),
+          decoration: const InputDecoration(
+            labelText: 'اسم مستخدم فريد',
+            labelStyle: TextStyle(color: _darkMuted),
+          ),
+        ),
+        TextField(
+          controller: _password,
+          obscureText: true,
+          style: const TextStyle(color: _darkText),
+          decoration: const InputDecoration(
+            labelText: 'كلمة السر',
+            labelStyle: TextStyle(color: _darkMuted),
+          ),
+        ),
+        DropdownButton<UserRole>(
+          value: _role,
+          dropdownColor: _darkCard,
+          style: const TextStyle(color: _darkText),
+          items: const [
+            DropdownMenuItem(
+                value: UserRole.admin, child: Text('أدمن')),
+            DropdownMenuItem(
+                value: UserRole.moderator, child: Text('مشرف')),
+          ],
+          onChanged: (v) => setState(() => _role = v ?? _role),
+        ),
+        Row(
+          children: [
+            ElevatedButton(
+              onPressed: () async {
+                final err = await widget.store.createStaffAccount(
+                  name: _name.text,
+                  username: _username.text,
+                  password: _password.text,
+                  role: _role,
+                );
+                setState(() => _msg = err ?? '✅ تم إنشاء الحساب');
+                if (err == null) {
+                  _name.clear();
+                  _username.clear();
+                  _password.clear();
+                }
+              },
+              style:
+                  ElevatedButton.styleFrom(backgroundColor: _gold),
+              child: const Text('إنشاء الحساب',
+                  style: TextStyle(color: Colors.black)),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: () async {
+                final code = await widget.store.generateAdminCode();
+                setState(() => _adminCode = code);
+              },
+              child: const Text('كود أدمن لمرة واحدة',
+                  style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+        if (_msg != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(_msg!,
+                style: const TextStyle(color: _goldLight)),
+          ),
+        if (_adminCode != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SelectableText(
+                    'الكود: $_adminCode (لمرة واحدة — بيتلغي بعد الاستخدام)',
+                    style: const TextStyle(color: _darkText),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.copy, color: _gold),
+                  onPressed: () => Clipboard.setData(
+                      ClipboardData(text: _adminCode!)),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+// ================= المجموعات =================
+
+class _GroupsTab extends StatelessWidget {
+  const _GroupsTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final groups = store.conversations.where((c) => c.isGroup).toList();
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      itemCount: groups.length,
+      itemBuilder: (context, index) {
+        final conv = groups[index];
+        return _DarkCard(
+          title:
+              '${conv.isGlobal ? '🌍 الشات العالمي' : '👥 ${conv.title}'} (${conv.memberIds.length} أعضاء)',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('آخر رسالة: ${conv.lastMessage?.displayText ?? '—'}',
+                  style: const TextStyle(color: _darkMuted)),
+              const SizedBox(height: 8),
+              const Text('مزايا المجموعة (تغلّب على إعداد الشخص):',
+                  style: TextStyle(color: _goldLight)),
+              ...AppConstants.allFeatures.map((f) {
+                final override = conv.featureOverrides[f];
+                return SwitchListTile(
+                  title: Text(
+                    '${AppConstants.featureNames[f] ?? f}'
+                    '${override == null ? ' (افتراضي)' : ''}',
+                    style: const TextStyle(color: _darkText),
+                  ),
+                  value: override ?? false,
+                  activeColor: _gold,
+                  onChanged: (v) async {
+                    await store.setGroupFeatures(conv.id,
+                        feature: f, value: v);
+                  },
+                );
+              }),
+              Row(
+                children: [
+                  OutlinedButton(
+                    onPressed: () async {
+                      await store.deleteConversation(conv.id);
+                    },
+                    child: const Text('🗑️ حذف المجموعة',
+                        style: TextStyle(color: Colors.red)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ================= التذاكر =================
+
+class _TicketsTab extends StatelessWidget {
+  const _TicketsTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final tickets = store.tickets;
+    if (tickets.isEmpty) {
+      return const Center(
+        child: Text('مفيش تذاكر دلوقتي.',
+            style: TextStyle(color: _darkMuted)),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      itemCount: tickets.length,
+      itemBuilder: (context, index) {
+        final t = tickets[index];
+        final owner = store.userById(t.userId);
+        return Card(
+          color: _darkCard,
+          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor:
+                  t.category == 'اعتراض على الحظر' ? Colors.red : _gold,
+              child: Icon(
+                t.category == 'اعتراض على الحظر'
+                    ? Icons.block
+                    : Icons.support_agent,
+                color: Colors.black,
+              ),
+            ),
+            title: Text(t.title,
+                style: const TextStyle(color: _darkText)),
+            subtitle: Text(
+              '${t.userName} • ${ticketStatusLabel(t.status)}'
+              '${t.category != null ? ' • ${t.category}' : ''}'
+              '${owner.isCurrentlyBanned ? ' • 🚫 صاحبها محظور' : ''}'
+              '${t.assignedToName != null ? ' • عند: ${t.assignedToName}' : ''}',
+              style: const TextStyle(color: _darkMuted),
+            ),
+            trailing: const Icon(Icons.chevron_left, color: _gold),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) =>
+                      TicketDetailsScreen(store: store, ticket: t),
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ================= البلاغات =================
+
+class _ReportsTab extends StatelessWidget {
+  const _ReportsTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final reports = store.reports;
+    if (reports.isEmpty) {
+      return const Center(
+        child: Text('مفيش بلاغات دلوقتي.',
+            style: TextStyle(color: _darkMuted)),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      itemCount: reports.length,
+      itemBuilder: (context, index) {
+        final r = reports[index];
+        final pending = r.status == 'pending';
+        return _DarkCard(
+          title: '🚩 بلاغ على ${r.targetUserName} (${r.targetType == 'message' ? 'رسالة' : 'مستخدم'})',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('من: ${r.reporterName}',
+                  style: const TextStyle(color: _darkText)),
+              Text('السبب: ${r.reason}',
+                  style: const TextStyle(color: _darkText)),
+              if (r.messageText != null)
+                Text('نص الرسالة: "${r.messageText}"',
+                    style: const TextStyle(color: _darkMuted)),
+              Text(
+                'الحالة: ${pending ? 'معلّق ⏳' : 'تمت المراجعة — ${r.actionTaken ?? ''}'}',
+                style: const TextStyle(color: _goldLight),
+              ),
+              if (pending)
+                Row(
+                  children: [
+                    ElevatedButton(
+                      onPressed: () async {
+                        await store.resolveReport(r.id,
+                            decision: 'delete');
+                      },
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: _gold),
+                      child: const Text('حذف الرسالة',
+                          style: TextStyle(color: Colors.black)),
+                    ),
+                    const SizedBox(width: 6),
+                    ElevatedButton(
+                      onPressed: () async {
+                        await store.resolveReport(r.id,
+                            decision: 'ban',
+                            banReason: 'بلاغ مقبول من الأدمن');
+                      },
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.red),
+                      child: const Text('حظر المستخدم'),
+                    ),
+                    const SizedBox(width: 6),
+                    OutlinedButton(
+                      onPressed: () async {
+                        await store.banFromGlobal(r.targetUserId);
+                        await store.resolveReport(r.id,
+                            decision: 'dismiss');
+                      },
+                      child: const Text('حظر من العالمي',
+                          style: TextStyle(color: Colors.white)),
+                    ),
+                    const SizedBox(width: 6),
+                    TextButton(
+                      onPressed: () async {
+                        await store.resolveReport(r.id,
+                            decision: 'dismiss');
+                      },
+                      child: const Text('تجاهل',
+                          style: TextStyle(color: _gold)),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ================= الأرشيف =================
+
+class _ArchiveTab extends StatefulWidget {
+  const _ArchiveTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  State<_ArchiveTab> createState() => _ArchiveTabState();
+}
+
+class _ArchiveTabState extends State<_ArchiveTab> {
+  String _q = '';
+  String? _senderId;
+  String? _convId;
+
+  ChatStore get store => widget.store;
+
+  @override
+  Widget build(BuildContext context) {
+    var msgs = filterArchiveMessages(
+      conversations: store.conversations,
+      senderId: _senderId,
+      conversationId: _convId,
+      query: _q.isEmpty ? null : _q,
+    );
+    msgs = msgs.reversed.toList();
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            children: [
+              TextField(
+                style: const TextStyle(color: _darkText),
+                decoration: InputDecoration(
+                  hintText: 'ابحث في كل الرسائل...',
+                  hintStyle: const TextStyle(color: _darkMuted),
+                  prefixIcon: const Icon(Icons.search, color: _gold),
+                  filled: true,
+                  fillColor: _darkCard,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+                onChanged: (v) => setState(() => _q = v.trim()),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButton<String?>(
+                      value: _senderId,
+                      dropdownColor: _darkCard,
+                      style: const TextStyle(color: _darkText),
+                      isExpanded: true,
+                      hint: const Text('كل المستخدمين',
+                          style: TextStyle(color: _darkMuted)),
+                      items: [
+                        const DropdownMenuItem(
+                            value: null, child: Text('كل المستخدمين')),
+                        ...store.users.map((u) => DropdownMenuItem(
+                              value: u.id,
+                              child: Text(u.name),
+                            )),
+                      ],
+                      onChanged: (v) => setState(() => _senderId = v),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButton<String?>(
+                      value: _convId,
+                      dropdownColor: _darkCard,
+                      style: const TextStyle(color: _darkText),
+                      isExpanded: true,
+                      hint: const Text('كل المحادثات',
+                          style: TextStyle(color: _darkMuted)),
+                      items: [
+                        const DropdownMenuItem(
+                            value: null, child: Text('كل المحادثات')),
+                        ...store.conversations.map((c) => DropdownMenuItem(
+                              value: c.id,
+                              child: Text(store.displayTitle(c)),
+                            )),
+                      ],
+                      onChanged: (v) => setState(() => _convId = v),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.copy, color: _gold),
+                    tooltip: 'تصدير كل الرسائل (نسخ)',
+                    onPressed: () async {
+                      await Clipboard.setData(
+                          ClipboardData(text: store.exportAllText()));
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text('تم نسخ تصدير كل الرسائل ✅')),
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: msgs.isEmpty
+              ? const Center(
+                  child: Text('مفيش رسائل مطابقة.',
+                      style: TextStyle(color: _darkMuted)),
+                )
+              : ListView.builder(
+                  itemCount: msgs.length,
+                  itemBuilder: (context, index) {
+                    final m = msgs[index];
+                    Conversation? conv;
+                    for (final c in store.conversations) {
+                      if (c.messages.any((x) => x.id == m.id)) conv = c;
+                    }
+                    return Card(
+                      color: _darkCard,
+                      margin: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 4),
+                      child: ListTile(
+                        title: Text(
+                          '${m.senderName ?? store.userName(m.senderId)}'
+                          '${m.isAnonymous ? ' 🕶️ (مجهول)' : ''}: ${m.displayText}',
+                          style: const TextStyle(color: _darkText),
+                        ),
+                        subtitle: Text(
+                          '${conv == null ? '' : store.displayTitle(conv)} • '
+                          '${m.time.day}/${m.time.month} ${m.time.hour}:${m.time.minute.toString().padLeft(2, '0')}',
+                          style: const TextStyle(color: _darkMuted),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (conv != null)
+                              IconButton(
+                                icon: const Icon(Icons.open_in_new,
+                                    color: _gold),
+                                tooltip: 'عرض المحادثة كاملة',
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => ChatScreen(
+                                          store: store,
+                                          conversation: conv!),
+                                    ),
+                                  );
+                                },
+                              ),
+                            IconButton(
+                              icon: const Icon(Icons.delete,
+                                  color: Colors.red),
+                              tooltip: 'حذف الرسالة',
+                              onPressed: () async {
+                                if (conv != null) {
+                                  await store.deleteMessage(
+                                      conv.id, m.id);
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+// ================= المزايا =================
+
+class _FeaturesTab extends StatelessWidget {
+  const _FeaturesTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      children: [
+        _DarkCard(
+          title: '🔓 المزايا العامة (للتطبيق كله)',
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () async {
+                        await store.setGlobalFeatures(value: true);
+                      },
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.green),
+                      child: const Text('فك الكل ✅'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () async {
+                        await store.setGlobalFeatures(value: false);
+                      },
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.red),
+                      child: const Text('قفل الكل 🔒'),
+                    ),
+                  ),
+                ],
+              ),
+              ...AppConstants.allFeatures.map((f) {
+                final on = store.globalFeatures[f] ?? true;
+                return SwitchListTile(
+                  title: Text(AppConstants.featureNames[f] ?? f,
+                      style: const TextStyle(color: _darkText)),
+                  subtitle: Text(
+                    on ? 'مفتوحة للكل' : 'مقفولة — الأدمن يفتحها لواحد واحد',
+                    style: const TextStyle(color: _darkMuted),
+                  ),
+                  value: on,
+                  activeColor: _gold,
+                  onChanged: (v) async {
+                    await store.setGlobalFeature(f, v);
+                  },
+                );
+              }),
+            ],
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.all(12),
+          child: Text(
+            '💡 للتحكم في ميزة لشخص معين أو مجموعة: من تبويب "المستخدمون" (مزايا المستخدم) أو "المجموعات" (مزايا المجموعة). أي تغيير بيسمع فوراً عند المستخدم مع رسالة وإشعار "اتفتحت لك ميزة كذا".',
+            style: TextStyle(color: _darkMuted),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ================= الشارات =================
+
+class _BadgesTab extends StatefulWidget {
+  const _BadgesTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  State<_BadgesTab> createState() => _BadgesTabState();
+}
+
+class _BadgesTabState extends State<_BadgesTab> {
+  final _name = TextEditingController();
+  String _icon = '🏅';
+  final int _color = 0xFFFFA000;
+  String _shape = 'star';
+  String _condition = 'manual';
+  int _conditionValue = 0;
+
+  ChatStore get store => widget.store;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      children: [
+        _DarkCard(
+          title: '➕ إنشاء شارة جديدة',
+          child: Column(
+            children: [
+              TextField(
+                controller: _name,
+                style: const TextStyle(color: _darkText),
+                decoration: const InputDecoration(
+                  labelText: 'اسم الشارة',
+                  labelStyle: TextStyle(color: _darkMuted),
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButton<String>(
+                      value: _icon,
+                      dropdownColor: _darkCard,
+                      style: const TextStyle(color: _darkText),
+                      isExpanded: true,
+                      items: const ['🏅', '⭐', '👑', '🛡️', '🔥', '✅', '🎖️']
+                          .map((e) => DropdownMenuItem(
+                              value: e, child: Text(e)))
+                          .toList(),
+                      onChanged: (v) =>
+                          setState(() => _icon = v ?? '🏅'),
+                    ),
+                  ),
+                  Expanded(
+                    child: DropdownButton<String>(
+                      value: _shape,
+                      dropdownColor: _darkCard,
+                      style: const TextStyle(color: _darkText),
+                      isExpanded: true,
+                      items: const [
+                        DropdownMenuItem(
+                            value: 'star', child: Text('نجمة')),
+                        DropdownMenuItem(
+                            value: 'crown', child: Text('تاج')),
+                        DropdownMenuItem(
+                            value: 'shield', child: Text('درع')),
+                        DropdownMenuItem(
+                            value: 'flame', child: Text('لهب')),
+                      ],
+                      onChanged: (v) =>
+                          setState(() => _shape = v ?? 'star'),
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButton<String>(
+                      value: _condition,
+                      dropdownColor: _darkCard,
+                      style: const TextStyle(color: _darkText),
+                      isExpanded: true,
+                      items: const [
+                        DropdownMenuItem(
+                            value: 'manual',
+                            child: Text('منح يدوي من الأدمن')),
+                        DropdownMenuItem(
+                            value: 'messages',
+                            child: Text('عدد رسائل')),
+                        DropdownMenuItem(
+                            value: 'days', child: Text('مدة عضوية')),
+                      ],
+                      onChanged: (v) => setState(
+                          () => _condition = v ?? 'manual'),
+                    ),
+                  ),
+                  if (_condition != 'manual')
+                    SizedBox(
+                      width: 90,
+                      child: TextField(
+                        style: const TextStyle(color: _darkText),
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'القيمة',
+                          labelStyle: TextStyle(color: _darkMuted),
+                        ),
+                        onChanged: (v) => _conditionValue =
+                            int.tryParse(v) ?? 0,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ElevatedButton(
+                onPressed: () async {
+                  if (_name.text.trim().isEmpty) return;
+                  await store.createBadge(BadgeDef(
+                    id: 'b_${DateTime.now().millisecondsSinceEpoch}',
+                    name: _name.text.trim(),
+                    icon: _icon,
+                    colorValue: _color,
+                    shape: _shape,
+                    conditionType: _condition,
+                    conditionValue: _conditionValue,
+                  ));
+                  _name.clear();
+                  setState(() {});
+                },
+                style: ElevatedButton.styleFrom(backgroundColor: _gold),
+                child: const Text('إنشاء الشارة',
+                    style: TextStyle(color: Colors.black)),
+              ),
+            ],
+          ),
+        ),
+        ...store.badgeDefs.map((b) {
+          return _DarkCard(
+            title: '${b.icon} ${b.name} — ${b.conditionLabel}',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'المزايا المرتبطة: ${b.perks.entries.where((e) => e.value).map((e) => AppConstants.featureNames[e.key] ?? e.key).join('، ')}',
+                  style: const TextStyle(color: _darkMuted),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () async {
+                          final userId = await showDialog<String>(
+                            context: context,
+                            builder: (ctx) => SimpleDialog(
+                              backgroundColor: _darkCard,
+                              title: const Text('منح الشارة لـ...',
+                                  style: TextStyle(color: _gold)),
+                              children: store.users
+                                  .map((u) => SimpleDialogOption(
+                                        onPressed: () =>
+                                            Navigator.of(ctx).pop(u.id),
+                                        child: Text(u.name,
+                                            style: const TextStyle(
+                                                color: _darkText)),
+                                      ))
+                                  .toList(),
+                            ),
+                          );
+                          if (userId != null) {
+                            await store.grantBadge(userId, b.id);
+                          }
+                        },
+                        child: const Text('منح لمستخدم',
+                            style: TextStyle(color: Colors.white)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () async {
+                          final userId = await showDialog<String>(
+                            context: context,
+                            builder: (ctx) => SimpleDialog(
+                              backgroundColor: _darkCard,
+                              title: const Text('سحب الشارة من...',
+                                  style: TextStyle(color: _gold)),
+                              children: store.users
+                                  .where((u) => u.badgeIds.contains(b.id))
+                                  .map((u) => SimpleDialogOption(
+                                        onPressed: () =>
+                                            Navigator.of(ctx).pop(u.id),
+                                        child: Text(u.name,
+                                            style: const TextStyle(
+                                                color: _darkText)),
+                                      ))
+                                  .toList(),
+                            ),
+                          );
+                          if (userId != null) {
+                            await store.revokeBadge(userId, b.id);
+                          }
+                        },
+                        child: const Text('سحب من مستخدم',
+                            style: TextStyle(color: Colors.white)),
+                      ),
+                    ),
+                    IconButton(
+                      icon:
+                          const Icon(Icons.delete, color: Colors.red),
+                      onPressed: () => store.deleteBadge(b.id),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+// ================= الدعوات =================
+
+class _InvitesTab extends StatelessWidget {
+  const _InvitesTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: () async {
+                    await store.generateInviteCode(maxUses: 10);
+                  },
+                  icon: const Icon(Icons.add),
+                  label: const Text('توليد كود دعوة جديد'),
+                  style: ElevatedButton.styleFrom(backgroundColor: _gold),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () async {
+                    final required = !store.inviteRequired;
+                    store.inviteRequired = required;
+                    await store.saveOnly();
+                  },
+                  child: Text(
+                    store.inviteRequired
+                        ? 'الدعوات إجبارية — اضغط لجعلها اختيارية'
+                        : 'الدعوات اختيارية — اضغط لجعلها إجبارية',
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        ...store.inviteCodes.map((c) {
+          return _DarkCard(
+            title: '🎟️ ${c.code} ${c.isActive ? '' : '(ملغي)'}',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'الاستخدامات: ${c.usesCount}/${c.maxUses} • '
+                  'المميزات: ${c.features.entries.where((e) => e.value).map((e) => AppConstants.featureNames[e.key] ?? e.key).join('، ')}'
+                  '${c.badgeId != null ? ' • شارة مبدئية' : ''}'
+                  '${c.expiresAt != null ? ' • ينتهي ${c.expiresAt!.day}/${c.expiresAt!.month}' : ''}',
+                  style: const TextStyle(color: _darkMuted),
+                ),
+                if (c.usedByNames.isNotEmpty)
+                  Text('استخدمه: ${c.usedByNames.join('، ')}',
+                      style: const TextStyle(color: _darkText)),
+                Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.copy, color: _gold),
+                      onPressed: () => Clipboard.setData(
+                          ClipboardData(text: c.code)),
+                    ),
+                    TextButton(
+                      onPressed: () => store.toggleInviteCode(c.id),
+                      child: Text(c.isActive ? 'إيقاف الكود' : 'تفعيل الكود',
+                          style: const TextStyle(color: _gold)),
+                    ),
+                    TextButton(
+                      onPressed: () => store.deleteInviteCode(c.id),
+                      child: const Text('حذف',
+                          style: TextStyle(color: Colors.red)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+// ================= المجدولة والصيانة =================
+
+class _ScheduleTab extends StatefulWidget {
+  const _ScheduleTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  State<_ScheduleTab> createState() => _ScheduleTabState();
+}
+
+class _ScheduleTabState extends State<_ScheduleTab> {
+  final _msgCtrl = TextEditingController();
+  final _maintCtrl = TextEditingController();
+  int _hours = 1;
+
+  ChatStore get store => widget.store;
+
+  @override
+  void dispose() {
+    _msgCtrl.dispose();
+    _maintCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      children: [
+        _DarkCard(
+          title: '📢 رسالة مجدولة (إعلان يتبعت في وقت معين)',
+          child: Column(
+            children: [
+              TextField(
+                controller: _msgCtrl,
+                style: const TextStyle(color: _darkText),
+                decoration: const InputDecoration(
+                  labelText: 'نص الإعلان',
+                  labelStyle: TextStyle(color: _darkMuted),
+                ),
+              ),
+              Row(
+                children: [
+                  const Text('بعد:',
+                      style: TextStyle(color: _darkText)),
+                  const SizedBox(width: 8),
+                  DropdownButton<int>(
+                    value: _hours,
+                    dropdownColor: _darkCard,
+                    style: const TextStyle(color: _darkText),
+                    items: const [1, 6, 12, 24, 48]
+                        .map((h) => DropdownMenuItem(
+                            value: h, child: Text('$h ساعة')))
+                        .toList(),
+                    onChanged: (v) =>
+                        setState(() => _hours = v ?? 1),
+                  ),
+                  const Spacer(),
+                  ElevatedButton(
+                    onPressed: () async {
+                      if (_msgCtrl.text.trim().isEmpty) return;
+                      await store.scheduleMessage(
+                        text: _msgCtrl.text,
+                        at: DateTime.now()
+                            .add(Duration(hours: _hours)),
+                      );
+                      _msgCtrl.clear();
+                      setState(() {});
+                    },
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: _gold),
+                    child: const Text('جدولة',
+                        style: TextStyle(color: Colors.black)),
+                  ),
+                ],
+              ),
+              ...store.scheduledMessages.map((s) => ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(s.text,
+                        style: const TextStyle(color: _darkText)),
+                    subtitle: Text(
+                      s.isSent ? '✅ اتبعتت' : '⏳ ${s.scheduledAt.day}/${s.scheduledAt.month} ${s.scheduledAt.hour}:${s.scheduledAt.minute.toString().padLeft(2, '0')}',
+                      style: const TextStyle(color: _darkMuted),
+                    ),
+                    trailing: s.isSent
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.delete,
+                                color: Colors.red),
+                            onPressed: () =>
+                                store.deleteScheduledMessage(s.id),
+                          ),
+                  )),
+            ],
+          ),
+        ),
+        _DarkCard(
+          title: '🔧 وضع الصيانة',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                store.maintenanceMode
+                    ? '⚠️ الصيانة شغالة دلوقتي — المستخدمون العاديون شايفين شاشة الصيانة، والأدمن بس اللي بيدخل.'
+                    : 'الصيانة متوقفة — التطبيق شغال عادي.',
+                style: const TextStyle(color: _darkText),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _maintCtrl,
+                style: const TextStyle(color: _darkText),
+                decoration: InputDecoration(
+                  labelText: 'سبب الصيانة (يظهر للمستخدمين)',
+                  labelStyle: const TextStyle(color: _darkMuted),
+                  hintText: store.maintenanceMessage,
+                  hintStyle: const TextStyle(color: _darkMuted),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  ElevatedButton(
+                    onPressed: () async {
+                      // تنبيه مسبق إجباري قبل الصيانة.
+                      await store.sendForcedMessage(
+                        '⚠️ تنبيه: التطبيق هيدخل صيانة بعد دقائق — خلّص اللي بتعمله واحفظ شغلك.',
+                      );
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                            content: Text(
+                                'تم إرسال التنبيه المسبق للكل ✅')),
+                      );
+                    },
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.orange),
+                    child: const Text('تنبيه مسبق (صيانة بعد دقائق)'),
+                  ),
+                  ElevatedButton(
+                    onPressed: () async {
+                      await store.setMaintenance(
+                        true,
+                        _maintCtrl.text.isEmpty
+                            ? null
+                            : _maintCtrl.text,
+                        DateTime.now().add(const Duration(hours: 2)),
+                      );
+                    },
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.red),
+                    child: Text(store.maintenanceMode
+                        ? 'الصيانة شغالة'
+                        : 'تفعيل الصيانة فوراً'),
+                  ),
+                  if (store.maintenanceMode)
+                    ElevatedButton(
+                      onPressed: () async {
+                        await store.setMaintenance(false);
+                      },
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.green),
+                      child: const Text('إنهاء الصيانة فوراً ✅'),
+                    ),
+                  ElevatedButton(
+                    onPressed: () async {
+                      await store.scheduleMaintenance(
+                        start: DateTime.now()
+                            .add(const Duration(hours: 1)),
+                        end: DateTime.now()
+                            .add(const Duration(hours: 3)),
+                        message: _maintCtrl.text.isEmpty
+                            ? 'صيانة مجدولة — هنرجع قريب.'
+                            : _maintCtrl.text,
+                      );
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                            content: Text(
+                                'تم جدولة الصيانة بعد ساعة (لمدة ساعتين) ✅')),
+                      );
+                    },
+                    child: const Text('جدولة صيانة (بعد ساعة)'),
+                  ),
+                  if (store.scheduledMaintenanceStart != null)
+                    OutlinedButton(
+                      onPressed: () =>
+                          store.cancelScheduledMaintenance(),
+                      child: const Text('إلغاء الصيانة المجدولة',
+                          style: TextStyle(color: Colors.white)),
+                    ),
+                ],
+              ),
+              if (store.scheduledMaintenanceStart != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    '📅 صيانة مجدولة: تبدأ ${store.scheduledMaintenanceStart!.day}/${store.scheduledMaintenanceStart!.month} ${store.scheduledMaintenanceStart!.hour}:${store.scheduledMaintenanceStart!.minute.toString().padLeft(2, '0')}',
+                    style: const TextStyle(color: _goldLight),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        _DarkCard(
+          title: '📣 بث/إعلان فوري + رسالة إجبارية',
+          child: _BroadcastForm(store: store),
+        ),
+      ],
+    );
+  }
+}
+
+class _BroadcastForm extends StatefulWidget {
+  const _BroadcastForm({required this.store});
+
+  final ChatStore store;
+
+  @override
+  State<_BroadcastForm> createState() => _BroadcastFormState();
+}
+
+class _BroadcastFormState extends State<_BroadcastForm> {
+  final _ctrl = TextEditingController();
+  String? _targetId;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        TextField(
+          controller: _ctrl,
+          style: const TextStyle(color: _darkText),
+          decoration: const InputDecoration(
+            labelText: 'نص البث أو الرسالة الإجبارية',
+            labelStyle: TextStyle(color: _darkMuted),
+          ),
+        ),
+        DropdownButton<String?>(
+          value: _targetId,
+          dropdownColor: _darkCard,
+          style: const TextStyle(color: _darkText),
+          isExpanded: true,
+          hint: const Text('للكل',
+              style: TextStyle(color: _darkMuted)),
+          items: [
+            const DropdownMenuItem(
+                value: null, child: Text('للكل')),
+            ...widget.store.users.map((u) => DropdownMenuItem(
+                  value: u.id,
+                  child: Text(u.name),
+                )),
+          ],
+          onChanged: (v) => setState(() => _targetId = v),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton(
+                onPressed: () async {
+                  if (_ctrl.text.trim().isEmpty) return;
+                  await widget.store.sendBroadcast(
+                    _ctrl.text,
+                    targetUserId: _targetId,
+                  );
+                  _ctrl.clear();
+                },
+                style:
+                    ElevatedButton.styleFrom(backgroundColor: _gold),
+                child: const Text('بث 📢',
+                    style: TextStyle(color: Colors.black)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: ElevatedButton(
+                onPressed: () async {
+                  if (_ctrl.text.trim().isEmpty) return;
+                  await widget.store.sendForcedMessage(
+                    _ctrl.text,
+                    targetUserId: _targetId,
+                  );
+                  _ctrl.clear();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                          content: Text(
+                              'الرسالة الإجبارية اتبعتت — هتوقف شاشة المستلم لحد ما يأكد ✅')),
+                    );
+                  }
+                },
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red),
+                child: const Text('رسالة إجبارية ⛔'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// ================= الكلمات والسبام =================
+
+class _WordsTab extends StatefulWidget {
+  const _WordsTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  State<_WordsTab> createState() => _WordsTabState();
+}
+
+class _WordsTabState extends State<_WordsTab> {
+  final _wordCtrl = TextEditingController();
+
+  ChatStore get store => widget.store;
+
+  @override
+  void dispose() {
+    _wordCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      children: [
+        _DarkCard(
+          title: '🚫 الكلمات المحظورة',
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _wordCtrl,
+                      style: const TextStyle(color: _darkText),
+                      decoration: const InputDecoration(
+                        labelText: 'كلمة محظورة جديدة',
+                        labelStyle: TextStyle(color: _darkMuted),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.add, color: _gold),
+                    onPressed: () async {
+                      await store.addBlockedWord(_wordCtrl.text);
+                      _wordCtrl.clear();
+                    },
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 6,
+                children: store.blockedWords
+                    .map((w) => Chip(
+                          label: Text(w),
+                          deleteIcon: const Icon(Icons.close, size: 16),
+                          onDeleted: () => store.removeBlockedWord(w),
+                        ))
+                    .toList(),
+              ),
+            ],
+          ),
+        ),
+        _DarkCard(
+          title: '🛡️ حماية من السبام',
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text('حد الرسائل في الدقيقة:',
+                        style: TextStyle(color: _darkText)),
+                  ),
+                  DropdownButton<int>(
+                    value: store.maxMessagesPerMinute,
+                    dropdownColor: _darkCard,
+                    style: const TextStyle(color: _darkText),
+                    items: const [5, 10, 20, 30]
+                        .map((n) => DropdownMenuItem(
+                            value: n, child: Text('$n')))
+                        .toList(),
+                    onChanged: (v) async {
+                      if (v != null) {
+                        await store.updateSpamSettings(maxPerMinute: v);
+                        setState(() {});
+                      }
+                    },
+                  ),
+                ],
+              ),
+              SwitchListTile(
+                title: const Text('منع الروابط',
+                    style: TextStyle(color: _darkText)),
+                value: store.blockLinks,
+                activeColor: _gold,
+                onChanged: (v) async {
+                  await store.updateSpamSettings(links: v);
+                  setState(() {});
+                },
+              ),
+              SwitchListTile(
+                title: const Text('منع تكرار نفس الرسالة',
+                    style: TextStyle(color: _darkText)),
+                value: store.blockDuplicates,
+                activeColor: _gold,
+                onChanged: (v) async {
+                  await store.updateSpamSettings(duplicates: v);
+                  setState(() {});
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ================= النشاط =================
+
+class _ActivityTab extends StatelessWidget {
+  const _ActivityTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    if (store.activityLog.isEmpty) {
+      return const Center(
+        child: Text('لسه مفيش نشاط مسجّل.',
+            style: TextStyle(color: _darkMuted)),
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      itemCount: store.activityLog.length,
+      itemBuilder: (context, index) {
+        final e = store.activityLog[index];
+        return Card(
+          color: _darkCard,
+          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: ListTile(
+            leading: const Icon(Icons.history, color: _gold),
+            title: Text(e.action,
+                style: const TextStyle(color: _darkText)),
+            subtitle: Text(
+              '${e.actorName} • ${e.details}\n'
+              '${e.time.day}/${e.time.month} ${e.time.hour}:${e.time.minute.toString().padLeft(2, '0')}',
+              style: const TextStyle(color: _darkMuted),
+            ),
+            isThreeLine: true,
+          ),
+        );
+      },
+    );
+  }
+}
+
+// ================= الإعدادات =================
+
+class _SettingsTab extends StatefulWidget {
+  const _SettingsTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  State<_SettingsTab> createState() => _SettingsTabState();
+}
+
+class _SettingsTabState extends State<_SettingsTab> {
+  final _nameCtrl = TextEditingController();
+  final _welcomeCtrl = TextEditingController();
+  final _oldPassCtrl = TextEditingController();
+  final _newPassCtrl = TextEditingController();
+  int _color = 0xFF00796B;
+
+  ChatStore get store => widget.store;
+  bool get _isSuper => store.me.role == UserRole.superAdmin;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl.text = store.appName;
+    _welcomeCtrl.text = store.welcomeMessage;
+    _color = store.primaryColorValue;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _welcomeCtrl.dispose();
+    _oldPassCtrl.dispose();
+    _newPassCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const colors = [
+      0xFF00796B,
+      0xFF1565C0,
+      0xFF6A1B9A,
+      0xFFE65100,
+      0xFFC62828,
+      0xFF2E7D32,
+    ];
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      children: [
+        _DarkCard(
+          title: '🎨 تخصيص التطبيق (من غير تعديل كود)',
+          child: Column(
+            children: [
+              TextField(
+                controller: _nameCtrl,
+                style: const TextStyle(color: _darkText),
+                decoration: const InputDecoration(
+                  labelText: 'اسم التطبيق',
+                  labelStyle: TextStyle(color: _darkMuted),
+                ),
+              ),
+              TextField(
+                controller: _welcomeCtrl,
+                style: const TextStyle(color: _darkText),
+                decoration: const InputDecoration(
+                  labelText: 'رسالة الترحيب',
+                  labelStyle: TextStyle(color: _darkMuted),
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Align(
+                alignment: Alignment.centerRight,
+                child: Text('اللون الأساسي:',
+                    style: TextStyle(color: _darkText)),
+              ),
+              Wrap(
+                spacing: 8,
+                children: colors.map((c) {
+                  return GestureDetector(
+                    onTap: () => setState(() => _color = c),
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: Color(c),
+                        shape: BoxShape.circle,
+                        border: _color == c
+                            ? Border.all(color: _gold, width: 3)
+                            : null,
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 10),
+              ElevatedButton(
+                onPressed: () async {
+                  await store.updateAppCustomization(
+                    appName: _nameCtrl.text,
+                    welcomeMessage: _welcomeCtrl.text,
+                    primaryColorValue: _color,
+                  );
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                          content:
+                              Text('تم الحفظ — التغيير سمع فوراً ✅')),
+                    );
+                  }
+                },
+                style:
+                    ElevatedButton.styleFrom(backgroundColor: _gold),
+                child: const Text('حفظ التخصيص',
+                    style: TextStyle(color: Colors.black)),
+              ),
+            ],
+          ),
+        ),
+        if (_isSuper)
+          _DarkCard(
+            title: '🔑 تغيير كلمة سر الأدمن (الرئيسي بس)',
+            child: Column(
+              children: [
+                TextField(
+                  controller: _oldPassCtrl,
+                  obscureText: true,
+                  style: const TextStyle(color: _darkText),
+                  decoration: const InputDecoration(
+                    labelText: 'كلمة السر الحالية',
+                    labelStyle: TextStyle(color: _darkMuted),
+                  ),
+                ),
+                TextField(
+                  controller: _newPassCtrl,
+                  obscureText: true,
+                  style: const TextStyle(color: _darkText),
+                  decoration: const InputDecoration(
+                    labelText: 'كلمة السر الجديدة',
+                    labelStyle: TextStyle(color: _darkMuted),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ElevatedButton(
+                  onPressed: () async {
+                    final ok = await store.changeAdminPassword(
+                      _oldPassCtrl.text,
+                      _newPassCtrl.text,
+                    );
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                            content: Text(ok
+                                ? 'تم تغيير كلمة سر الأدمن ✅'
+                                : 'كلمة السر الحالية غلط أو قصيرة')),
+                      );
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(backgroundColor: _gold),
+                  child: const Text('تغيير كلمة السر',
+                      style: TextStyle(color: Colors.black)),
+                ),
+              ],
+            ),
+          ),
+        _DarkCard(
+          title: '💾 نسخة احتياطية وتصدير',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () async {
+                        final json = store.exportBackupJson();
+                        await Clipboard.setData(
+                            ClipboardData(text: json));
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content: Text(
+                                    'تم نسخ النسخة الاحتياطية ✅ احتفظ بيها في مكان آمن')),
+                          );
+                        }
+                      },
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: _gold),
+                      child: const Text('نسخ نسخة احتياطية',
+                          style: TextStyle(color: Colors.black)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        final ctrl = TextEditingController();
+                        final ok = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            backgroundColor: _darkCard,
+                            title: const Text('استرجاع نسخة احتياطية',
+                                style: TextStyle(color: _gold)),
+                            content: TextField(
+                              controller: ctrl,
+                              maxLines: 6,
+                              style: const TextStyle(
+                                  color: _darkText, fontSize: 12),
+                              decoration: const InputDecoration(
+                                hintText: 'الصق نص النسخة الاحتياطية هنا...',
+                                hintStyle:
+                                    TextStyle(color: _darkMuted),
+                              ),
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () =>
+                                    Navigator.of(ctx).pop(false),
+                                child: const Text('إلغاء'),
+                              ),
+                              ElevatedButton(
+                                onPressed: () =>
+                                    Navigator.of(ctx).pop(true),
+                                child: const Text('استرجاع'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (ok == true) {
+                          final done = await store
+                              .restoreFromBackup(ctrl.text);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                  content: Text(done
+                                      ? 'تم الاسترجاع ✅'
+                                      : 'النسخة دي مش صالحة')),
+                            );
+                          }
+                        }
+                      },
+                      child: const Text('استرجاع نسخة',
+                          style: TextStyle(color: Colors.white)),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_isSuper)
+                OutlinedButton(
+                  onPressed: () async {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        backgroundColor: _darkCard,
+                        title: const Text('مسح كل البيانات؟',
+                            style: TextStyle(color: Colors.red)),
+                        content: const Text(
+                          'هيرجع التطبيق للبيانات التجريبية ويمسح كل حاجة.',
+                          style: TextStyle(color: _darkText),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.of(ctx).pop(false),
+                            child: const Text('إلغاء'),
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.of(ctx).pop(true),
+                            child: const Text('مسح الكل',
+                                style: TextStyle(color: Colors.red)),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok == true) {
+                      await store.clearAllData();
+                    }
+                  },
+                  child: const Text('🗑️ مسح كل البيانات والرجوع للتجريبي',
+                      style: TextStyle(color: Colors.red)),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
