@@ -10,7 +10,8 @@ import '../data/chat_store.dart';
 import '../data/support_ai.dart';
 
 class SupportAiScreen extends StatefulWidget {
-  const SupportAiScreen({super.key, required this.store, this.banAppeal = false});
+  const SupportAiScreen(
+      {super.key, required this.store, this.banAppeal = false});
 
   final ChatStore store;
 
@@ -28,13 +29,14 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
   late final List<Map<String, String>> _chat = [
     {
       'from': 'ai',
-      'text': widget.banAppeal
-          ? SupportAi.banAppealGreeting
-          : SupportAi.greeting
+      'text':
+          widget.banAppeal ? SupportAi.banAppealGreeting : SupportAi.greeting
     },
   ];
-  bool _solvedOffer = false; // المساعد قال إن الحل موجود — نعرض أزرار القفل/التحويل
+  bool _solvedOffer =
+      false; // المساعد قال إن الحل موجود — نعرض أزرار القفل/التحويل
   bool _done = false; // خلصنا (اتقفلت أو اتحولت)
+  bool _transferring = false; // جاري التحويل للمشرف/المالك — كارت مميز
 
   ChatStore get store => widget.store;
 
@@ -66,9 +68,11 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
   }
 
   Future<void> _escalate() async {
+    if (_done || _transferring) return;
+    setState(() => _transferring = true);
     final summary = SupportAi.summarize(_chat);
-    final firstUser = _chat
-        .firstWhere((m) => m['from'] == 'user', orElse: () => {'text': 'مشكلة عامة'})['text']!;
+    final firstUser = _chat.firstWhere((m) => m['from'] == 'user',
+        orElse: () => {'text': 'مشكلة عامة'})['text']!;
     // في حالة الاعتراض على الحظر: التذكرة بتتبعت بتصنيف واضح،
     // والملخص بيضم سبب الحظر ومدته عشان الأدمن يشوفهم في التذكرة.
     // ⛔ المساعد لا يفك الحظر ولا يوعد بفكه — القرار للأدمن بس.
@@ -89,8 +93,11 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
       transcript: _chat,
       category: widget.banAppeal ? 'اعتراض على الحظر' : null,
     );
+    // وقفة قصيرة عشان المستخدم يشوف كارت «جاري التحويل» بشكل كويس.
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
     if (!mounted) return;
     setState(() {
+      _transferring = false;
       _done = true;
       _chat.add({
         'from': 'ai',
@@ -169,6 +176,56 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
               },
             ),
           ),
+          if (_transferring)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFFFFD54F), Color(0xFFFFA000)],
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                ),
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.amber.withOpacity(0.4),
+                    blurRadius: 8,
+                    spreadRadius: 1,
+                  ),
+                ],
+              ),
+              child: const Row(
+                children: [
+                  Text('🤝', style: TextStyle(fontSize: 36)),
+                  SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '⏳ جاري تحويلك للمشرف / المالك...',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 16),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'بنبعت مشكلتك مع الملخص، وحد من الدعم هيرد عليك قريب ✅',
+                          style: TextStyle(fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 3, color: Colors.black87),
+                  ),
+                ],
+              ),
+            ),
           if (_solvedOffer && !_done)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -195,8 +252,8 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
           if (!_done) ...[
             if (widget.banAppeal)
               Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 child: SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(

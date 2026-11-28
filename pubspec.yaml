@@ -5,7 +5,7 @@
 name: chat_app
 description: "تطبيق شات عربي - محادثات فردية وجماعية، خدمة عملاء، أدوار وصلاحيات، مع لوحة تحكم. يعمل دون إنترنت."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.2.0+8
 
 environment:
   sdk: ^3.5.4

@@ -57,6 +57,8 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
         final owner = store.userById(live.userId);
         final isBanAppeal = live.category == 'اعتراض على الحظر';
         final ownerBanned = owner.isCurrentlyBanned;
+        // المستخدم بعت رسالته ولسه مستني رد الدعم: مايبعتش تاني.
+        final userLocked = !_isStaff && _isOwner && live.userWaitsForStaffReply;
         return Scaffold(
           appBar: AppBar(
             title: Text(live.title),
@@ -92,6 +94,43 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                     ],
                   ),
                 ),
+              // بانر التحويل: التذكرة اتحولت للمشرف/المالك ولسه مستنية الرد.
+              if (_isOwner && live.status == TicketStatus.waitingAdmin)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFFFD54F), Color(0xFFFFA000)],
+                      begin: Alignment.topRight,
+                      end: Alignment.bottomLeft,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Row(
+                    children: [
+                      Text('🤝', style: TextStyle(fontSize: 28)),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '⏳ جاري تحويلك للمشرف / المالك...',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 15),
+                            ),
+                            Text(
+                              'مشكلتك وصلت مع الملخص، وحد من الدعم هيرد عليك قريب ✅',
+                              style: TextStyle(fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               // بانر صاحب التذكرة محظور (للأدمن): السبب والمدة + أزرار القرار.
               if (_isStaff && isBanAppeal && ownerBanned)
                 Container(
@@ -122,8 +161,8 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                           Expanded(
                             child: ElevatedButton.icon(
                               onPressed: () async {
-                                final ok = await store
-                                    .approveBanAppeal(live.id);
+                                final ok =
+                                    await store.approveBanAppeal(live.id);
                                 if (context.mounted) {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
@@ -164,8 +203,7 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                     if (live.category != null)
                       Chip(label: Text('📌 ${live.category!}')),
                     const SizedBox(width: 8),
-                    if (live.isPriority)
-                      const Chip(label: Text('أولوية ⭐')),
+                    if (live.isPriority) const Chip(label: Text('أولوية ⭐')),
                     const Spacer(),
                     Text(
                       '${live.createdAt.day}/${live.createdAt.month}/${live.createdAt.year}',
@@ -204,8 +242,7 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                               : Alignment.centerRight,
                       child: Container(
                         constraints: BoxConstraints(
-                          maxWidth:
-                              MediaQuery.of(context).size.width * 0.8,
+                          maxWidth: MediaQuery.of(context).size.width * 0.8,
                         ),
                         margin: const EdgeInsets.symmetric(vertical: 4),
                         padding: const EdgeInsets.all(10),
@@ -246,40 +283,72 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
               ),
               if (live.status != TicketStatus.closed) ...[
                 if (_isStaff) _staffActions(context, live),
-                Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _replyCtrl,
-                          decoration: const InputDecoration(
-                            hintText: 'اكتب ردك...',
-                            border: OutlineInputBorder(),
+                // المستخدم مستني رد الدعم: بانر واضح بدل صندوق الكتابة.
+                if (userLocked)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.amber),
+                    ),
+                    child: const Row(
+                      children: [
+                        Text('⏳', style: TextStyle(fontSize: 24)),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'بعت رسالتك — استنى رد المشرف أو المالك، مش هتقدر تبعت رسالة تانية لحد ما يرد عليك.',
+                            style: TextStyle(fontWeight: FontWeight.bold),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      CircleAvatar(
-                        backgroundColor: AppTheme.primary,
-                        child: IconButton(
-                          icon: const Icon(Icons.send,
-                              color: Colors.white),
-                          onPressed: () async {
-                            final text = _replyCtrl.text.trim();
-                            if (text.isEmpty) return;
-                            _replyCtrl.clear();
-                            if (_isStaff) {
-                              await store.replyToTicket(live.id, text);
-                            } else {
-                              await store.replyAsUser(live.id, text);
-                            }
-                          },
+                      ],
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _replyCtrl,
+                            decoration: const InputDecoration(
+                              hintText: 'اكتب ردك...',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 6),
+                        CircleAvatar(
+                          backgroundColor: AppTheme.primary,
+                          child: IconButton(
+                            icon: const Icon(Icons.send, color: Colors.white),
+                            onPressed: () async {
+                              final text = _replyCtrl.text.trim();
+                              if (text.isEmpty) return;
+                              _replyCtrl.clear();
+                              if (_isStaff) {
+                                await store.replyToTicket(live.id, text);
+                              } else {
+                                final ok =
+                                    await store.replyAsUser(live.id, text);
+                                if (!ok && context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                        content: Text(
+                                            '⏳ لسه مستني رد الدعم — مش هتقدر تبعت تاني لحد ما يرد عليك')),
+                                  );
+                                }
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
               ] else
                 const Padding(
                   padding: EdgeInsets.all(16),
@@ -343,8 +412,7 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                 await store.unbanUser(live.userId);
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text('✅ تم فك الحظر من التذكرة')),
+                    const SnackBar(content: Text('✅ تم فك الحظر من التذكرة')),
                   );
                 }
               },
@@ -359,8 +427,7 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
   bool ownerBannedFor(SupportTicket live) =>
       store.userById(live.userId).isCurrentlyBanned;
 
-  Future<void> _rejectDialog(
-      BuildContext context, SupportTicket live) async {
+  Future<void> _rejectDialog(BuildContext context, SupportTicket live) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(

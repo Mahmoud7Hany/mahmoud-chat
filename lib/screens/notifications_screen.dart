@@ -61,8 +61,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         if (conv != null) {
           await Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (_) =>
-                  ChatScreen(store: store, conversation: conv!),
+              builder: (_) => ChatScreen(store: store, conversation: conv!),
             ),
           );
         }
@@ -111,8 +110,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop('block'),
-            child: const Text('حظر 🚫',
-                style: TextStyle(color: Colors.red)),
+            child: const Text('حظر 🚫', style: TextStyle(color: Colors.red)),
           ),
           ElevatedButton(
             onPressed: () => Navigator.of(ctx).pop('accept'),
@@ -132,9 +130,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Widget build(BuildContext context) {
     final store = widget.store;
     // بانر رد الأدمن: آخر إشعار تذكرة فيه رد أدمن يظهر بارزاً فوق.
-    final adminReply = store.notifications.firstWhere(
+    final adminReply = store.notificationsForMe.firstWhere(
       (n) => n.kind == 'ticket' && n.title.contains('رد'),
-      orElse: () => store.notifications.firstWhere(
+      orElse: () => store.notificationsForMe.firstWhere(
         (n) => n.kind == 'ticket',
         orElse: () => AppNotification(
           id: '',
@@ -171,8 +169,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           children: [
                             Text(
                               adminReply.title,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold),
                             ),
                             Text(adminReply.body),
                           ],
@@ -186,18 +184,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   ),
                 ),
               Expanded(
-                child: store.notifications.isEmpty
+                child: store.notificationsForMe.isEmpty
                     ? const Center(
                         child: Text('مفيش إشعارات دلوقتي 🔕'),
                       )
                     : ListView.builder(
-                        itemCount: store.notifications.length,
+                        itemCount: store.notificationsForMe.length,
                         itemBuilder: (context, index) {
-                          final n = store.notifications[index];
+                          final n = store.notificationsForMe[index];
                           return Card(
-                            color: n.isRead
-                                ? null
-                                : AppTheme.primaryLight,
+                            color: n.isRead ? null : AppTheme.primaryLight,
                             margin: const EdgeInsets.symmetric(
                                 horizontal: 12, vertical: 4),
                             child: ListTile(
@@ -220,7 +216,21 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                       : FontWeight.bold,
                                 ),
                               ),
-                              subtitle: Text(n.body),
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(n.body),
+                                  if (n.isForced)
+                                    const Text(
+                                      '📢 إشعار إجباري — ظهر في نص الشاشة',
+                                      style: TextStyle(
+                                        color: Colors.red,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                ],
+                              ),
                               trailing: Text(
                                 '${n.time.day}/${n.time.month} '
                                 '${n.time.hour}:${n.time.minute.toString().padLeft(2, '0')}',
@@ -237,7 +247,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           );
         },
       ),
-      floatingActionButton: store.notifications.isNotEmpty
+      floatingActionButton: store.notificationsForMe.isNotEmpty
           ? FloatingActionButton.extended(
               onPressed: () async {
                 await store.markAllNotificationsRead();

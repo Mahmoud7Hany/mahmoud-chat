@@ -75,6 +75,8 @@ class _AdminScreenState extends State<AdminScreen> {
         (label: 'نظرة عامة', icon: Icons.dashboard),
         (label: 'التذاكر', icon: Icons.support_agent),
         (label: 'البلاغات', icon: Icons.flag),
+        (label: 'الإشعارات', icon: Icons.notifications),
+        (label: 'الدعوات', icon: Icons.mail),
         (label: 'الأرشيف', icon: Icons.archive),
       ];
     }
@@ -84,6 +86,7 @@ class _AdminScreenState extends State<AdminScreen> {
       (label: 'المجموعات', icon: Icons.group),
       (label: 'التذاكر', icon: Icons.support_agent),
       (label: 'البلاغات', icon: Icons.flag),
+      (label: 'الإشعارات', icon: Icons.notifications),
       (label: 'الأرشيف', icon: Icons.archive),
       (label: 'المزايا', icon: Icons.lock_open),
       (label: 'الشارات', icon: Icons.emoji_events),
@@ -197,6 +200,8 @@ class _AdminScreenState extends State<AdminScreen> {
         return _TicketsTab(store: store);
       case 'البلاغات':
         return _ReportsTab(store: store);
+      case 'الإشعارات':
+        return _NotificationsTab(store: store);
       case 'الأرشيف':
         return _ArchiveTab(store: store);
       case 'المزايا':
@@ -263,8 +268,7 @@ class _OverviewTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final week = messagesLast7Days(store.conversations);
-    final maxDay =
-        week.map((e) => e.value).fold(1, (a, b) => b > a ? b : a);
+    final maxDay = week.map((e) => e.value).fold(1, (a, b) => b > a ? b : a);
     final counts = countMessagesPerUser(store.conversations);
     final topUsers = counts.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
@@ -313,13 +317,11 @@ class _OverviewTab extends StatelessWidget {
                 child: Column(
                   children: [
                     Text('${day.value}',
-                        style: const TextStyle(
-                            color: _darkText, fontSize: 11)),
+                        style: const TextStyle(color: _darkText, fontSize: 11)),
                     const SizedBox(height: 4),
                     Container(
                       height: h,
-                      margin:
-                          const EdgeInsets.symmetric(horizontal: 3),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
                       decoration: BoxDecoration(
                         color: _gold,
                         borderRadius: BorderRadius.circular(4),
@@ -327,8 +329,8 @@ class _OverviewTab extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text('${day.key.day}/${day.key.month}',
-                        style: const TextStyle(
-                            color: _darkMuted, fontSize: 10)),
+                        style:
+                            const TextStyle(color: _darkMuted, fontSize: 10)),
                   ],
                 ),
               );
@@ -364,8 +366,7 @@ class _OverviewTab extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text('${e.value}',
-                        style: const TextStyle(color: _gold)),
+                    Text('${e.value}', style: const TextStyle(color: _gold)),
                   ],
                 ),
               );
@@ -381,8 +382,7 @@ class _OverviewTab extends StatelessWidget {
                   contentPadding: EdgeInsets.zero,
                   leading: const CircleAvatar(
                     backgroundColor: _gold,
-                    child: Icon(Icons.support_agent,
-                        color: Colors.black),
+                    child: Icon(Icons.support_agent, color: Colors.black),
                   ),
                   title: Text(e.user.name,
                       style: const TextStyle(color: _darkText)),
@@ -412,9 +412,7 @@ class _OverviewTab extends StatelessWidget {
         children: [
           _AnimatedCounter(value: value),
           const SizedBox(height: 2),
-          Text(label,
-              style:
-                  const TextStyle(color: _darkMuted, fontSize: 12)),
+          Text(label, style: const TextStyle(color: _darkMuted, fontSize: 12)),
         ],
       ),
     );
@@ -451,8 +449,7 @@ class _AdminAssistantCard extends StatelessWidget {
             '• فيه ${store.pendingReports} بلاغ معلّق مستني مراجعة.',
             style: const TextStyle(color: _darkText),
           ),
-          if (topReported.isNotEmpty &&
-              topReported.first.value >= 3) ...[
+          if (topReported.isNotEmpty && topReported.first.value >= 3) ...[
             const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.all(10),
@@ -476,7 +473,8 @@ class _AdminAssistantCard extends StatelessWidget {
                         onPressed: () async {
                           await store.banUser(
                             topReported.first.key,
-                            reason: 'بلاغات متكررة (${topReported.first.value})',
+                            reason:
+                                'بلاغات متكررة (${topReported.first.value})',
                           );
                         },
                         icon: const Icon(Icons.block),
@@ -488,8 +486,7 @@ class _AdminAssistantCard extends StatelessWidget {
                       const SizedBox(width: 8),
                       OutlinedButton(
                         onPressed: () async {
-                          await store.banFromGlobal(
-                              topReported.first.key);
+                          await store.banFromGlobal(topReported.first.key);
                         },
                         child: const Text(
                           'حظر من العالمي بس',
@@ -572,8 +569,8 @@ class _CalendarCard extends StatelessWidget {
                 return ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(e.icon, color: _gold),
-                  title: Text(e.label,
-                      style: const TextStyle(color: _darkText)),
+                  title:
+                      Text(e.label, style: const TextStyle(color: _darkText)),
                   subtitle: Text(
                     '${e.at.day}/${e.at.month}/${e.at.year} — ${e.at.hour}:${e.at.minute.toString().padLeft(2, '0')}',
                     style: const TextStyle(color: _darkMuted),
@@ -650,8 +647,8 @@ class _UsersTabState extends State<_UsersTab> {
                     onPressed: () => _banDeviceDialog(context),
                     icon: const Icon(Icons.phonelink_erase),
                     label: const Text('حظر الجهاز ده'),
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.red),
+                    style:
+                        ElevatedButton.styleFrom(backgroundColor: Colors.red),
                   ),
                   const SizedBox(width: 8),
                   if (store.isDeviceCurrentlyBanned)
@@ -675,18 +672,16 @@ class _UsersTabState extends State<_UsersTab> {
                   contentPadding: EdgeInsets.zero,
                   title: Text(
                     '${b.blockerName} حظر ${b.blockedName}',
-                    style:
-                        const TextStyle(color: _darkText, fontSize: 13),
+                    style: const TextStyle(color: _darkText, fontSize: 13),
                   ),
-                  subtitle: Text(b.kind,
-                      style: const TextStyle(color: _darkMuted)),
+                  subtitle:
+                      Text(b.kind, style: const TextStyle(color: _darkMuted)),
                   trailing: TextButton(
                     onPressed: () async {
-                      await store.adminUnblockPair(
-                          b.blockerId, b.blockedId);
+                      await store.adminUnblockPair(b.blockerId, b.blockedId);
                     },
-                    child: const Text('فك الحظر',
-                        style: TextStyle(color: _gold)),
+                    child:
+                        const Text('فك الحظر', style: TextStyle(color: _gold)),
                   ),
                 );
               }).toList(),
@@ -701,8 +696,7 @@ class _UsersTabState extends State<_UsersTab> {
         ...users.map((u) {
           return Card(
             color: _darkCard,
-            margin:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             child: ListTile(
               leading: CircleAvatar(
                 backgroundColor: _gold,
@@ -756,17 +750,12 @@ class _UsersTabState extends State<_UsersTab> {
                 dropdownColor: _darkCard,
                 style: const TextStyle(color: _darkText),
                 items: const [
-                  DropdownMenuItem(
-                      value: 'permanent', child: Text('دائم')),
-                  DropdownMenuItem(
-                      value: '24h', child: Text('24 ساعة')),
-                  DropdownMenuItem(
-                      value: '7d', child: Text('7 أيام')),
-                  DropdownMenuItem(
-                      value: '30d', child: Text('30 يوم')),
+                  DropdownMenuItem(value: 'permanent', child: Text('دائم')),
+                  DropdownMenuItem(value: '24h', child: Text('24 ساعة')),
+                  DropdownMenuItem(value: '7d', child: Text('7 أيام')),
+                  DropdownMenuItem(value: '30d', child: Text('30 يوم')),
                 ],
-                onChanged: (v) =>
-                    setState(() => duration = v ?? 'permanent'),
+                onChanged: (v) => setState(() => duration = v ?? 'permanent'),
               ),
             ],
           ),
@@ -818,9 +807,11 @@ class _UsersTabState extends State<_UsersTab> {
               children: [
                 Text('الدور: ${roleLabel(u.role)}',
                     style: const TextStyle(color: _darkText)),
-                Text('العضوية: ${u.memberNumber} • انضم ${u.joinedAt.day}/${u.joinedAt.month}/${u.joinedAt.year}',
+                Text(
+                    'العضوية: ${u.memberNumber} • انضم ${u.joinedAt.day}/${u.joinedAt.month}/${u.joinedAt.year}',
                     style: const TextStyle(color: _darkMuted)),
-                Text('دخل بدعوة: ${u.joinedViaInvite ? 'نعم (${u.inviteCodeUsed ?? ''})' : 'لا'}',
+                Text(
+                    'دخل بدعوة: ${u.joinedViaInvite ? 'نعم (${u.inviteCodeUsed ?? ''})' : 'لا'}',
                     style: const TextStyle(color: _darkMuted)),
                 if (u.isBanned)
                   Text(
@@ -830,8 +821,8 @@ class _UsersTabState extends State<_UsersTab> {
                   ),
                 const SizedBox(height: 10),
                 const Text('سجل تغييرات الاسم:',
-                    style: TextStyle(
-                        color: _gold, fontWeight: FontWeight.bold)),
+                    style:
+                        TextStyle(color: _gold, fontWeight: FontWeight.bold)),
                 ...store.nameHistoryOf(u.id).map((r) => Text(
                       '• ${r.oldName} → ${r.newName} (${r.changedAt.day}/${r.changedAt.month}/${r.changedAt.year})',
                       style: const TextStyle(color: _darkMuted),
@@ -860,8 +851,8 @@ class _UsersTabState extends State<_UsersTab> {
                     },
                   ),
                 SwitchListTile(
-                  title: const Text('موثّق ✅',
-                      style: TextStyle(color: _darkText)),
+                  title:
+                      const Text('موثّق ✅', style: TextStyle(color: _darkText)),
                   value: u.isVerified,
                   activeColor: _gold,
                   onChanged: (_) async {
@@ -880,8 +871,8 @@ class _UsersTabState extends State<_UsersTab> {
                   },
                 ),
                 SwitchListTile(
-                  title: const Text('مكتوم',
-                      style: TextStyle(color: _darkText)),
+                  title:
+                      const Text('مكتوم', style: TextStyle(color: _darkText)),
                   value: u.isMuted,
                   activeColor: _gold,
                   onChanged: (_) async {
@@ -907,8 +898,7 @@ class _UsersTabState extends State<_UsersTab> {
                   SwitchListTile(
                     title: const Text('الدعم مقفول عليه',
                         style: TextStyle(color: _darkText)),
-                    subtitle: const Text(
-                        'ما يقدرش يعترض عند الدعم',
+                    subtitle: const Text('ما يقدرش يعترض عند الدعم',
                         style: TextStyle(color: _darkMuted)),
                     value: u.supportBlocked,
                     activeColor: _gold,
@@ -919,8 +909,8 @@ class _UsersTabState extends State<_UsersTab> {
                   ),
                 const Divider(color: Colors.white24),
                 const Text('حظر كامل (مؤقت/دائم):',
-                    style: TextStyle(
-                        color: _gold, fontWeight: FontWeight.bold)),
+                    style:
+                        TextStyle(color: _gold, fontWeight: FontWeight.bold)),
                 TextField(
                   controller: reasonCtrl,
                   style: const TextStyle(color: _darkText),
@@ -940,28 +930,23 @@ class _UsersTabState extends State<_UsersTab> {
                         items: const [
                           DropdownMenuItem(
                               value: '24h', child: Text('24 ساعة')),
+                          DropdownMenuItem(value: '7d', child: Text('7 أيام')),
+                          DropdownMenuItem(value: '30d', child: Text('30 يوم')),
                           DropdownMenuItem(
-                              value: '7d', child: Text('7 أيام')),
-                          DropdownMenuItem(
-                              value: '30d', child: Text('30 يوم')),
-                          DropdownMenuItem(
-                              value: 'permanent',
-                              child: Text('دائم')),
+                              value: 'permanent', child: Text('دائم')),
                         ],
-                        onChanged: (v) =>
-                            setDialog(() => duration = v ?? '7d'),
+                        onChanged: (v) => setDialog(() => duration = v ?? '7d'),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: CheckboxListTile(
                         title: const Text('اقفل الدعم',
-                            style: TextStyle(
-                                color: _darkText, fontSize: 12)),
+                            style: TextStyle(color: _darkText, fontSize: 12)),
                         value: blockSupport,
                         activeColor: _gold,
-                        onChanged: (v) => setDialog(
-                            () => blockSupport = v ?? false),
+                        onChanged: (v) =>
+                            setDialog(() => blockSupport = v ?? false),
                       ),
                     ),
                   ],
@@ -983,8 +968,7 @@ class _UsersTabState extends State<_UsersTab> {
                                       : duration == '30d'
                                           ? 30
                                           : null,
-                                  durationHours:
-                                      duration == '24h' ? 24 : null,
+                                  durationHours: duration == '24h' ? 24 : null,
                                   blockSupport: blockSupport,
                                 );
                                 if (context.mounted) {
@@ -1016,13 +1000,12 @@ class _UsersTabState extends State<_UsersTab> {
                 const SizedBox(height: 8),
                 // مزايا المستخدم (toggle لكل ميزة).
                 const Text('مزايا المستخدم (فك/قفل واحدة واحدة):',
-                    style: TextStyle(
-                        color: _gold, fontWeight: FontWeight.bold)),
+                    style:
+                        TextStyle(color: _gold, fontWeight: FontWeight.bold)),
                 ...AppConstants.allFeatures.map((f) {
                   final on = store.hasFeature(u, f);
                   return SwitchListTile(
-                    title: Text(
-                        AppConstants.featureNames[f] ?? f,
+                    title: Text(AppConstants.featureNames[f] ?? f,
                         style: const TextStyle(color: _darkText)),
                     value: on,
                     activeColor: _gold,
@@ -1041,18 +1024,15 @@ class _UsersTabState extends State<_UsersTab> {
                           backgroundColor: _darkCard,
                           title: const Text('حذف المستخدم؟',
                               style: TextStyle(color: Colors.red)),
-                          content: const Text(
-                              'هيتحذف نهائياً مع تذاكره.',
+                          content: const Text('هيتحذف نهائياً مع تذاكره.',
                               style: TextStyle(color: _darkText)),
                           actions: [
                             TextButton(
-                              onPressed: () =>
-                                  Navigator.of(c2).pop(false),
+                              onPressed: () => Navigator.of(c2).pop(false),
                               child: const Text('إلغاء'),
                             ),
                             TextButton(
-                              onPressed: () =>
-                                  Navigator.of(c2).pop(true),
+                              onPressed: () => Navigator.of(c2).pop(true),
                               child: const Text('حذف',
                                   style: TextStyle(color: Colors.red)),
                             ),
@@ -1073,8 +1053,7 @@ class _UsersTabState extends State<_UsersTab> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child:
-                  const Text('إغلاق', style: TextStyle(color: _gold)),
+              child: const Text('إغلاق', style: TextStyle(color: _gold)),
             ),
           ],
         ),
@@ -1099,7 +1078,6 @@ class _StaffCreateFormState extends State<_StaffCreateForm> {
   final _password = TextEditingController();
   UserRole _role = UserRole.moderator;
   String? _msg;
-  String? _adminCode;
 
   @override
   void dispose() {
@@ -1144,10 +1122,8 @@ class _StaffCreateFormState extends State<_StaffCreateForm> {
           dropdownColor: _darkCard,
           style: const TextStyle(color: _darkText),
           items: const [
-            DropdownMenuItem(
-                value: UserRole.admin, child: Text('أدمن')),
-            DropdownMenuItem(
-                value: UserRole.moderator, child: Text('مشرف')),
+            DropdownMenuItem(value: UserRole.admin, child: Text('أدمن')),
+            DropdownMenuItem(value: UserRole.moderator, child: Text('مشرف')),
           ],
           onChanged: (v) => setState(() => _role = v ?? _role),
         ),
@@ -1168,46 +1144,23 @@ class _StaffCreateFormState extends State<_StaffCreateForm> {
                   _password.clear();
                 }
               },
-              style:
-                  ElevatedButton.styleFrom(backgroundColor: _gold),
+              style: ElevatedButton.styleFrom(backgroundColor: _gold),
               child: const Text('إنشاء الحساب',
                   style: TextStyle(color: Colors.black)),
             ),
-            const SizedBox(width: 8),
-            OutlinedButton(
-              onPressed: () async {
-                final code = await widget.store.generateAdminCode();
-                setState(() => _adminCode = code);
-              },
-              child: const Text('كود أدمن لمرة واحدة',
-                  style: TextStyle(color: Colors.white)),
-            ),
           ],
+        ),
+        const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: Text(
+            'أكواد الأدمن لمرة واحدة في تبويب «الدعوات» 👈',
+            style: TextStyle(color: _darkMuted, fontSize: 12),
+          ),
         ),
         if (_msg != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(_msg!,
-                style: const TextStyle(color: _goldLight)),
-          ),
-        if (_adminCode != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SelectableText(
-                    'الكود: $_adminCode (لمرة واحدة — بيتلغي بعد الاستخدام)',
-                    style: const TextStyle(color: _darkText),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.copy, color: _gold),
-                  onPressed: () => Clipboard.setData(
-                      ClipboardData(text: _adminCode!)),
-                ),
-              ],
-            ),
+            child: Text(_msg!, style: const TextStyle(color: _goldLight)),
           ),
       ],
     );
@@ -1251,8 +1204,7 @@ class _GroupsTab extends StatelessWidget {
                   value: override ?? false,
                   activeColor: _gold,
                   onChanged: (v) async {
-                    await store.setGroupFeatures(conv.id,
-                        feature: f, value: v);
+                    await store.setGroupFeatures(conv.id, feature: f, value: v);
                   },
                 );
               }),
@@ -1287,8 +1239,7 @@ class _TicketsTab extends StatelessWidget {
     final tickets = store.tickets;
     if (tickets.isEmpty) {
       return const Center(
-        child: Text('مفيش تذاكر دلوقتي.',
-            style: TextStyle(color: _darkMuted)),
+        child: Text('مفيش تذاكر دلوقتي.', style: TextStyle(color: _darkMuted)),
       );
     }
     return ListView.builder(
@@ -1311,8 +1262,7 @@ class _TicketsTab extends StatelessWidget {
                 color: Colors.black,
               ),
             ),
-            title: Text(t.title,
-                style: const TextStyle(color: _darkText)),
+            title: Text(t.title, style: const TextStyle(color: _darkText)),
             subtitle: Text(
               '${t.userName} • ${ticketStatusLabel(t.status)}'
               '${t.category != null ? ' • ${t.category}' : ''}'
@@ -1324,8 +1274,7 @@ class _TicketsTab extends StatelessWidget {
             onTap: () {
               Navigator.of(context).push(
                 MaterialPageRoute(
-                  builder: (_) =>
-                      TicketDetailsScreen(store: store, ticket: t),
+                  builder: (_) => TicketDetailsScreen(store: store, ticket: t),
                 ),
               );
             },
@@ -1348,8 +1297,7 @@ class _ReportsTab extends StatelessWidget {
     final reports = store.reports;
     if (reports.isEmpty) {
       return const Center(
-        child: Text('مفيش بلاغات دلوقتي.',
-            style: TextStyle(color: _darkMuted)),
+        child: Text('مفيش بلاغات دلوقتي.', style: TextStyle(color: _darkMuted)),
       );
     }
     return ListView.builder(
@@ -1359,7 +1307,8 @@ class _ReportsTab extends StatelessWidget {
         final r = reports[index];
         final pending = r.status == 'pending';
         return _DarkCard(
-          title: '🚩 بلاغ على ${r.targetUserName} (${r.targetType == 'message' ? 'رسالة' : 'مستخدم'})',
+          title:
+              '🚩 بلاغ على ${r.targetUserName} (${r.targetType == 'message' ? 'رسالة' : 'مستخدم'})',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1379,11 +1328,9 @@ class _ReportsTab extends StatelessWidget {
                   children: [
                     ElevatedButton(
                       onPressed: () async {
-                        await store.resolveReport(r.id,
-                            decision: 'delete');
+                        await store.resolveReport(r.id, decision: 'delete');
                       },
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor: _gold),
+                      style: ElevatedButton.styleFrom(backgroundColor: _gold),
                       child: const Text('حذف الرسالة',
                           style: TextStyle(color: Colors.black)),
                     ),
@@ -1391,19 +1338,17 @@ class _ReportsTab extends StatelessWidget {
                     ElevatedButton(
                       onPressed: () async {
                         await store.resolveReport(r.id,
-                            decision: 'ban',
-                            banReason: 'بلاغ مقبول من الأدمن');
+                            decision: 'ban', banReason: 'بلاغ مقبول من الأدمن');
                       },
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.red),
+                      style:
+                          ElevatedButton.styleFrom(backgroundColor: Colors.red),
                       child: const Text('حظر المستخدم'),
                     ),
                     const SizedBox(width: 6),
                     OutlinedButton(
                       onPressed: () async {
                         await store.banFromGlobal(r.targetUserId);
-                        await store.resolveReport(r.id,
-                            decision: 'dismiss');
+                        await store.resolveReport(r.id, decision: 'dismiss');
                       },
                       child: const Text('حظر من العالمي',
                           style: TextStyle(color: Colors.white)),
@@ -1411,11 +1356,10 @@ class _ReportsTab extends StatelessWidget {
                     const SizedBox(width: 6),
                     TextButton(
                       onPressed: () async {
-                        await store.resolveReport(r.id,
-                            decision: 'dismiss');
+                        await store.resolveReport(r.id, decision: 'dismiss');
                       },
-                      child: const Text('تجاهل',
-                          style: TextStyle(color: _gold)),
+                      child:
+                          const Text('تجاهل', style: TextStyle(color: _gold)),
                     ),
                   ],
                 ),
@@ -1424,6 +1368,317 @@ class _ReportsTab extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+// ================= الإشعارات (لوحة الأدمن) =================
+
+/// كل إشعارات التطبيق في مكان واحد: الأدمن الرئيسي والأدمن يقدروا
+/// يحذفوا أي إشعار أو يمسحوا الكل، ويحلّوا المشكلة المرتبطة
+/// بإشعار (التذكرة بتتحول لـ «تم الحل»). المشرف بيشوف بس.
+class _NotificationsTab extends StatefulWidget {
+  const _NotificationsTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  State<_NotificationsTab> createState() => _NotificationsTabState();
+}
+
+class _NotificationsTabState extends State<_NotificationsTab> {
+  final _titleCtrl = TextEditingController();
+  final _bodyCtrl = TextEditingController();
+  String? _targetUserId; // null = للتطبيق كله
+  bool _forced = false;
+
+  ChatStore get store => widget.store;
+
+  bool get _canDelete => isAdminUser(store.me);
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _bodyCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final notifications = store.notifications;
+    final unread = notifications.where((n) => !n.isRead).length;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'الإشعارات: ${notifications.length} • غير مقروء: $unread',
+                  style: const TextStyle(
+                      color: _darkText, fontWeight: FontWeight.bold),
+                ),
+              ),
+              TextButton(
+                onPressed: () async => store.markAllNotificationsRead(),
+                child: const Text('تعليم الكل كمقروء',
+                    style: TextStyle(color: _gold)),
+              ),
+              if (_canDelete)
+                TextButton(
+                  onPressed: () async {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        backgroundColor: _darkCard,
+                        title: const Text('حذف كل الإشعارات؟',
+                            style: TextStyle(color: _gold)),
+                        content: const Text(
+                          'هتمسح كل إشعارات التطبيق نهائياً.',
+                          style: TextStyle(color: _darkText),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(false),
+                            child: const Text('إلغاء'),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.of(ctx).pop(true),
+                            child: const Text('حذف الكل',
+                                style: TextStyle(color: Colors.red)),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok == true) {
+                      final done = await store.adminClearAllNotifications();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                              content: Text(
+                                  done ? 'تم حذف كل الإشعارات ✅' : 'مش مسموح')),
+                        );
+                      }
+                    }
+                  },
+                  child: const Text('حذف الكل 🗑️',
+                      style: TextStyle(color: Colors.red)),
+                ),
+            ],
+          ),
+        ),
+        // --- إرسال إشعار جديد: لشخص واحد بس أو للتطبيق كله ---
+        _DarkCard(
+          title: '📣 إرسال إشعار جديد',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _titleCtrl,
+                style: const TextStyle(color: _darkText),
+                decoration: const InputDecoration(
+                  labelText: 'عنوان الإشعار',
+                  labelStyle: TextStyle(color: _darkMuted),
+                ),
+              ),
+              TextField(
+                controller: _bodyCtrl,
+                style: const TextStyle(color: _darkText),
+                decoration: const InputDecoration(
+                  labelText: 'نص الإشعار',
+                  labelStyle: TextStyle(color: _darkMuted),
+                ),
+              ),
+              const SizedBox(height: 8),
+              DropdownButton<String?>(
+                value: _targetUserId,
+                dropdownColor: _darkCard,
+                style: const TextStyle(color: _darkText),
+                isExpanded: true,
+                items: [
+                  const DropdownMenuItem(
+                      value: null, child: Text('👥 للتطبيق كله')),
+                  ...store.users.map((u) => DropdownMenuItem(
+                        value: u.id,
+                        child: Text('👤 ${u.name} (@${u.username})'),
+                      )),
+                ],
+                onChanged: (v) => setState(() => _targetUserId = v),
+              ),
+              SwitchListTile(
+                title: const Text('إشعار إجباري 📢',
+                    style: TextStyle(color: _darkText)),
+                subtitle: const Text(
+                  'يظهر في نص الشاشة بملء الشاشة فوق أي حاجة لحد ما المستخدم يقراه ويأكّد.',
+                  style: TextStyle(color: _darkMuted),
+                ),
+                value: _forced,
+                activeColor: _gold,
+                onChanged: (v) => setState(() => _forced = v),
+              ),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    final wasForced = _forced;
+                    final ok = await store.sendNotification(
+                      title: _titleCtrl.text,
+                      body: _bodyCtrl.text,
+                      targetUserId: _targetUserId,
+                      forced: _forced,
+                    );
+                    if (!mounted) return;
+                    if (ok) {
+                      _titleCtrl.clear();
+                      _bodyCtrl.clear();
+                      setState(() => _forced = false);
+                      messenger.showSnackBar(
+                        SnackBar(
+                            content: Text(wasForced
+                                ? 'تم إرسال الإشعار الإجباري 📢'
+                                : 'تم إرسال الإشعار ✅')),
+                      );
+                    } else {
+                      messenger.showSnackBar(
+                        const SnackBar(
+                            content: Text(
+                                'مش قادر أبعت الإشعار — اكتب العنوان والنص')),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.send),
+                  label: Text(_targetUserId == null
+                      ? 'إرسال للكل'
+                      : 'إرسال للشخص ده بس'),
+                  style: ElevatedButton.styleFrom(backgroundColor: _gold),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: notifications.isEmpty
+              ? const Center(
+                  child: Text('مفيش إشعارات دلوقتي.',
+                      style: TextStyle(color: _darkMuted)),
+                )
+              : ListView.builder(
+                  itemCount: notifications.length,
+                  itemBuilder: (context, index) {
+                    final n = notifications[index];
+                    final isTicket =
+                        n.targetType == 'ticket' && n.targetId != null;
+                    SupportTicket? ticket;
+                    if (isTicket) {
+                      for (final t in store.tickets) {
+                        if (t.id == n.targetId) ticket = t;
+                      }
+                    }
+                    return _DarkCard(
+                      title: '${_kindIcon(n.kind)} ${n.title}',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(n.body,
+                              style: const TextStyle(color: _darkText)),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${n.time.day}/${n.time.month} '
+                            '${n.time.hour}:${n.time.minute.toString().padLeft(2, '0')} • '
+                            '${n.isRead ? 'مقروء' : 'غير مقروء 🔴'}'
+                            ' • ${n.targetUserId == null ? 'للكل 👥' : 'لـ: ${store.userName(n.targetUserId!)} 👤'}'
+                            '${n.isForced ? ' • إجباري 📢' : ''}'
+                            '${ticket != null ? ' • تذكرة: ${ticket.title} (${ticketStatusLabel(ticket.status)})' : ''}',
+                            style: const TextStyle(
+                                color: _darkMuted, fontSize: 12),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              if (ticket != null &&
+                                  ticket.status != TicketStatus.resolved &&
+                                  ticket.status != TicketStatus.closed)
+                                ElevatedButton(
+                                  onPressed: () async {
+                                    final ok = await store
+                                        .resolveNotificationTicket(n.id);
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                            content: Text(ok
+                                                ? 'تم حل المشكلة ✅'
+                                                : 'مش قادر أحل المشكلة دي')),
+                                      );
+                                    }
+                                  },
+                                  style: ElevatedButton.styleFrom(
+                                      backgroundColor: Colors.green),
+                                  child: const Text('حل المشكلة ✅',
+                                      style: TextStyle(color: Colors.white)),
+                                ),
+                              if (ticket != null) const SizedBox(width: 6),
+                              if (_canDelete)
+                                OutlinedButton(
+                                  onPressed: () async {
+                                    final ok = await showDialog<bool>(
+                                      context: context,
+                                      builder: (ctx) => AlertDialog(
+                                        backgroundColor: _darkCard,
+                                        title: const Text('حذف الإشعار؟',
+                                            style: TextStyle(color: _gold)),
+                                        content: Text(n.title,
+                                            style: const TextStyle(
+                                                color: _darkText)),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () =>
+                                                Navigator.of(ctx).pop(false),
+                                            child: const Text('إلغاء'),
+                                          ),
+                                          TextButton(
+                                            onPressed: () =>
+                                                Navigator.of(ctx).pop(true),
+                                            child: const Text('حذف',
+                                                style: TextStyle(
+                                                    color: Colors.red)),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                    if (ok == true) {
+                                      await store.adminDeleteNotification(n.id);
+                                    }
+                                  },
+                                  child: const Text('حذف 🗑️',
+                                      style: TextStyle(color: Colors.red)),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  String _kindIcon(String kind) {
+    switch (kind) {
+      case 'ticket':
+        return '🎫';
+      case 'badge':
+        return '🏅';
+      case 'system':
+        return '⚙️';
+      case 'forced':
+        return '📣';
+      default:
+        return '🔔';
+    }
   }
 }
 
@@ -1570,27 +1825,24 @@ class _ArchiveTabState extends State<_ArchiveTab> {
                           children: [
                             if (conv != null)
                               IconButton(
-                                icon: const Icon(Icons.open_in_new,
-                                    color: _gold),
+                                icon:
+                                    const Icon(Icons.open_in_new, color: _gold),
                                 tooltip: 'عرض المحادثة كاملة',
                                 onPressed: () {
                                   Navigator.of(context).push(
                                     MaterialPageRoute(
                                       builder: (_) => ChatScreen(
-                                          store: store,
-                                          conversation: conv!),
+                                          store: store, conversation: conv!),
                                     ),
                                   );
                                 },
                               ),
                             IconButton(
-                              icon: const Icon(Icons.delete,
-                                  color: Colors.red),
+                              icon: const Icon(Icons.delete, color: Colors.red),
                               tooltip: 'حذف الرسالة',
                               onPressed: () async {
                                 if (conv != null) {
-                                  await store.deleteMessage(
-                                      conv.id, m.id);
+                                  await store.deleteMessage(conv.id, m.id);
                                 }
                               },
                             ),
@@ -1640,8 +1892,8 @@ class _FeaturesTab extends StatelessWidget {
                       onPressed: () async {
                         await store.setGlobalFeatures(value: false);
                       },
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.red),
+                      style:
+                          ElevatedButton.styleFrom(backgroundColor: Colors.red),
                       child: const Text('قفل الكل 🔒'),
                     ),
                   ),
@@ -1731,11 +1983,10 @@ class _BadgesTabState extends State<_BadgesTab> {
                       style: const TextStyle(color: _darkText),
                       isExpanded: true,
                       items: const ['🏅', '⭐', '👑', '🛡️', '🔥', '✅', '🎖️']
-                          .map((e) => DropdownMenuItem(
-                              value: e, child: Text(e)))
+                          .map(
+                              (e) => DropdownMenuItem(value: e, child: Text(e)))
                           .toList(),
-                      onChanged: (v) =>
-                          setState(() => _icon = v ?? '🏅'),
+                      onChanged: (v) => setState(() => _icon = v ?? '🏅'),
                     ),
                   ),
                   Expanded(
@@ -1745,17 +1996,12 @@ class _BadgesTabState extends State<_BadgesTab> {
                       style: const TextStyle(color: _darkText),
                       isExpanded: true,
                       items: const [
-                        DropdownMenuItem(
-                            value: 'star', child: Text('نجمة')),
-                        DropdownMenuItem(
-                            value: 'crown', child: Text('تاج')),
-                        DropdownMenuItem(
-                            value: 'shield', child: Text('درع')),
-                        DropdownMenuItem(
-                            value: 'flame', child: Text('لهب')),
+                        DropdownMenuItem(value: 'star', child: Text('نجمة')),
+                        DropdownMenuItem(value: 'crown', child: Text('تاج')),
+                        DropdownMenuItem(value: 'shield', child: Text('درع')),
+                        DropdownMenuItem(value: 'flame', child: Text('لهب')),
                       ],
-                      onChanged: (v) =>
-                          setState(() => _shape = v ?? 'star'),
+                      onChanged: (v) => setState(() => _shape = v ?? 'star'),
                     ),
                   ),
                 ],
@@ -1770,16 +2016,14 @@ class _BadgesTabState extends State<_BadgesTab> {
                       isExpanded: true,
                       items: const [
                         DropdownMenuItem(
-                            value: 'manual',
-                            child: Text('منح يدوي من الأدمن')),
+                            value: 'manual', child: Text('منح يدوي من الأدمن')),
                         DropdownMenuItem(
-                            value: 'messages',
-                            child: Text('عدد رسائل')),
+                            value: 'messages', child: Text('عدد رسائل')),
                         DropdownMenuItem(
                             value: 'days', child: Text('مدة عضوية')),
                       ],
-                      onChanged: (v) => setState(
-                          () => _condition = v ?? 'manual'),
+                      onChanged: (v) =>
+                          setState(() => _condition = v ?? 'manual'),
                     ),
                   ),
                   if (_condition != 'manual')
@@ -1792,8 +2036,8 @@ class _BadgesTabState extends State<_BadgesTab> {
                           labelText: 'القيمة',
                           labelStyle: TextStyle(color: _darkMuted),
                         ),
-                        onChanged: (v) => _conditionValue =
-                            int.tryParse(v) ?? 0,
+                        onChanged: (v) =>
+                            _conditionValue = int.tryParse(v) ?? 0,
                       ),
                     ),
                 ],
@@ -1893,8 +2137,7 @@ class _BadgesTabState extends State<_BadgesTab> {
                       ),
                     ),
                     IconButton(
-                      icon:
-                          const Icon(Icons.delete, color: Colors.red),
+                      icon: const Icon(Icons.delete, color: Colors.red),
                       onPressed: () => store.deleteBadge(b.id),
                     ),
                   ],
@@ -1910,60 +2153,372 @@ class _BadgesTabState extends State<_BadgesTab> {
 
 // ================= الدعوات =================
 
-class _InvitesTab extends StatelessWidget {
+// ================= الدعوات (صفحة كاملة مستقلة) =================
+
+/// صفحة الدعوات الكاملة: كل حاجة عن الدعوات متجمعة هنا وبتتدار منفصلة:
+/// 1) إعدادات الدخول بالدعوة: إجباري (لازم كود) أو مفتوح (أي حد ينشئ حساب).
+/// 2) إنشاء كود دعوة جديد بمزايا وشارة وانتهاء وعدد استخدامات.
+/// 3) كل أكواد الدعوة: تعديل/إيقاف/حذف/نسخ + مين استخدم كل كود.
+/// 4) أكواد الأدمن لمرة واحدة (للسوبر أدمن بس): توليد وحذف ونسخ.
+/// 5) المستخدمين اللي دخلوا بدعوة (بأي كود دخلوا).
+/// الصفحة دي ظاهرة للمالك والأدمن والمشرف؛ المشرف يقدر يقلّب
+/// إجبارية الدعوة ويشوف الأكواد، لكن إنشاء/تعديل/حذف الأكواد للأدمن بس.
+class _InvitesTab extends StatefulWidget {
   const _InvitesTab({required this.store});
 
   final ChatStore store;
 
   @override
+  State<_InvitesTab> createState() => _InvitesTabState();
+}
+
+class _InvitesTabState extends State<_InvitesTab> {
+  final _usesCtrl = TextEditingController(text: '10');
+  int? _expiryDays; // null = من غير انتهاء
+  final Map<String, bool> _perks = {};
+  String? _badgeId;
+  String? _createdCode;
+  String? _createdAdminCode;
+
+  ChatStore get store => widget.store;
+  bool get _isSuper => store.me.role == UserRole.superAdmin;
+  bool get _canManage => canManageInvites(store.me.role);
+
+  @override
+  void dispose() {
+    _usesCtrl.dispose();
+    super.dispose();
+  }
+
+  String _badgeName(String? id) {
+    if (id == null) return 'من غير شارة';
+    for (final b in store.badgeDefs) {
+      if (b.id == id) return '${b.icon} ${b.name}';
+    }
+    return 'شارة محذوفة';
+  }
+
+  Future<void> _createCode() async {
+    final uses = int.tryParse(_usesCtrl.text.trim()) ?? 10;
+    final code = await store.generateInviteCode(
+      maxUses: uses < 1 ? 1 : uses,
+      features: Map<String, bool>.from(_perks),
+      badgeId: _badgeId,
+      expiresAt: _expiryDays == null
+          ? null
+          : DateTime.now().add(Duration(days: _expiryDays!)),
+    );
+    if (!mounted) return;
+    if (code == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('مش مسموح — إدارة الأكواد للأدمن بس')),
+      );
+      return;
+    }
+    setState(() => _createdCode = code.code);
+  }
+
+  Future<void> _editCode(InviteCode c) async {
+    final usesCtrl = TextEditingController(text: c.maxUses.toString());
+    String expiryChoice = 'keep'; // keep | none | 7 | 30 | 90
+    String? badgeId = c.badgeId;
+    final perks = Map<String, bool>.from(c.features);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          backgroundColor: _darkCard,
+          title: Text('تعديل ${c.code}', style: const TextStyle(color: _gold)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: usesCtrl,
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(color: _darkText),
+                  decoration: const InputDecoration(
+                    labelText: 'عدد الاستخدامات المسموح',
+                    labelStyle: TextStyle(color: _darkMuted),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                DropdownButton<String>(
+                  value: expiryChoice,
+                  dropdownColor: _darkCard,
+                  style: const TextStyle(color: _darkText),
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(
+                        value: 'keep', child: Text('الانتهاء: زي ما هو')),
+                    DropdownMenuItem(
+                        value: 'none', child: Text('الانتهاء: من غير انتهاء')),
+                    DropdownMenuItem(
+                        value: '7', child: Text('الانتهاء: بعد 7 أيام')),
+                    DropdownMenuItem(
+                        value: '30', child: Text('الانتهاء: بعد 30 يوم')),
+                    DropdownMenuItem(
+                        value: '90', child: Text('الانتهاء: بعد 90 يوم')),
+                  ],
+                  onChanged: (v) => setDlg(() => expiryChoice = v ?? 'keep'),
+                ),
+                DropdownButton<String?>(
+                  value: badgeId,
+                  dropdownColor: _darkCard,
+                  style: const TextStyle(color: _darkText),
+                  isExpanded: true,
+                  items: [
+                    const DropdownMenuItem(
+                        value: null, child: Text('من غير شارة مبدئية')),
+                    ...store.badgeDefs.map((b) => DropdownMenuItem(
+                          value: b.id,
+                          child: Text('${b.icon} ${b.name}'),
+                        )),
+                  ],
+                  onChanged: (v) => setDlg(() => badgeId = v),
+                ),
+                const SizedBox(height: 8),
+                const Text('المزايا اللي الكود بيفتحها:',
+                    style: TextStyle(
+                        color: _darkText, fontWeight: FontWeight.bold)),
+                ...AppConstants.featureNames.entries.map(
+                  (e) => CheckboxListTile(
+                    title:
+                        Text(e.value, style: const TextStyle(color: _darkText)),
+                    value: perks[e.key] ?? false,
+                    activeColor: _gold,
+                    onChanged: (v) => setDlg(() => perks[e.key] = v ?? false),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: ElevatedButton.styleFrom(backgroundColor: _gold),
+              child: const Text('حفظ', style: TextStyle(color: Colors.black)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) {
+      final days = int.tryParse(expiryChoice);
+      await store.updateInviteCode(
+        c.id,
+        features: perks,
+        badgeId: badgeId,
+        clearBadge: badgeId == null,
+        maxUses: int.tryParse(usesCtrl.text.trim()) ?? c.maxUses,
+        expiresAt:
+            days == null ? null : DateTime.now().add(Duration(days: days)),
+        clearExpiry: expiryChoice == 'none',
+      );
+      if (mounted) setState(() {});
+    }
+    usesCtrl.dispose();
+  }
+
+  Future<bool> _confirm(String title, String body) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _darkCard,
+        title: Text(title, style: const TextStyle(color: _gold)),
+        content: Text(body, style: const TextStyle(color: _darkText)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('تأكيد', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final usable = store.inviteCodes.where((c) => c.isUsable).length;
+    final totalUses = store.inviteCodes.fold<int>(0, (s, c) => s + c.usesCount);
+    final joinedViaInvite =
+        store.users.where((u) => u.joinedViaInvite).toList();
     return ListView(
       padding: const EdgeInsets.symmetric(vertical: 8),
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
+        _DarkCard(
+          title: '📊 ملخص الدعوات',
+          child: Text(
+            'أكواد دعوة: ${store.inviteCodes.length} (صالح للاستخدام: $usable) • '
+            'إجمالي الاستخدامات: $totalUses • '
+            'دخلوا بدعوة: ${joinedViaInvite.length} • '
+            'أكواد أدمن معلّقة: ${store.oneTimeAdminCodes.length}',
+            style: const TextStyle(color: _darkText),
+          ),
+        ),
+        // --- إجبارية كود الدعوة: للمالك والأدمن والمشرف ---
+        _DarkCard(
+          title: '🚪 الدخول بالدعوة: إجباري ولا مفتوح؟',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: () async {
-                    await store.generateInviteCode(maxUses: 10);
-                  },
-                  icon: const Icon(Icons.add),
-                  label: const Text('توليد كود دعوة جديد'),
-                  style: ElevatedButton.styleFrom(backgroundColor: _gold),
+              SwitchListTile(
+                title: const Text('كود الدعوة إجباري لإنشاء حساب',
+                    style: TextStyle(color: _darkText)),
+                subtitle: Text(
+                  store.inviteRequired
+                      ? 'إجباري 🔒 — محدش يقدر ينشئ حساب من غير كود دعوة صالح.'
+                      : 'مفتوح 🔓 — أي حد يقدر ينشئ حساب ويدخل من غير كود دعوة.',
+                  style: const TextStyle(color: _darkMuted),
                 ),
+                value: store.inviteRequired,
+                activeColor: _gold,
+                onChanged: (v) async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final ok = await store.setInviteRequired(v);
+                  if (!mounted) return;
+                  if (ok) {
+                    setState(() {});
+                    messenger.showSnackBar(
+                      SnackBar(
+                          content: Text(v
+                              ? 'كود الدعوة بقى إجباري 🔒'
+                              : 'الدخول بقى مفتوح لأي حد 🔓')),
+                    );
+                  }
+                },
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () async {
-                    final required = !store.inviteRequired;
-                    store.inviteRequired = required;
-                    await store.saveOnly();
-                  },
-                  child: Text(
-                    store.inviteRequired
-                        ? 'الدعوات إجبارية — اضغط لجعلها اختيارية'
-                        : 'الدعوات اختيارية — اضغط لجعلها إجبارية',
-                    style: const TextStyle(color: Colors.white),
-                  ),
-                ),
+              const Text(
+                'التغيير بيسمع فوراً على شاشة التسجيل وبوابة الدخول، وبيتسجل في سجل النشاط.',
+                style: TextStyle(color: _darkMuted, fontSize: 12),
               ),
             ],
           ),
         ),
+        // --- إنشاء كود دعوة جديد ---
+        if (_canManage)
+          _DarkCard(
+            title: '🎟️ إنشاء كود دعوة جديد',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: _usesCtrl,
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(color: _darkText),
+                  decoration: const InputDecoration(
+                    labelText: 'عدد الاستخدامات المسموح (مثال: 10)',
+                    labelStyle: TextStyle(color: _darkMuted),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                DropdownButton<int?>(
+                  value: _expiryDays,
+                  dropdownColor: _darkCard,
+                  style: const TextStyle(color: _darkText),
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(value: null, child: Text('من غير انتهاء')),
+                    DropdownMenuItem(value: 7, child: Text('ينتهي بعد 7 أيام')),
+                    DropdownMenuItem(
+                        value: 30, child: Text('ينتهي بعد 30 يوم')),
+                    DropdownMenuItem(
+                        value: 90, child: Text('ينتهي بعد 90 يوم')),
+                  ],
+                  onChanged: (v) => setState(() => _expiryDays = v),
+                ),
+                DropdownButton<String?>(
+                  value: _badgeId,
+                  dropdownColor: _darkCard,
+                  style: const TextStyle(color: _darkText),
+                  isExpanded: true,
+                  items: [
+                    const DropdownMenuItem(
+                        value: null, child: Text('من غير شارة مبدئية')),
+                    ...store.badgeDefs.map((b) => DropdownMenuItem(
+                          value: b.id,
+                          child: Text('${b.icon} ${b.name}'),
+                        )),
+                  ],
+                  onChanged: (v) => setState(() => _badgeId = v),
+                ),
+                const SizedBox(height: 8),
+                const Text('المزايا اللي الكود بيفتحها:',
+                    style: TextStyle(
+                        color: _darkText, fontWeight: FontWeight.bold)),
+                Wrap(
+                  spacing: 6,
+                  children: AppConstants.featureNames.entries.map((e) {
+                    final selected = _perks[e.key] ?? false;
+                    return FilterChip(
+                      label: Text(e.value),
+                      selected: selected,
+                      selectedColor: _gold,
+                      backgroundColor: _darkCard,
+                      labelStyle: TextStyle(
+                          color: selected ? Colors.black : Colors.white),
+                      onSelected: (v) => setState(() => _perks[e.key] = v),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 10),
+                ElevatedButton.icon(
+                  onPressed: _createCode,
+                  icon: const Icon(Icons.add),
+                  label: const Text('توليد الكود'),
+                  style: ElevatedButton.styleFrom(backgroundColor: _gold),
+                ),
+                if (_createdCode != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: SelectableText(
+                            'الكود الجديد: $_createdCode',
+                            style: const TextStyle(
+                                color: _gold, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.copy, color: _gold),
+                          onPressed: () => Clipboard.setData(
+                              ClipboardData(text: _createdCode!)),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        // --- كل أكواد الدعوة ---
         ...store.inviteCodes.map((c) {
+          final status = !c.isActive
+              ? 'ملغي ⛔'
+              : !c.isUsable
+                  ? 'منتهي/خلص ⌛'
+                  : 'صالح ✅';
           return _DarkCard(
-            title: '🎟️ ${c.code} ${c.isActive ? '' : '(ملغي)'}',
+            title: '🎟️ ${c.code} — $status',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'الاستخدامات: ${c.usesCount}/${c.maxUses} • '
+                  'الاستخدامات: ${c.usesCount}/${c.maxUses} • ${c.scopeLabel} • '
                   'المميزات: ${c.features.entries.where((e) => e.value).map((e) => AppConstants.featureNames[e.key] ?? e.key).join('، ')}'
-                  '${c.badgeId != null ? ' • شارة مبدئية' : ''}'
-                  '${c.expiresAt != null ? ' • ينتهي ${c.expiresAt!.day}/${c.expiresAt!.month}' : ''}',
+                  ' • الشارة: ${_badgeName(c.badgeId)}'
+                  '${c.expiresAt != null ? ' • ينتهي ${c.expiresAt!.day}/${c.expiresAt!.month}/${c.expiresAt!.year}' : ''}'
+                  ' • من: ${c.createdBy}',
                   style: const TextStyle(color: _darkMuted),
                 ),
                 if (c.usedByNames.isNotEmpty)
@@ -1973,25 +2528,131 @@ class _InvitesTab extends StatelessWidget {
                   children: [
                     IconButton(
                       icon: const Icon(Icons.copy, color: _gold),
-                      onPressed: () => Clipboard.setData(
-                          ClipboardData(text: c.code)),
+                      tooltip: 'نسخ الكود',
+                      onPressed: () =>
+                          Clipboard.setData(ClipboardData(text: c.code)),
                     ),
-                    TextButton(
-                      onPressed: () => store.toggleInviteCode(c.id),
-                      child: Text(c.isActive ? 'إيقاف الكود' : 'تفعيل الكود',
-                          style: const TextStyle(color: _gold)),
-                    ),
-                    TextButton(
-                      onPressed: () => store.deleteInviteCode(c.id),
-                      child: const Text('حذف',
-                          style: TextStyle(color: Colors.red)),
-                    ),
+                    if (_canManage) ...[
+                      TextButton(
+                        onPressed: () => _editCode(c),
+                        child:
+                            const Text('تعديل', style: TextStyle(color: _gold)),
+                      ),
+                      TextButton(
+                        onPressed: () => store.toggleInviteCode(c.id),
+                        child: Text(c.isActive ? 'إيقاف الكود' : 'تفعيل الكود',
+                            style: const TextStyle(color: _gold)),
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          final ok = await _confirm(
+                              'حذف الكود؟', 'هيتمسح كود ${c.code} نهائياً.');
+                          if (ok) await store.deleteInviteCode(c.id);
+                        },
+                        child: const Text('حذف',
+                            style: TextStyle(color: Colors.red)),
+                      ),
+                    ] else
+                      const Text('المشرف يشوف الأكواد بس — الإدارة للأدمن.',
+                          style: TextStyle(color: _darkMuted, fontSize: 12)),
                   ],
                 ),
               ],
             ),
           );
         }),
+        // --- أكواد الأدمن لمرة واحدة (سوبر أدمن بس) ---
+        if (_isSuper)
+          _DarkCard(
+            title: '👑 أكواد الأدمن لمرة واحدة',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'كود لمرة واحدة: اللي معاه الكود ينشئ حساب أدمن/مشرف جديد من شاشة الدخول، والكود بيتلغي بعد الاستخدام.',
+                  style: TextStyle(color: _darkMuted),
+                ),
+                const SizedBox(height: 8),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    final code = await store.generateAdminCode();
+                    if (mounted) setState(() => _createdAdminCode = code);
+                  },
+                  icon: const Icon(Icons.add),
+                  label: const Text('توليد كود أدمن جديد'),
+                  style: ElevatedButton.styleFrom(backgroundColor: _gold),
+                ),
+                if (_createdAdminCode != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: SelectableText(
+                            'الكود الجديد: $_createdAdminCode',
+                            style: const TextStyle(
+                                color: _gold, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.copy, color: _gold),
+                          onPressed: () => Clipboard.setData(
+                              ClipboardData(text: _createdAdminCode!)),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                if (store.oneTimeAdminCodes.isEmpty)
+                  const Text('مفيش أكواد أدمن معلّقة دلوقتي.',
+                      style: TextStyle(color: _darkMuted))
+                else
+                  ...store.oneTimeAdminCodes.map((code) => Row(
+                        children: [
+                          Expanded(
+                            child: SelectableText(code,
+                                style: const TextStyle(color: _darkText)),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.copy, color: _gold),
+                            onPressed: () =>
+                                Clipboard.setData(ClipboardData(text: code)),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete, color: Colors.red),
+                            onPressed: () async {
+                              final ok = await _confirm('حذف كود الأدمن؟',
+                                  'هيتمسح كود $code نهائياً.');
+                              if (ok) {
+                                await store.deleteAdminCode(code);
+                                if (mounted) setState(() {});
+                              }
+                            },
+                          ),
+                        ],
+                      )),
+              ],
+            ),
+          ),
+        // --- اللي دخلوا بدعوة ---
+        _DarkCard(
+          title: '👥 اللي دخلوا بدعوة (${joinedViaInvite.length})',
+          child: joinedViaInvite.isEmpty
+              ? const Text('لسه محدش دخل بدعوة.',
+                  style: TextStyle(color: _darkMuted))
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: joinedViaInvite
+                      .map((u) => Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Text(
+                              '${u.name} (@${u.username}) • الكود: ${u.inviteCodeUsed ?? '—'} • ${u.joinedAt.day}/${u.joinedAt.month}/${u.joinedAt.year}',
+                              style: const TextStyle(color: _darkText),
+                            ),
+                          ))
+                      .toList(),
+                ),
+        ),
       ],
     );
   }
@@ -2041,19 +2702,17 @@ class _ScheduleTabState extends State<_ScheduleTab> {
               ),
               Row(
                 children: [
-                  const Text('بعد:',
-                      style: TextStyle(color: _darkText)),
+                  const Text('بعد:', style: TextStyle(color: _darkText)),
                   const SizedBox(width: 8),
                   DropdownButton<int>(
                     value: _hours,
                     dropdownColor: _darkCard,
                     style: const TextStyle(color: _darkText),
                     items: const [1, 6, 12, 24, 48]
-                        .map((h) => DropdownMenuItem(
-                            value: h, child: Text('$h ساعة')))
+                        .map((h) =>
+                            DropdownMenuItem(value: h, child: Text('$h ساعة')))
                         .toList(),
-                    onChanged: (v) =>
-                        setState(() => _hours = v ?? 1),
+                    onChanged: (v) => setState(() => _hours = v ?? 1),
                   ),
                   const Spacer(),
                   ElevatedButton(
@@ -2061,14 +2720,12 @@ class _ScheduleTabState extends State<_ScheduleTab> {
                       if (_msgCtrl.text.trim().isEmpty) return;
                       await store.scheduleMessage(
                         text: _msgCtrl.text,
-                        at: DateTime.now()
-                            .add(Duration(hours: _hours)),
+                        at: DateTime.now().add(Duration(hours: _hours)),
                       );
                       _msgCtrl.clear();
                       setState(() {});
                     },
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: _gold),
+                    style: ElevatedButton.styleFrom(backgroundColor: _gold),
                     child: const Text('جدولة',
                         style: TextStyle(color: Colors.black)),
                   ),
@@ -2076,19 +2733,19 @@ class _ScheduleTabState extends State<_ScheduleTab> {
               ),
               ...store.scheduledMessages.map((s) => ListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text(s.text,
-                        style: const TextStyle(color: _darkText)),
+                    title:
+                        Text(s.text, style: const TextStyle(color: _darkText)),
                     subtitle: Text(
-                      s.isSent ? '✅ اتبعتت' : '⏳ ${s.scheduledAt.day}/${s.scheduledAt.month} ${s.scheduledAt.hour}:${s.scheduledAt.minute.toString().padLeft(2, '0')}',
+                      s.isSent
+                          ? '✅ اتبعتت'
+                          : '⏳ ${s.scheduledAt.day}/${s.scheduledAt.month} ${s.scheduledAt.hour}:${s.scheduledAt.minute.toString().padLeft(2, '0')}',
                       style: const TextStyle(color: _darkMuted),
                     ),
                     trailing: s.isSent
                         ? null
                         : IconButton(
-                            icon: const Icon(Icons.delete,
-                                color: Colors.red),
-                            onPressed: () =>
-                                store.deleteScheduledMessage(s.id),
+                            icon: const Icon(Icons.delete, color: Colors.red),
+                            onPressed: () => store.deleteScheduledMessage(s.id),
                           ),
                   )),
             ],
@@ -2129,8 +2786,7 @@ class _ScheduleTabState extends State<_ScheduleTab> {
                       if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
-                            content: Text(
-                                'تم إرسال التنبيه المسبق للكل ✅')),
+                            content: Text('تم إرسال التنبيه المسبق للكل ✅')),
                       );
                     },
                     style: ElevatedButton.styleFrom(
@@ -2141,14 +2797,12 @@ class _ScheduleTabState extends State<_ScheduleTab> {
                     onPressed: () async {
                       await store.setMaintenance(
                         true,
-                        _maintCtrl.text.isEmpty
-                            ? null
-                            : _maintCtrl.text,
+                        _maintCtrl.text.isEmpty ? null : _maintCtrl.text,
                         DateTime.now().add(const Duration(hours: 2)),
                       );
                     },
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.red),
+                    style:
+                        ElevatedButton.styleFrom(backgroundColor: Colors.red),
                     child: Text(store.maintenanceMode
                         ? 'الصيانة شغالة'
                         : 'تفعيل الصيانة فوراً'),
@@ -2165,10 +2819,8 @@ class _ScheduleTabState extends State<_ScheduleTab> {
                   ElevatedButton(
                     onPressed: () async {
                       await store.scheduleMaintenance(
-                        start: DateTime.now()
-                            .add(const Duration(hours: 1)),
-                        end: DateTime.now()
-                            .add(const Duration(hours: 3)),
+                        start: DateTime.now().add(const Duration(hours: 1)),
+                        end: DateTime.now().add(const Duration(hours: 3)),
                         message: _maintCtrl.text.isEmpty
                             ? 'صيانة مجدولة — هنرجع قريب.'
                             : _maintCtrl.text,
@@ -2184,8 +2836,7 @@ class _ScheduleTabState extends State<_ScheduleTab> {
                   ),
                   if (store.scheduledMaintenanceStart != null)
                     OutlinedButton(
-                      onPressed: () =>
-                          store.cancelScheduledMaintenance(),
+                      onPressed: () => store.cancelScheduledMaintenance(),
                       child: const Text('إلغاء الصيانة المجدولة',
                           style: TextStyle(color: Colors.white)),
                     ),
@@ -2247,11 +2898,9 @@ class _BroadcastFormState extends State<_BroadcastForm> {
           dropdownColor: _darkCard,
           style: const TextStyle(color: _darkText),
           isExpanded: true,
-          hint: const Text('للكل',
-              style: TextStyle(color: _darkMuted)),
+          hint: const Text('للكل', style: TextStyle(color: _darkMuted)),
           items: [
-            const DropdownMenuItem(
-                value: null, child: Text('للكل')),
+            const DropdownMenuItem(value: null, child: Text('للكل')),
             ...widget.store.users.map((u) => DropdownMenuItem(
                   value: u.id,
                   child: Text(u.name),
@@ -2271,10 +2920,9 @@ class _BroadcastFormState extends State<_BroadcastForm> {
                   );
                   _ctrl.clear();
                 },
-                style:
-                    ElevatedButton.styleFrom(backgroundColor: _gold),
-                child: const Text('بث 📢',
-                    style: TextStyle(color: Colors.black)),
+                style: ElevatedButton.styleFrom(backgroundColor: _gold),
+                child:
+                    const Text('بث 📢', style: TextStyle(color: Colors.black)),
               ),
             ),
             const SizedBox(width: 8),
@@ -2295,8 +2943,7 @@ class _BroadcastFormState extends State<_BroadcastForm> {
                     );
                   }
                 },
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.red),
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
                 child: const Text('رسالة إجبارية ⛔'),
               ),
             ),
@@ -2387,8 +3034,8 @@ class _WordsTabState extends State<_WordsTab> {
                     dropdownColor: _darkCard,
                     style: const TextStyle(color: _darkText),
                     items: const [5, 10, 20, 30]
-                        .map((n) => DropdownMenuItem(
-                            value: n, child: Text('$n')))
+                        .map((n) =>
+                            DropdownMenuItem(value: n, child: Text('$n')))
                         .toList(),
                     onChanged: (v) async {
                       if (v != null) {
@@ -2438,8 +3085,8 @@ class _ActivityTab extends StatelessWidget {
   Widget build(BuildContext context) {
     if (store.activityLog.isEmpty) {
       return const Center(
-        child: Text('لسه مفيش نشاط مسجّل.',
-            style: TextStyle(color: _darkMuted)),
+        child:
+            Text('لسه مفيش نشاط مسجّل.', style: TextStyle(color: _darkMuted)),
       );
     }
     return ListView.builder(
@@ -2452,8 +3099,7 @@ class _ActivityTab extends StatelessWidget {
           margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           child: ListTile(
             leading: const Icon(Icons.history, color: _gold),
-            title: Text(e.action,
-                style: const TextStyle(color: _darkText)),
+            title: Text(e.action, style: const TextStyle(color: _darkText)),
             subtitle: Text(
               '${e.actorName} • ${e.details}\n'
               '${e.time.day}/${e.time.month} ${e.time.hour}:${e.time.minute.toString().padLeft(2, '0')}',
@@ -2541,8 +3187,8 @@ class _SettingsTabState extends State<_SettingsTab> {
               const SizedBox(height: 10),
               const Align(
                 alignment: Alignment.centerRight,
-                child: Text('اللون الأساسي:',
-                    style: TextStyle(color: _darkText)),
+                child:
+                    Text('اللون الأساسي:', style: TextStyle(color: _darkText)),
               ),
               Wrap(
                 spacing: 8,
@@ -2574,13 +3220,11 @@ class _SettingsTabState extends State<_SettingsTab> {
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                          content:
-                              Text('تم الحفظ — التغيير سمع فوراً ✅')),
+                          content: Text('تم الحفظ — التغيير سمع فوراً ✅')),
                     );
                   }
                 },
-                style:
-                    ElevatedButton.styleFrom(backgroundColor: _gold),
+                style: ElevatedButton.styleFrom(backgroundColor: _gold),
                 child: const Text('حفظ التخصيص',
                     style: TextStyle(color: Colors.black)),
               ),
@@ -2633,6 +3277,36 @@ class _SettingsTabState extends State<_SettingsTab> {
               ],
             ),
           ),
+        if (_isSuper)
+          _DarkCard(
+            title: '👑 ظهوري كأدمن رئيسي',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  title: const Text('إخفاء نفسي من قائمة المستخدمين 👻',
+                      style: TextStyle(color: _darkText)),
+                  subtitle: const Text(
+                    'لما تفعّلها بتختفي من قائمة «كل المستخدمين» واقتراح الأصدقاء وبدء محادثة جديدة عند المستخدمين العاديين — لكن رسايلك ومحادثاتك بتفضل ظاهرة عادي، وطاقم الإدارة بيفضل شايفك بعلامة «مخفي».',
+                    style: TextStyle(color: _darkMuted),
+                  ),
+                  value: store.me.isHiddenFromUsers,
+                  activeColor: _gold,
+                  onChanged: (v) async {
+                    await store.setHideFromUsers(v);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                            content: Text(v
+                                ? 'تم إخفاؤك من قائمة المستخدمين 👻'
+                                : 'رجعت ظاهر في قائمة المستخدمين ✅')),
+                      );
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
         _DarkCard(
           title: '💾 نسخة احتياطية وتصدير',
           child: Column(
@@ -2644,8 +3318,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                     child: ElevatedButton(
                       onPressed: () async {
                         final json = store.exportBackupJson();
-                        await Clipboard.setData(
-                            ClipboardData(text: json));
+                        await Clipboard.setData(ClipboardData(text: json));
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
@@ -2654,8 +3327,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                           );
                         }
                       },
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor: _gold),
+                      style: ElevatedButton.styleFrom(backgroundColor: _gold),
                       child: const Text('نسخ نسخة احتياطية',
                           style: TextStyle(color: Colors.black)),
                     ),
@@ -2678,27 +3350,23 @@ class _SettingsTabState extends State<_SettingsTab> {
                                   color: _darkText, fontSize: 12),
                               decoration: const InputDecoration(
                                 hintText: 'الصق نص النسخة الاحتياطية هنا...',
-                                hintStyle:
-                                    TextStyle(color: _darkMuted),
+                                hintStyle: TextStyle(color: _darkMuted),
                               ),
                             ),
                             actions: [
                               TextButton(
-                                onPressed: () =>
-                                    Navigator.of(ctx).pop(false),
+                                onPressed: () => Navigator.of(ctx).pop(false),
                                 child: const Text('إلغاء'),
                               ),
                               ElevatedButton(
-                                onPressed: () =>
-                                    Navigator.of(ctx).pop(true),
+                                onPressed: () => Navigator.of(ctx).pop(true),
                                 child: const Text('استرجاع'),
                               ),
                             ],
                           ),
                         );
                         if (ok == true) {
-                          final done = await store
-                              .restoreFromBackup(ctrl.text);
+                          final done = await store.restoreFromBackup(ctrl.text);
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
@@ -2731,13 +3399,11 @@ class _SettingsTabState extends State<_SettingsTab> {
                         ),
                         actions: [
                           TextButton(
-                            onPressed: () =>
-                                Navigator.of(ctx).pop(false),
+                            onPressed: () => Navigator.of(ctx).pop(false),
                             child: const Text('إلغاء'),
                           ),
                           TextButton(
-                            onPressed: () =>
-                                Navigator.of(ctx).pop(true),
+                            onPressed: () => Navigator.of(ctx).pop(true),
                             child: const Text('مسح الكل',
                                 style: TextStyle(color: Colors.red)),
                           ),

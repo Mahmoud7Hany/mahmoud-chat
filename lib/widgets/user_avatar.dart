@@ -33,23 +33,76 @@ class UserAvatar extends StatelessWidget {
     return colors[hash];
   }
 
+  /// لون طاقم الإدارة: ذهبي فخم للأدمن (رئيسي/معيّن)، وبنفسجي للمشرف.
+  Color get _staffColor => user.role == UserRole.moderator
+      ? const Color(0xFF6A1B9A)
+      : const Color(0xFFFFA000);
+
+  bool get _isStaff => user.role != UserRole.user;
+
+  /// المالك (الأدمن الرئيسي) — إطاره أرقى من باقي الطاقم.
+  bool get _isOwner => user.role == UserRole.superAdmin;
+
   @override
   Widget build(BuildContext context) {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        CircleAvatar(
-          radius: radius,
-          backgroundColor: _color,
-          child: Text(
-            user.initial,
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: radius * 0.9,
-              fontWeight: FontWeight.bold,
+        // إطار فخم حوالين صورة طاقم الإدارة (ذهبي للأدمن، بنفسجي للمشرف).
+        Container(
+          padding: const EdgeInsets.all(2.5),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            // إطار المالك: تدرّج ذهبي فخم؛ باقي الطاقم: لون واحد.
+            gradient: _isOwner
+                ? const LinearGradient(
+                    colors: [Color(0xFFFFD54F), Color(0xFFB8860B)],
+                    begin: Alignment.topRight,
+                    end: Alignment.bottomLeft,
+                  )
+                : null,
+            border: _isStaff && !_isOwner
+                ? Border.all(color: _staffColor, width: 2.5)
+                : null,
+          ),
+          child: CircleAvatar(
+            radius: radius,
+            backgroundColor: _color,
+            child: Text(
+              user.initial,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: radius * 0.9,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
         ),
+        // شارة صغيرة (تاج/درع) على صورة طاقم الإدارة.
+        if (_isStaff)
+          Positioned(
+            bottom: -2,
+            right: -2,
+            child: Container(
+              width: radius * 0.62,
+              height: radius * 0.62,
+              decoration: BoxDecoration(
+                color: _staffColor,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 1.5),
+              ),
+              child: Icon(
+                // تاج ذهبي للمالك، درع بنفسجي للمشرف، ترس للأدمن.
+                _isOwner
+                    ? Icons.workspace_premium
+                    : user.role == UserRole.moderator
+                        ? Icons.shield
+                        : Icons.admin_panel_settings,
+                size: radius * 0.42,
+                color: Colors.white,
+              ),
+            ),
+          ),
         if (showOnline && user.isOnline)
           Positioned(
             bottom: 0,

@@ -27,7 +27,7 @@ class _UsersScreenState extends State<UsersScreen> {
   Widget build(BuildContext context) {
     final store = widget.store;
     final q = _query.trim().toLowerCase();
-    final users = store.users.where((u) {
+    final users = visibleUsersFor(store.users, store.me).where((u) {
       if (u.id == store.currentUserId) return false; // أنا مش في القائمة
       if (q.isNotEmpty && !u.name.toLowerCase().contains(q)) {
         return false;
@@ -85,54 +85,91 @@ class _UsersScreenState extends State<UsersScreen> {
                     itemBuilder: (context, index) {
                       final user = users[index];
                       final badges = store.userBadges(user);
-                      final pairBlocked =
-                          isPairBlocked(store.me, user);
-                      return ListTile(
-                        leading: UserAvatar(user: user, showOnline: true),
-                        title: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                user.name,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold),
+                      final pairBlocked = isPairBlocked(store.me, user);
+                      // عضو الطاقم (مشرف/أدمن) بياخد بطاقة فخمة مميزة.
+                      final staff = isStaffUser(user);
+                      final staffColor = roleAccent(user.role);
+                      return Container(
+                        margin: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        decoration: staff
+                            ? BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: user.role == UserRole.moderator
+                                      ? const [
+                                          Color(0xFFF3E5F5),
+                                          Color(0xFFE1BEE7),
+                                        ]
+                                      : const [
+                                          Color(0xFFFFF8E1),
+                                          Color(0xFFFFECB3),
+                                        ],
+                                ),
+                                borderRadius: BorderRadius.circular(14),
+                                border:
+                                    Border.all(color: staffColor, width: 1.5),
+                              )
+                            : null,
+                        child: ListTile(
+                          leading: UserAvatar(user: user, showOnline: true),
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  user.name,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    // اسم عضو الطاقم بلون مميز عن الباقي.
+                                    color: staff ? staffColor : null,
+                                  ),
+                                ),
                               ),
-                            ),
-                            if (user.isVerified)
-                              const Icon(Icons.verified,
-                                  size: 16, color: Colors.blue),
-                          ],
+                              if (user.isVerified)
+                                const Icon(Icons.verified,
+                                    size: 16, color: Colors.blue),
+                              if (staff) ...[
+                                const SizedBox(width: 4),
+                                RoleTag(role: user.role, small: true),
+                              ],
+                            ],
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${roleLabel(user.role)} • '
+                                '${user.isOnline ? 'متصل الآن 🟢' : 'غير متصل'}'
+                                '${isUserBanned(user) ? ' • محظور' : ''}'
+                                '${pairBlocked ? ' • محظور تكلمه' : ''}'
+                                '${user.isHiddenFromUsers ? ' • مخفي من القائمة 👻' : ''}',
+                              ),
+                              if (user.role == UserRole.moderator)
+                                const Text(
+                                  '🛡️ مشرف التطبيق — بيساعد الأدمن وبيرد على الدعم',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold),
+                                ),
+                              if (badges.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: BadgeRow(badges: badges, small: true),
+                                ),
+                            ],
+                          ),
+                          trailing: const Icon(Icons.chevron_left),
+                          onTap: () async {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => ProfileScreen(
+                                  store: store,
+                                  user: user,
+                                ),
+                              ),
+                            );
+                            if (mounted) setState(() {});
+                          },
                         ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${roleLabel(user.role)} • '
-                              '${user.isOnline ? 'متصل الآن 🟢' : 'غير متصل'}'
-                              '${isUserBanned(user) ? ' • محظور' : ''}'
-                              '${pairBlocked ? ' • محظور تكلمه' : ''}',
-                            ),
-                            if (badges.isNotEmpty)
-                              Padding(
-                                padding:
-                                    const EdgeInsets.only(top: 4),
-                                child: BadgeRow(
-                                    badges: badges, small: true),
-                              ),
-                          ],
-                        ),
-                        trailing: const Icon(Icons.chevron_left),
-                        onTap: () async {
-                          await Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => ProfileScreen(
-                                store: store,
-                                user: user,
-                              ),
-                            ),
-                          );
-                          if (mounted) setState(() {});
-                        },
                       );
                     },
                   ),

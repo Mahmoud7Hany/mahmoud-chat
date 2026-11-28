@@ -103,16 +103,14 @@ bool canManageFeatures(UserRole role) =>
     hasPermission(role, Permissions.manageFeatures);
 
 /// هل الدور ده يقدر يحظر مستخدمين حظر كامل ويفك الحظر؟
-bool canBanUsers(UserRole role) =>
-    hasPermission(role, Permissions.banUsers);
+bool canBanUsers(UserRole role) => hasPermission(role, Permissions.banUsers);
 
 /// هل الدور ده يقدر يوثّق مستخدمين (صح زرقاء)؟
 bool canVerifyUsers(UserRole role) =>
     hasPermission(role, Permissions.verifyUsers);
 
 /// هل الدور ده يقدر يبعت بث/إعلان وتنبيهات بارزة؟
-bool canBroadcast(UserRole role) =>
-    hasPermission(role, Permissions.broadcast);
+bool canBroadcast(UserRole role) => hasPermission(role, Permissions.broadcast);
 
 /// هل الدور ده يقدر يخفي أقسام عن مستخدمين ويحظر محادثة بين اتنين؟
 bool canControlUsers(UserRole role) =>
@@ -161,6 +159,73 @@ String roleLabel(UserRole role) {
     case UserRole.user:
       return 'مستخدم عادي';
   }
+}
+
+/// هل المستخدم ده من طاقم الإدارة (رئيسي/أدمن/مشرف)؟ — بيظهر
+/// باسم وشكل مميزين في قوائم المستخدمين والمحادثات والبروفايل.
+bool isStaffUser(ChatUser user) => user.role != UserRole.user;
+
+/// ترتيب الدور في القوائم: الإدارة والمشرفين أولاً.
+int roleOrder(UserRole role) {
+  switch (role) {
+    case UserRole.superAdmin:
+      return 0;
+    case UserRole.admin:
+      return 1;
+    case UserRole.moderator:
+      return 2;
+    case UserRole.user:
+      return 3;
+  }
+}
+
+/// الوسم الفخم اللي بيظهر جنب اسم عضو الطاقم (اسم مختلف مميز).
+String staffTagLabel(UserRole role) {
+  switch (role) {
+    case UserRole.superAdmin:
+      return '👑 الأدمن الرئيسي';
+    case UserRole.admin:
+      return '👑 أدمن';
+    case UserRole.moderator:
+      return '🛡️ مشرف';
+    case UserRole.user:
+      return '';
+  }
+}
+
+/// وصف مختصر لدور عضو الطاقم (بيظهر في البانر الفخم في البروفايل).
+String staffDescription(UserRole role) {
+  switch (role) {
+    case UserRole.superAdmin:
+      return 'الأدمن الرئيسي — صاحب التطبيق، بيتحكم في كل حاجة وبيعين الإدارة والمشرفين.';
+    case UserRole.admin:
+      return 'أدمن معيّن من الأدمن الرئيسي — بيدير المستخدمين والمزايا والإشعارات.';
+    case UserRole.moderator:
+      return 'مشرف التطبيق — بيساعد الأدمن، بيرد على خدمة العملاء، وبيحذف الرسايل المخالفة.';
+    case UserRole.user:
+      return '';
+  }
+}
+
+/// قائمة المستخدمين الظاهرة للي بيشوفها: الأدمن الرئيسي لو خفى نفسه
+/// بيختفي من القوائم عند المستخدمين العاديين، لكن طاقم الإدارة
+/// بيفضل شايفه (بعلامة «مخفي») وهو نفسه بيشوف نفسه عادي.
+/// الترتيب: الإدارة والمشرفين أولاً، بعدين المتصلين، بعدين بالاسم.
+List<ChatUser> visibleUsersFor(List<ChatUser> users, ChatUser viewer) {
+  final staffViewer = isStaffUser(viewer);
+  final list = users.where((u) {
+    if (u.isHiddenFromUsers && !staffViewer && u.id != viewer.id) {
+      return false;
+    }
+    return true;
+  }).toList();
+  list.sort((a, b) {
+    final order = roleOrder(a.role).compareTo(roleOrder(b.role));
+    if (order != 0) return order;
+    if (a.isOnline != b.isOnline) return a.isOnline ? -1 : 1;
+    return a.name.compareTo(b.name);
+  });
+  return list;
 }
 
 /// الاسم العربي لحالة التذكرة.
@@ -422,6 +487,7 @@ String featureLockMessage(String feature, [String reason = '']) {
   return 'اتقفلت عندك ميزة $short 🔒'
       '${reason.isNotEmpty ? ' — السبب: $reason' : ' — كلّم الأدمن لو محتاجها تاني.'}';
 }
+
 /// الشارة اليدوية (manual) لا تُمنح تلقائياً أبداً.
 bool badgeEligible({
   required BadgeDef badge,

@@ -30,17 +30,20 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     (
       icon: Icons.chat_bubble,
       title: 'شات سريع ومنظّم',
-      body: 'محادثات فردية وجماعية، رد وريأكشن وتعديل وحذف — كل حاجة في مكانها.',
+      body:
+          'محادثات فردية وجماعية، رد وريأكشن وتعديل وحذف — كل حاجة في مكانها.',
     ),
     (
       icon: Icons.public,
       title: 'الشات العالمي 🌍',
-      body: 'غرفة عامة لكل المستخدمين، وتقدر تنشر كمجهول — والأدمن بس اللي بيعرف إنت مين.',
+      body:
+          'غرفة عامة لكل المستخدمين، وتقدر تنشر كمجهول — والأدمن بس اللي بيعرف إنت مين.',
     ),
     (
       icon: Icons.support_agent,
       title: 'خدمة عملاء ذكية',
-      body: 'مساعد ذكي بيجاوبك فوراً، ولو مشكلتك محتاجة إنسان بيحوّلها للأدمن وبيرد عليك.',
+      body:
+          'مساعد ذكي بيجاوبك فوراً، ولو مشكلتك محتاجة إنسان بيحوّلها للأدمن وبيرد عليك.',
     ),
   ];
 
@@ -78,8 +81,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                             color: AppTheme.primary,
                             borderRadius: BorderRadius.circular(28),
                           ),
-                          child: Icon(slide.icon,
-                              size: 56, color: Colors.white),
+                          child:
+                              Icon(slide.icon, size: 56, color: Colors.white),
                         ),
                         const SizedBox(height: 16),
                         Text(
@@ -95,8 +98,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                         Text(
                           slide.body,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                              color: Colors.grey, fontSize: 15),
+                          style:
+                              const TextStyle(color: Colors.grey, fontSize: 15),
                         ),
                       ],
                     );
@@ -112,9 +115,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     height: 8,
                     margin: const EdgeInsets.symmetric(horizontal: 3),
                     decoration: BoxDecoration(
-                      color: _slide == i
-                          ? AppTheme.primary
-                          : Colors.grey.shade300,
+                      color:
+                          _slide == i ? AppTheme.primary : Colors.grey.shade300,
                       borderRadius: BorderRadius.circular(4),
                     ),
                   ),
@@ -164,25 +166,14 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   },
                   child: const Padding(
                     padding: EdgeInsets.symmetric(vertical: 6),
-                    child:
-                        Text('إنشاء حساب', style: TextStyle(fontSize: 18)),
+                    child: Text('إنشاء حساب', style: TextStyle(fontSize: 18)),
                   ),
                 ),
               ),
               const SizedBox(height: 8),
-              // زر "دخول الأدمن" مخفي/صغير — للأدمن بس (بحساب مسجّل).
-              TextButton.icon(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => AdminLoginEntry(store: store),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.admin_panel_settings, size: 16),
-                label: const Text('دخول الأدمن',
-                    style: TextStyle(fontSize: 12)),
-              ),
+              // ملحوظة: زرار «دخول الأدمن» اتشال من هنا خالص — صفحة الأدمن
+              // ملهاش أي زر قبل الدخول؛ الزرار بيظهر في الرئيسية بس
+              // بعد الدخول، وللمالك والمشرف (والأدمن المعيّن) بس.
               const SizedBox(height: 4),
               const Text(
                 'حسابات تجريبية: ahmed / 1234 — sara / 1234\n'
@@ -244,7 +235,8 @@ class _AdminLoginEntryState extends State<AdminLoginEntry> {
       case 'banned':
         Navigator.of(context).popUntil((route) => route.isFirst);
       case 'notAdmin':
-        setState(() => _error = 'الحساب ده مش أدمن — دخول الأدمن للأدمن والمشرفين بس');
+        setState(() =>
+            _error = 'الحساب ده مش أدمن — دخول الأدمن للأدمن والمشرفين بس');
       case 'maintenance':
         setState(() => _error = 'التطبيق تحت الصيانة');
       default:
@@ -353,8 +345,7 @@ class _AdminLoginEntryState extends State<AdminLoginEntry> {
             DropdownButton<UserRole>(
               value: _codeRole,
               items: const [
-                DropdownMenuItem(
-                    value: UserRole.admin, child: Text('أدمن')),
+                DropdownMenuItem(value: UserRole.admin, child: Text('أدمن')),
                 DropdownMenuItem(
                     value: UserRole.moderator, child: Text('مشرف')),
               ],
@@ -416,11 +407,10 @@ class _LoginScreenState extends State<LoginScreen> {
       // المحظور: main.dart هيعرض شاشة "تم حظرك" بالسبب والمدة.
       Navigator.of(context).popUntil((route) => route.isFirst);
     } else if (result == 'maintenance') {
-      setState(() => _error =
-          'التطبيق تحت الصيانة حالياً — الأدمن بس يقدر يدخل دلوقتي.');
+      setState(() =>
+          _error = 'التطبيق تحت الصيانة حالياً — الأدمن بس يقدر يدخل دلوقتي.');
     } else {
-      setState(
-          () => _error = 'اسم المستخدم أو كلمة السر غلط — حاول تاني');
+      setState(() => _error = 'اسم المستخدم أو كلمة السر غلط — حاول تاني');
     }
   }
 
@@ -442,29 +432,28 @@ class _LoginScreenState extends State<LoginScreen> {
               if (step == 0)
                 TextField(
                   controller: userCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'اسم المستخدم'),
+                  decoration: const InputDecoration(labelText: 'اسم المستخدم'),
                 )
               else ...[
                 Text(question ?? '',
                     style: const TextStyle(fontWeight: FontWeight.bold)),
                 TextField(
                   controller: answerCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'إجابة سؤال الأمان'),
+                  decoration:
+                      const InputDecoration(labelText: 'إجابة سؤال الأمان'),
                 ),
                 TextField(
                   controller: newCtrl,
                   obscureText: true,
-                  decoration: const InputDecoration(
-                      labelText: 'كلمة السر الجديدة'),
+                  decoration:
+                      const InputDecoration(labelText: 'كلمة السر الجديدة'),
                 ),
               ],
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child: Text(error!,
-                      style: const TextStyle(color: Colors.red)),
+                  child:
+                      Text(error!, style: const TextStyle(color: Colors.red)),
                 ),
             ],
           ),
@@ -479,8 +468,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   final name = userCtrl.text.trim();
                   ChatUser? found;
                   for (final u in widget.store.users) {
-                    if (u.username.toLowerCase() ==
-                        name.toLowerCase()) {
+                    if (u.username.toLowerCase() == name.toLowerCase()) {
                       found = u;
                     }
                   }
@@ -494,8 +482,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     error = null;
                   });
                 } else {
-                  final err =
-                      await widget.store.resetPasswordViaSecurity(
+                  final err = await widget.store.resetPasswordViaSecurity(
                     username: userCtrl.text,
                     answer: answerCtrl.text,
                     newPassword: newCtrl.text,
@@ -567,6 +554,22 @@ class _LoginScreenState extends State<LoginScreen> {
             TextButton(
               onPressed: _forgotPassword,
               child: const Text('نسيت كلمة السر؟'),
+            ),
+            // دخول بكود أدمن لمرة واحدة — رابط صغير وهادي تحت، مش زر بارز،
+            // عشان أكواد الأدمن اللي المالك بينشئها من اللوحة تفضل شغالة
+            // (الكود بينشئ حساب أدمن/مشرف جديد للي معاه الكود).
+            TextButton(
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => AdminLoginEntry(store: widget.store),
+                  ),
+                );
+              },
+              child: const Text(
+                'معاك كود أدمن لمرة واحدة؟',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
             ),
             // آخر مرة دخل فيها المستخدم (من الجلسة المحفوظة).
             if (widget.store.lastLoginAt != null)
@@ -679,8 +682,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         padding: const EdgeInsets.all(24),
         child: Column(
           children: [
-            const Icon(Icons.person_add,
-                size: 64, color: AppTheme.primary),
+            const Icon(Icons.person_add, size: 64, color: AppTheme.primary),
             const SizedBox(height: 16),
             TextField(
               controller: _name,
@@ -724,8 +726,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Text(_strengthLabel,
-                      style: const TextStyle(fontSize: 12)),
+                  Text(_strengthLabel, style: const TextStyle(fontSize: 12)),
                 ],
               ),
             ],
@@ -755,8 +756,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             if (_invite.text.trim().isNotEmpty)
               Builder(
                 builder: (context) {
-                  final code = widget.store
-                      .inviteCodeByCode(_invite.text);
+                  final code = widget.store.inviteCodeByCode(_invite.text);
                   if (code == null || !code.isUsable) {
                     return const Padding(
                       padding: EdgeInsets.only(top: 8),
@@ -766,8 +766,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   }
                   final feats = code.features.entries
                       .where((e) => e.value)
-                      .map((e) =>
-                          AppConstants.featureNames[e.key] ?? e.key)
+                      .map((e) => AppConstants.featureNames[e.key] ?? e.key)
                       .toList();
                   return Container(
                     width: double.infinity,
@@ -781,8 +780,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text('🎟️ الكود ده هيفتح لك:',
-                            style:
-                                TextStyle(fontWeight: FontWeight.bold)),
+                            style: TextStyle(fontWeight: FontWeight.bold)),
                         Text(feats.isEmpty
                             ? '• دخول عادي (من غير مزايا إضافية)'
                             : feats.map((f) => '• $f').join('\n')),
@@ -797,7 +795,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
             TextField(
               controller: _answer,
               decoration: const InputDecoration(
-                labelText: 'سؤال الأمان: ما اسم أول مدرسة؟ (لاستعادة كلمة السر)',
+                labelText:
+                    'سؤال الأمان: ما اسم أول مدرسة؟ (لاستعادة كلمة السر)',
                 border: OutlineInputBorder(),
               ),
             ),
@@ -806,8 +805,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 padding: const EdgeInsets.only(top: 12),
                 child: Column(
                   children: [
-                    Text(_error!,
-                        style: const TextStyle(color: Colors.red)),
+                    Text(_error!, style: const TextStyle(color: Colors.red)),
                     if (_suggestions.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       const Text('جرّب واحد من دول (متاح):',

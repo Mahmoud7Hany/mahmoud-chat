@@ -1,14 +1,18 @@
 // message_bubble.dart — فقاعة رسالة واحدة.
-// التلاتة أشكال واضحين ومختلفين:
-// 1) رسالة الأدمن: ذهبية فخمة + شارة 👑 ADMIN.
-// 2) رسالة الموثّق: عادية + صح زرقاء ✅ جنب الاسم.
-// 3) رسالة عادية: فقاعة بيضاء/خضراء عادية.
+// الأشكال واضحين ومختلفين:
+// 1) رسالة المالك: تدرّج ذهبي فخم + تاج 👑 + شارة «رسالة من المالك»
+//    — مختلفة تماماً عن باقي الرسايل، حتى رسايله هو نفسه.
+// 2) رسالة الأدمن: ذهبية فخمة + شارة 👑 ADMIN.
+// 3) رسالة المشرف: بنفسجية فخمة + شارة 🛡️ مشرف.
+// 4) رسالة الموثّق: عادية + صح زرقاء ✅ جنب الاسم.
+// 5) رسالة عادية: فقاعة بيضاء/خضراء عادية.
 // + رد واقتباس، ريأكشن، علامات قراءة (صح/صحين/صحين أزرق)،
 // + شارة المستوى (برونزي/فضي/ذهبي)، + علامة "رسالة مؤقتة" و"مميزة بنجمة".
 import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
 import '../models/models.dart';
+import 'badge_chip.dart';
 
 class MessageBubble extends StatelessWidget {
   const MessageBubble({
@@ -33,8 +37,13 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onTapBadge; // الضغط على الشارة يشرحها
 
   bool get _isAdmin =>
-      sender.role == UserRole.admin ||
-      message.type == MessageType.announcement;
+      sender.role == UserRole.admin || message.type == MessageType.announcement;
+
+  /// رسالة المالك (الأدمن الرئيسي): مختلفة تماماً عن الكل.
+  bool get _isOwner => sender.role == UserRole.superAdmin;
+
+  /// رسالة المشرف: بنفسجية فخمة مميزة عن رسايل المستخدمين العاديين.
+  bool get _isModerator => sender.role == UserRole.moderator;
 
   String get _timeLabel {
     final t = message.time;
@@ -57,19 +66,29 @@ class MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final alignment =
-        isMine && !_isAdmin ? Alignment.centerLeft : Alignment.centerRight;
-    // ألوان الفقاعة حسب النوع: أدمن = ذهبي فخم، أنا = أخضر فاتح، غيري = أبيض.
+    // رسايل المالك بتيجي يمين دايماً (حتى رسايله هو نفسه) عشان تبان
+    // مميزة؛ رسايلي العادية شمال، ورسايل غيري يمين.
+    final alignment = isMine && !_isAdmin && !_isOwner
+        ? Alignment.centerLeft
+        : Alignment.centerRight;
+    // ألوان الفقاعة حسب النوع: أدمن = ذهبي فخم، مشرف = بنفسجي فخم،
+    // أنا = أخضر فاتح، غيري = أبيض.
     final Color bubbleColor = message.isDeleted
         ? Colors.grey.shade200
         : _isAdmin
             ? const Color(0xFFFFF3C4) // ذهبي فاتح فخم
-            : isMine
-                ? AppTheme.myBubble
-                : AppTheme.otherBubble;
-    final Border? border = _isAdmin
-        ? Border.all(color: const Color(0xFFFFA000), width: 1.5)
-        : null;
+            : _isModerator
+                ? const Color(0xFFF3E5F5) // بنفسجي فاتح فخم
+                : isMine
+                    ? AppTheme.myBubble
+                    : AppTheme.otherBubble;
+    final Border? border = _isOwner
+        ? Border.all(color: const Color(0xFFB8860B), width: 2)
+        : _isAdmin
+            ? Border.all(color: const Color(0xFFFFA000), width: 1.5)
+            : _isModerator
+                ? Border.all(color: const Color(0xFF6A1B9A), width: 1.5)
+                : null;
 
     return Align(
       alignment: alignment,
@@ -82,22 +101,65 @@ class MessageBubble extends StatelessWidget {
           margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 8),
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
           decoration: BoxDecoration(
-            color: bubbleColor,
+            // فقاعة المالك: تدرّج ذهبي فخم + توهّج ذهبي — مختلفة تماماً.
+            gradient: _isOwner && !message.isDeleted
+                ? const LinearGradient(
+                    colors: [Color(0xFFFFD54F), Color(0xFFFFA000)],
+                    begin: Alignment.topRight,
+                    end: Alignment.bottomLeft,
+                  )
+                : null,
+            color: _isOwner && !message.isDeleted ? null : bubbleColor,
             border: border,
             borderRadius: BorderRadius.circular(14),
-            boxShadow: const [
-              BoxShadow(color: Colors.black12, blurRadius: 2),
-            ],
+            boxShadow: _isOwner
+                ? [
+                    BoxShadow(
+                      color: Colors.amber.withOpacity(0.45),
+                      blurRadius: 6,
+                      spreadRadius: 1,
+                    ),
+                  ]
+                : const [
+                    BoxShadow(color: Colors.black12, blurRadius: 2),
+                  ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // شارة الأدمن الفخمة فوق الرسالة.
-              if (_isAdmin && !message.isDeleted)
+              // شارة المالك الفخمة فوق الرسالة (ظاهرة حتى لرسايله هو نفسه).
+              if (_isOwner && !message.isDeleted)
                 Container(
                   margin: const EdgeInsets.only(bottom: 4),
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 8, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF3E2723),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.workspace_premium,
+                          size: 14, color: Color(0xFFFFD54F)),
+                      SizedBox(width: 4),
+                      Text(
+                        '👑 رسالة من المالك',
+                        style: TextStyle(
+                          color: Color(0xFFFFD54F),
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              // شارة الأدمن الفخمة فوق الرسالة.
+              if (_isAdmin && !_isOwner && !message.isDeleted)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
                     color: const Color(0xFFFFA000),
                     borderRadius: BorderRadius.circular(10),
@@ -128,19 +190,31 @@ class MessageBubble extends StatelessWidget {
                     children: [
                       Text(
                         sender.name,
-                        style: const TextStyle(
-                          color: AppTheme.primary,
+                        style: TextStyle(
+                          // اسم المالك بلون ذهبي غامق مميز، والمشرف بنفسجي.
+                          color: _isOwner
+                              ? const Color(0xFF6D4C00)
+                              : _isModerator
+                                  ? const Color(0xFF6A1B9A)
+                                  : AppTheme.primary,
                           fontWeight: FontWeight.bold,
                           fontSize: 13,
                         ),
                       ),
+                      if (_isOwner) ...[
+                        const SizedBox(width: 4),
+                        const RoleTag(role: UserRole.superAdmin, small: true),
+                      ],
+                      if (_isModerator) ...[
+                        const SizedBox(width: 4),
+                        const RoleTag(role: UserRole.moderator, small: true),
+                      ],
                       if (sender.isVerified) ...[
                         const SizedBox(width: 3),
                         const Icon(Icons.verified,
                             size: 15, color: Colors.blue),
                       ],
-                      if (levelLabel != null &&
-                          levelLabel!.isNotEmpty) ...[
+                      if (levelLabel != null && levelLabel!.isNotEmpty) ...[
                         const SizedBox(width: 4),
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -173,8 +247,7 @@ class MessageBubble extends StatelessWidget {
                       '↩ ${message.replyToText!}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style:
-                          const TextStyle(fontSize: 12, color: Colors.grey),
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                   ),
                 ),
@@ -190,8 +263,7 @@ class MessageBubble extends StatelessWidget {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.image,
-                            size: 40, color: AppTheme.primary),
+                        Icon(Icons.image, size: 40, color: AppTheme.primary),
                         Text('صورة (تجريبية)',
                             style: TextStyle(color: AppTheme.primary)),
                       ],
@@ -215,9 +287,12 @@ class MessageBubble extends StatelessWidget {
                   message.displayText,
                   style: TextStyle(
                     fontSize: 15,
-                    fontStyle: message.isDeleted
-                        ? FontStyle.italic
-                        : FontStyle.normal,
+                    fontStyle:
+                        message.isDeleted ? FontStyle.italic : FontStyle.normal,
+                    // رسالة المالك بخط عريض — جزء من تمييزها الكامل.
+                    fontWeight: _isOwner && !message.isDeleted
+                        ? FontWeight.bold
+                        : FontWeight.normal,
                     color: message.isDeleted ? Colors.grey : Colors.black87,
                   ),
                 ),
@@ -227,8 +302,7 @@ class MessageBubble extends StatelessWidget {
                 children: [
                   Text(
                     _timeLabel,
-                    style:
-                        const TextStyle(fontSize: 11, color: Colors.grey),
+                    style: const TextStyle(fontSize: 11, color: Colors.grey),
                   ),
                   if (message.isEdited && !message.isDeleted)
                     const Text(' • معدّلة',
@@ -237,8 +311,7 @@ class MessageBubble extends StatelessWidget {
                     const Text(' • ⏳ رسالة مؤقتة',
                         style: TextStyle(fontSize: 11, color: Colors.orange)),
                   if (message.isStarred)
-                    const Icon(Icons.star,
-                        size: 13, color: Colors.amber),
+                    const Icon(Icons.star, size: 13, color: Colors.amber),
                   if (isMine && !message.isDeleted) ...[
                     const SizedBox(width: 4),
                     _ticks(),
@@ -248,8 +321,8 @@ class MessageBubble extends StatelessWidget {
               if (message.reaction != null)
                 Container(
                   margin: const EdgeInsets.only(top: 4),
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 8, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(12),

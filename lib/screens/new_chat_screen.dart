@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/chat_store.dart';
+import '../logic/chat_logic.dart';
 import '../models/models.dart';
 import '../widgets/user_avatar.dart';
 import 'chat_screen.dart';
@@ -30,7 +31,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
-    final others = store.users
+    final others = visibleUsersFor(store.users, store.me)
         .where((u) => u.id != store.currentUserId)
         .toList();
     return Scaffold(
@@ -113,14 +114,13 @@ class _NewChatScreenState extends State<NewChatScreen> {
                       if (!context.mounted) return;
                       await Navigator.of(context).pushReplacement(
                         MaterialPageRoute(
-                          builder: (_) => ChatScreen(
-                              store: store, conversation: existing),
+                          builder: (_) =>
+                              ChatScreen(store: store, conversation: existing),
                         ),
                       );
                       return;
                     }
-                    final result =
-                        await store.sendChatRequest(user.id);
+                    final result = await store.sendChatRequest(user.id);
                     if (!context.mounted) return;
                     final msg = switch (result) {
                       'sent' => '✅ طلب المراسلة اتبعت — استنى قبوله',
@@ -144,8 +144,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: () async {
-                    if (_groupName.text.trim().isEmpty ||
-                        _selected.isEmpty) {
+                    if (_groupName.text.trim().isEmpty || _selected.isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                           content: Text(

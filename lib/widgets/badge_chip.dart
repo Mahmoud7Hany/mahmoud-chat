@@ -33,11 +33,9 @@ class BadgeChip extends StatelessWidget {
                 const Text('المزايا اللي بتديها:'),
                 ...badge.perks.entries
                     .where((e) => e.value)
-                    .map((e) => Text(
-                        '• ${_perkName(e.key)}')),
+                    .map((e) => Text('• ${_perkName(e.key)}')),
                 if (badge.extraMessageLimit > 0)
-                  Text(
-                      '• +${badge.extraMessageLimit} رسالة في الدقيقة'),
+                  Text('• +${badge.extraMessageLimit} رسالة في الدقيقة'),
                 if (badge.perks.values.every((v) => !v) &&
                     badge.extraMessageLimit == 0)
                   const Text('• شارة شرفية (من غير مزايا إضافية)'),
@@ -107,6 +105,58 @@ class BadgeChip extends StatelessWidget {
   }
 }
 
+/// لون الدور للعرض الفخم: ذهبي للأدمن، بنفسجي للمشرف.
+Color roleAccent(UserRole role) => role == UserRole.moderator
+    ? const Color(0xFF6A1B9A)
+    : const Color(0xFFB8860B);
+
+/// وسم مميز جنب اسم عضو الطاقم — بيخلي اسمه مختلف وشكله فخم
+/// عن باقي المستخدمين (تاج ذهبي للأدمن، درع بنفسجي للمشرف).
+class RoleTag extends StatelessWidget {
+  const RoleTag({super.key, required this.role, this.small = false});
+
+  final UserRole role;
+  final bool small;
+
+  @override
+  Widget build(BuildContext context) {
+    if (role == UserRole.user) return const SizedBox.shrink();
+    final color = roleAccent(role);
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: small ? 5 : 7,
+        vertical: small ? 1 : 2,
+      ),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.15),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color, width: 1.2),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            role == UserRole.moderator
+                ? Icons.shield
+                : Icons.admin_panel_settings,
+            size: small ? 11 : 13,
+            color: color,
+          ),
+          const SizedBox(width: 3),
+          Text(
+            staffTagLabel(role),
+            style: TextStyle(
+              fontSize: small ? 10 : 11,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// صف شارات مستخدم (بيظهر في قائمة المحادثات والبروفايل).
 class BadgeRow extends StatelessWidget {
   const BadgeRow({super.key, required this.badges, this.small = false});
@@ -120,8 +170,7 @@ class BadgeRow extends StatelessWidget {
     return Wrap(
       spacing: 4,
       runSpacing: 2,
-      children:
-          badges.map((b) => BadgeChip(badge: b, small: small)).toList(),
+      children: badges.map((b) => BadgeChip(badge: b, small: small)).toList(),
     );
   }
 }

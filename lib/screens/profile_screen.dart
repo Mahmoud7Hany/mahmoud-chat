@@ -96,13 +96,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
             children: [
               TextField(
                 controller: nameCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'الاسم'),
+                decoration: const InputDecoration(labelText: 'الاسم'),
               ),
               TextField(
                 controller: bioCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'النبذة / الحالة'),
+                decoration: const InputDecoration(labelText: 'النبذة / الحالة'),
               ),
               const SizedBox(height: 12),
               const Align(
@@ -167,14 +165,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
             TextField(
               controller: oldCtrl,
               obscureText: true,
-              decoration:
-                  const InputDecoration(labelText: 'كلمة السر الحالية'),
+              decoration: const InputDecoration(labelText: 'كلمة السر الحالية'),
             ),
             TextField(
               controller: newCtrl,
               obscureText: true,
-              decoration:
-                  const InputDecoration(labelText: 'كلمة السر الجديدة'),
+              decoration: const InputDecoration(labelText: 'كلمة السر الجديدة'),
             ),
           ],
         ),
@@ -215,8 +211,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         title: Text('الإبلاغ عن ${user.name}'),
         content: TextField(
           controller: reasonCtrl,
-          decoration:
-              const InputDecoration(labelText: 'سبب البلاغ'),
+          decoration: const InputDecoration(labelText: 'سبب البلاغ'),
           maxLines: 3,
         ),
         actions: [
@@ -251,8 +246,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final level = userLevel(_messagesCount);
     final badges = store.userBadges(user);
     final topBadge = store.topBadge(user);
-    final frameColor =
-        topBadge == null ? null : Color(topBadge.colorValue);
+    // إطار صورة البروفايل: المالك بإطار ذهبي فخم دايماً،
+    // وباقي المستخدمين بلون أعلى شارة عندهم.
+    final isOwner = user.role == UserRole.superAdmin;
+    final frameColor = isOwner
+        ? const Color(0xFFFFA000)
+        : topBadge == null
+            ? null
+            : Color(topBadge.colorValue);
     return AnimatedBuilder(
       animation: store,
       builder: (context, _) {
@@ -271,26 +272,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
           body: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              // البروفايل: صورة كبيرة بإطار مميز حسب أعلى شارة.
+              // البروفايل: صورة كبيرة بإطار مميز حسب أعلى شارة —
+              // والمالك بإطار ذهبي فخم وتاج ذهبي فوق الصورة.
               Center(
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: frameColor == null
-                        ? null
-                        : Border.all(color: frameColor, width: 4),
-                    boxShadow: topBadge?.nameStyle == 'gold'
-                        ? [
-                            BoxShadow(
-                              color: Colors.amber.withOpacity(0.6),
-                              blurRadius: 16,
-                              spreadRadius: 2,
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: UserAvatar(user: user, radius: 56),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: frameColor == null
+                            ? null
+                            : Border.all(color: frameColor, width: 4),
+                        boxShadow: topBadge?.nameStyle == 'gold' || isOwner
+                            ? [
+                                BoxShadow(
+                                  color: Colors.amber.withOpacity(0.6),
+                                  blurRadius: 16,
+                                  spreadRadius: 2,
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: UserAvatar(user: user, radius: 56),
+                    ),
+                    if (isOwner)
+                      Positioned(
+                        top: -10,
+                        right: -6,
+                        child: Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFA000),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                          ),
+                          child: const Icon(Icons.workspace_premium,
+                              color: Colors.white, size: 24),
+                        ),
+                      ),
+                  ],
                 ),
               ),
               const SizedBox(height: 12),
@@ -330,12 +352,56 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               const SizedBox(height: 8),
               Center(child: BadgeRow(badges: badges)),
+              // بانر فخم لطاقم الإدارة: المشرف والأدمن بيظهروا
+              // باسم وشكل مميزين عن باقي المستخدمين.
+              if (isStaffUser(user)) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: user.role == UserRole.moderator
+                          ? const [Color(0xFFF3E5F5), Color(0xFFE1BEE7)]
+                          : const [Color(0xFFFFF8E1), Color(0xFFFFECB3)],
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                    border:
+                        Border.all(color: roleAccent(user.role), width: 1.5),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        user.role == UserRole.moderator
+                            ? Icons.shield
+                            : Icons.admin_panel_settings,
+                        color: roleAccent(user.role),
+                        size: 28,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            RoleTag(role: user.role),
+                            const SizedBox(height: 4),
+                            Text(
+                              staffDescription(user.role),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
               // شارة المستوى (اضغط لشرحها).
               Center(
                 child: GestureDetector(
-                  onTap: () =>
-                      showLevelExplanation(context, level.tier),
+                  onTap: () => showLevelExplanation(context, level.tier),
                   child: Chip(
                     avatar: Text('⭐' * level.stars),
                     label: Text('${level.label} • مستوى ${level.tier}'),
@@ -381,21 +447,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               await Navigator.of(context).push(
                                 MaterialPageRoute(
                                   builder: (_) => ChatScreen(
-                                      store: store,
-                                      conversation: existing),
+                                      store: store, conversation: existing),
                                 ),
                               );
                               return;
                             }
-                            final result =
-                                await store.sendChatRequest(user.id);
+                            final result = await store.sendChatRequest(user.id);
                             if (!context.mounted) return;
                             final msg = switch (result) {
-                              'sent' =>
-                                '✅ طلب المراسلة اتبعت — استنى قبوله',
+                              'sent' => '✅ طلب المراسلة اتبعت — استنى قبوله',
                               'exists' => 'فيه طلب مراسلة بعتته قبل كده',
-                              'blocked' =>
-                                '🚫 المستخدم ده محظور عندك أو حظرك',
+                              'blocked' => '🚫 المستخدم ده محظور عندك أو حظرك',
                               'self' => 'مش هينفع تبعت لنفسك',
                               _ => 'حصلت مشكلة، جرّب تاني',
                             };
@@ -420,14 +482,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       child: OutlinedButton.icon(
                         onPressed: () async {
                           // حصانة الأدمن: محدش يقدر يحظر الأدمن إطلاقاً.
-                          final result =
-                              await store.blockUser(user.id);
+                          final result = await store.blockUser(user.id);
                           if (!context.mounted) return;
                           if (result == 'admin') {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text(
-                                    '⛔ لا يمكن حظر الأدمن'),
+                                content: Text('⛔ لا يمكن حظر الأدمن'),
                               ),
                             );
                             return;
@@ -446,8 +506,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: _reportUser,
-                        icon: const Icon(Icons.flag,
-                            color: Colors.red),
+                        icon: const Icon(Icons.flag, color: Colors.red),
                         label: const Text('الإبلاغ عنه'),
                       ),
                     ),
@@ -457,8 +516,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               if (_isMe) ...[
                 _sectionTitle('شاراتي'),
                 ListTile(
-                  leading: const Icon(Icons.emoji_events,
-                      color: Colors.amber),
+                  leading: const Icon(Icons.emoji_events, color: Colors.amber),
                   title: const Text('شاراتي والمزايا'),
                   subtitle: Text(
                       '${badges.length} شارة — اضغط عشان تشوف المقفول وشروطه'),
@@ -480,8 +538,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   },
                 ),
                 ListTile(
-                  leading: const Icon(Icons.palette,
-                      color: AppTheme.primary),
+                  leading: const Icon(Icons.palette, color: AppTheme.primary),
                   title: const Text('متجر الثيمات 🎨'),
                   subtitle: const Text('غيّر لون التطبيق وشكل الفقاعات'),
                   trailing: const Icon(Icons.chevron_left),
@@ -509,12 +566,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ListTile(
                   leading: const Icon(Icons.alternate_email),
                   title: Text('اسم المستخدم: @${store.me.username}'),
-                  subtitle: const Text(
-                      'اضغط لتغييره — الاسم لازم يكون فريد'),
+                  subtitle: const Text('اضغط لتغييره — الاسم لازم يكون فريد'),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () async {
-                    final ctrl =
-                        TextEditingController(text: store.me.username);
+                    final ctrl = TextEditingController(text: store.me.username);
                     final err = await showDialog<String?>(
                       context: context,
                       builder: (ctx) => AlertDialog(
@@ -533,8 +588,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                           ElevatedButton(
                             onPressed: () async {
-                              final e = await store
-                                  .changeUsername(ctrl.text.trim());
+                              final e =
+                                  await store.changeUsername(ctrl.text.trim());
                               if (ctx.mounted) {
                                 Navigator.of(ctx).pop(e);
                               }
@@ -548,8 +603,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     if (err == null) {
                       setState(() {});
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                            content: Text('✅ اسم المستخدم اتغير')),
+                        const SnackBar(content: Text('✅ اسم المستخدم اتغير')),
                       );
                     } else {
                       final suggestions =
@@ -566,8 +620,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   },
                 ),
                 ListTile(
-                  leading:
-                      const Icon(Icons.logout, color: Colors.red),
+                  leading: const Icon(Icons.logout, color: Colors.red),
                   title: const Text('تسجيل الخروج / تبديل مستخدم'),
                   subtitle: const Text('جرّب حساب تاني من الحسابات التجريبية'),
                   onTap: () async {
@@ -611,15 +664,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 ),
                 ...AppConstants.allFeatures.map((feature) {
-                  final enabled =
-                      store.hasFeature(store.me, feature);
+                  final enabled = store.hasFeature(store.me, feature);
                   return ListTile(
                     leading: Icon(
                       enabled ? Icons.lock_open : Icons.lock,
                       color: enabled ? Colors.green : Colors.grey,
                     ),
-                    title: Text(
-                        AppConstants.featureNames[feature] ?? feature),
+                    title: Text(AppConstants.featureNames[feature] ?? feature),
                     subtitle: Text(enabled
                         ? 'مفعّلة ✅'
                         : 'مقفولة 🔒 — اطلب التفعيل من الأدمن'),
@@ -632,11 +683,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 'لو سمحت فعّل لي ميزة "${AppConstants.featureNames[feature]}" عشان محتاجها.',
                               );
                               if (context.mounted) {
-                                ScaffoldMessenger.of(context)
-                                    .showSnackBar(
+                                ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
-                                    content: Text(
-                                        '✅ الطلب اتبعت للأدمن كتذكرة'),
+                                    content:
+                                        Text('✅ الطلب اتبعت للأدمن كتذكرة'),
                                   ),
                                 );
                               }
@@ -680,16 +730,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       title: Text(conv.title),
                       trailing: TextButton(
                         onPressed: () async {
-                          await store
-                              .toggleConversationArchive(conv.id);
+                          await store.toggleConversationArchive(conv.id);
                         },
                         child: const Text('إلغاء الأرشفة'),
                       ),
                       onTap: () async {
                         await Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (_) => ChatScreen(
-                                store: store, conversation: conv),
+                            builder: (_) =>
+                                ChatScreen(store: store, conversation: conv),
                           ),
                         );
                       },
@@ -697,8 +746,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   }),
                 _sectionTitle('خدمة العملاء والبلاغ'),
                 ListTile(
-                  leading: const Icon(Icons.support_agent,
-                      color: AppTheme.primary),
+                  leading:
+                      const Icon(Icons.support_agent, color: AppTheme.primary),
                   title: const Text('تواصل مع خدمة العملاء'),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () async {
@@ -710,8 +759,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   },
                 ),
                 ListTile(
-                  leading:
-                      const Icon(Icons.flag, color: Colors.red),
+                  leading: const Icon(Icons.flag, color: Colors.red),
                   title: const Text('الإبلاغ عن مشكلة عامة'),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () async {
@@ -723,9 +771,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     );
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                            content:
-                                Text('✅ البلاغ اتبعت للأدمن')),
+                        const SnackBar(content: Text('✅ البلاغ اتبعت للأدمن')),
                       );
                     }
                   },
@@ -780,8 +826,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       trailing: DropdownButton<String>(
         value: current,
         items: options.entries
-            .map((e) =>
-                DropdownMenuItem(value: e.key, child: Text(e.value)))
+            .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
             .toList(),
         onChanged: (v) {
           if (v != null) onChanged(v);

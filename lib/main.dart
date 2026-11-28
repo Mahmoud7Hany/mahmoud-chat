@@ -26,6 +26,7 @@ import 'screens/auth_screen.dart';
 import 'screens/banned_screen.dart';
 import 'screens/device_banned_screen.dart';
 import 'screens/forced_message_screen.dart';
+import 'screens/forced_notification_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/invite_gate_screen.dart';
 import 'screens/maintenance_screen.dart';
@@ -58,8 +59,7 @@ class ChatApp extends StatelessWidget {
           darkTheme: AppTheme.dark(
             primaryColor: store.effectiveThemeColor,
           ),
-          themeMode:
-              store.darkMode ? ThemeMode.dark : ThemeMode.light,
+          themeMode: store.darkMode ? ThemeMode.dark : ThemeMode.light,
           // عربي RTL من Flutter فقط (الـ HTML shell نفسه dir="ltr").
           locale: const Locale('ar'),
           supportedLocales: const [Locale('ar'), Locale('en')],
@@ -124,8 +124,8 @@ class _Root extends StatelessWidget {
         // 4) وضع الصيانة: كل المستخدمين العاديين يشوفوا شاشة صيانة
         // كاملة (السبب + الوقت المتوقع للرجوع) وما يقدروش يعملوا
         // أي حاجة — الأدمن بس اللي بيدخل ويشتغل أثناء الصيانة.
-        final isAdmin = me.role == UserRole.superAdmin ||
-            me.role == UserRole.admin;
+        final isAdmin =
+            me.role == UserRole.superAdmin || me.role == UserRole.admin;
         if (store.maintenanceMode && !isAdmin) {
           return MaintenanceScreen(store: store);
         }
@@ -134,6 +134,13 @@ class _Root extends StatelessWidget {
         final forced = store.pendingForcedMessage;
         if (forced != null) {
           return ForcedMessageScreen(store: store, message: forced);
+        }
+        // 5.5) إشعار إجباري معلّق: يطلع في نص الشاشة بملء الشاشة
+        // فوق أي حاجة مفتوحة لحد ما يقراه ويضغط "فهمت".
+        final forcedNotif = store.pendingForcedNotification;
+        if (forcedNotif != null) {
+          return ForcedNotificationScreen(
+              store: store, notification: forcedNotif);
         }
         // 6) الرئيسية.
         return HomeScreen(store: store);

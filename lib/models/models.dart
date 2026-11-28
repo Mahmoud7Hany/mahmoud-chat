@@ -60,7 +60,11 @@ class ChatUser {
     this.supportBlocked = false,
     // --- التوثيق والإخفاء وحظر المحادثات (تحكم دقيق من الأدمن) ---
     this.isVerified = false, // علامة التوثيق (صح زرقاء)
-    List<String>? blockedChatWithIds, // أشخاص ممنوع يكلمهم (حظر محادثة بين اتنين)
+    // --- إخفاء الأدمن الرئيسي لنفسه من قائمة المستخدمين ---
+    this.isHiddenFromUsers =
+        false, // true = الأدمن الرئيسي مخفي نفسه من القوائم
+    List<String>?
+        blockedChatWithIds, // أشخاص ممنوع يكلمهم (حظر محادثة بين اتنين)
     List<String>? hiddenSections, // أقسام مخفية عنه (مجموعات/دعم/...)
     // --- البروفايل الكامل ---
     this.bio = '', // نبذة/حالة
@@ -113,6 +117,7 @@ class ChatUser {
   DateTime? banUntil; // نهاية الحظر المؤقت، أو null للحظر الدائم
   bool supportBlocked; // الأدمن قفل عليه التواصل مع الدعم والاعتراض
   bool isVerified; // موثّق: علامة صح زرقاء جنب اسمه
+  bool isHiddenFromUsers; // الأدمن الرئيسي مخفي نفسه من قائمة المستخدمين
   List<String> blockedChatWithIds; // معرّفات أشخاص ممنوع يكلمهم
   List<String> hiddenSections; // مفاتيح أقسام مخفية عنه من لوحة الأدمن
   String bio; // نبذة/حالة قصيرة
@@ -129,7 +134,8 @@ class ChatUser {
   Map<String, bool> features; // المزايا المفعّلة ليه (صور/مجموعات/صوتي)
 
   /// أول حرف من الاسم (للأفاتار).
-  String get initial => name.isNotEmpty ? String.fromCharCode(name.runes.first) : '؟';
+  String get initial =>
+      name.isNotEmpty ? String.fromCharCode(name.runes.first) : '؟';
 
   /// هل الحظر لسه ساري دلوقتي؟ (بيخلص لوحده لما مدة الحظر المؤقت تعدّي).
   bool get isCurrentlyBanned {
@@ -154,6 +160,7 @@ class ChatUser {
         'banUntil': banUntil?.toIso8601String(),
         'supportBlocked': supportBlocked,
         'isVerified': isVerified,
+        'isHiddenFromUsers': isHiddenFromUsers,
         'blockedChatWithIds': blockedChatWithIds,
         'hiddenSections': hiddenSections,
         'bio': bio,
@@ -183,8 +190,8 @@ class ChatUser {
       isMuted: json['isMuted'] as bool? ?? false,
       username: json['username'] as String? ?? '',
       password: json['password'] as String? ?? '1234',
-      securityQuestion: json['securityQuestion'] as String? ??
-          'ما اسم أول مدرسة التحقت بها؟',
+      securityQuestion:
+          json['securityQuestion'] as String? ?? 'ما اسم أول مدرسة التحقت بها؟',
       securityAnswer: json['securityAnswer'] as String? ?? 'النيل',
       isBanned: json['isBanned'] as bool? ?? false,
       banReason: json['banReason'] as String?,
@@ -193,10 +200,10 @@ class ChatUser {
           ? DateTime.parse(json['banUntil'] as String)
           : null,
       isVerified: json['isVerified'] as bool? ?? false,
+      isHiddenFromUsers: json['isHiddenFromUsers'] as bool? ?? false,
       blockedChatWithIds:
           (json['blockedChatWithIds'] as List? ?? []).cast<String>(),
-      hiddenSections:
-          (json['hiddenSections'] as List? ?? []).cast<String>(),
+      hiddenSections: (json['hiddenSections'] as List? ?? []).cast<String>(),
       bio: json['bio'] as String? ?? '',
       joinedAt: json['joinedAt'] != null
           ? DateTime.parse(json['joinedAt'] as String)
@@ -205,8 +212,7 @@ class ChatUser {
       avatarColorValue: json['avatarColorValue'] as int?,
       whoCanSeePhoto: json['whoCanSeePhoto'] as String? ?? 'everyone',
       whoCanSeeStatus: json['whoCanSeeStatus'] as String? ?? 'everyone',
-      whoCanSeeLastSeen:
-          json['whoCanSeeLastSeen'] as String? ?? 'everyone',
+      whoCanSeeLastSeen: json['whoCanSeeLastSeen'] as String? ?? 'everyone',
       personalBlockedIds:
           (json['personalBlockedIds'] as List? ?? []).cast<String>(),
       badgeIds: (json['badgeIds'] as List? ?? []).cast<String>(),
@@ -245,8 +251,7 @@ class BanRecord {
   DateTime? unbannedAt; // إمتى اتفك الحظر (لو اتفك)
 
   /// وصف مدة الحظر للعرض.
-  String get durationLabel =>
-      bannedUntil == null ? 'حظر دائم' : 'حظر مؤقت';
+  String get durationLabel => bannedUntil == null ? 'حظر دائم' : 'حظر مؤقت';
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -254,8 +259,7 @@ class BanRecord {
         'userName': userName,
         'reason': reason,
         'bannedAt': bannedAt.toIso8601String(),
-        'bannedUntil':
-            bannedUntil?.toIso8601String(),
+        'bannedUntil': bannedUntil?.toIso8601String(),
         'bannedBy': bannedBy,
         'isActive': isActive,
         'unbannedAt': unbannedAt?.toIso8601String(),
@@ -534,6 +538,19 @@ class SupportTicket {
   String? assignedToName;
   String? category; // نوع التذكرة (مثلاً: اعتراض على الحظر)
 
+  /// المستخدم بعت رسالته ولسه مستني رد الدعم: مايبعتش رسالة تانية
+  /// في التذكرة دي لحد ما حد من المشرفين/المالك يرد عليه بنفسه.
+  /// (رد المساعد الذكي مش بيفتح الباب — لازم رد إنسان من الدعم).
+  bool get userWaitsForStaffReply {
+    if (status == TicketStatus.closed || status == TicketStatus.resolved) {
+      return false;
+    }
+    if (messages.isEmpty) return false;
+    final last = messages.last;
+    final staffReplied = last.fromSupport && last.senderId != 'ai';
+    return !staffReplied;
+  }
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'userId': userId,
@@ -573,6 +590,9 @@ class SupportTicket {
 }
 
 /// إشعار داخل التطبيق (بيظهر في صفحة الإشعارات وجرس الرئيسية).
+/// [targetUserId]: null = الإشعار للكل، أو معرّف مستخدم واحد بس
+/// اللي يشوفه. [isForced]: إشعار إجباري — يظهر في نص الشاشة
+/// بملء الشاشة فوق أي حاجة لحد ما المستخدم يقراه ويأكّد.
 class AppNotification {
   AppNotification({
     required this.id,
@@ -583,6 +603,8 @@ class AppNotification {
     this.kind = 'message', // message | read | ticket | system | badge | forced
     this.targetType, // 'conversation' | 'ticket' | 'badges' | 'forced' | null
     this.targetId, // معرّف المحادثة/التذكرة اللي الإشعار يودّي ليها
+    this.targetUserId, // null = للكل
+    this.isForced = false,
   });
 
   final String id;
@@ -593,6 +615,8 @@ class AppNotification {
   final String kind;
   final String? targetType;
   final String? targetId;
+  final String? targetUserId;
+  final bool isForced;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -603,6 +627,8 @@ class AppNotification {
         'kind': kind,
         'targetType': targetType,
         'targetId': targetId,
+        'targetUserId': targetUserId,
+        'isForced': isForced,
       };
 
   factory AppNotification.fromJson(Map<String, dynamic> json) {
@@ -615,6 +641,8 @@ class AppNotification {
       kind: json['kind'] as String? ?? 'message',
       targetType: json['targetType'] as String?,
       targetId: json['targetId'] as String?,
+      targetUserId: json['targetUserId'] as String?,
+      isForced: json['isForced'] as bool? ?? false,
     );
   }
 }
@@ -854,7 +882,8 @@ class ActivityLogEntry {
 }
 
 /// رسالة مجدولة: إعلان يتبعت تلقائياً في وقت معيّن (للكل أو لمستخدم محدد).
-class ScheduledMessage {  ScheduledMessage({
+class ScheduledMessage {
+  ScheduledMessage({
     required this.id,
     required this.text,
     this.targetUserId,
@@ -974,6 +1003,7 @@ class BadgeDef {
     );
   }
 }
+
 class InviteCode {
   InviteCode({
     required this.id,
@@ -1007,7 +1037,8 @@ class InviteCode {
   List<String> usedByNames;
 
   /// هل الكود لشخص واحد ولا لمجموعة؟ (حسب عدد الاستخدامات المسموح).
-  String get scopeLabel => maxUses <= 1 ? 'لشخص واحد' : 'لمجموعة (حتى $maxUses)';
+  String get scopeLabel =>
+      maxUses <= 1 ? 'لشخص واحد' : 'لمجموعة (حتى $maxUses)';
 
   /// هل الكود لسه صالح للاستخدام؟ (فعّال + ما خلصش + ما انتهاش تاريخه).
   bool get isUsable {
@@ -1054,8 +1085,7 @@ class InviteCode {
       expiresAt: json['expiresAt'] != null
           ? DateTime.parse(json['expiresAt'] as String)
           : null,
-      usedByNames:
-          (json['usedByNames'] as List? ?? []).cast<String>(),
+      usedByNames: (json['usedByNames'] as List? ?? []).cast<String>(),
     );
   }
 }
@@ -1068,8 +1098,7 @@ class PollOption {
   final String text;
   List<String> voterIds;
 
-  Map<String, dynamic> toJson() =>
-      {'text': text, 'voterIds': voterIds};
+  Map<String, dynamic> toJson() => {'text': text, 'voterIds': voterIds};
 
   factory PollOption.fromJson(Map<String, dynamic> json) {
     return PollOption(
@@ -1102,8 +1131,7 @@ class Poll {
   bool isClosed;
 
   /// إجمالي الأصوات.
-  int get totalVotes =>
-      options.fold(0, (sum, o) => sum + o.voterIds.length);
+  int get totalVotes => options.fold(0, (sum, o) => sum + o.voterIds.length);
 
   /// صوّت المستخدم ده على أي خيار؟ (رقم الخيار أو null).
   int? myVote(String userId) {
@@ -1186,8 +1214,7 @@ class ForcedMessage {
       targetUserName: json['targetUserName'] as String?,
       createdAt: DateTime.parse(json['createdAt'] as String),
       createdBy: json['createdBy'] as String,
-      acknowledgedBy:
-          (json['acknowledgedBy'] as List? ?? []).cast<String>(),
+      acknowledgedBy: (json['acknowledgedBy'] as List? ?? []).cast<String>(),
     );
   }
 }

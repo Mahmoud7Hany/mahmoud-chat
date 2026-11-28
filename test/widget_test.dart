@@ -19,8 +19,7 @@ ChatUser _user(String id, String name) => ChatUser(
 void main() {
   group('الكلمات المحظورة', () {
     test('رسالة فيها كلمة محظورة بتتمنع', () {
-      expect(
-          containsBlockedWord('دي رسالة فيها كلمة-سيئة', ['كلمة-سيئة']),
+      expect(containsBlockedWord('دي رسالة فيها كلمة-سيئة', ['كلمة-سيئة']),
           isTrue);
       expect(containsBlockedWord('رسالة نضيفة', ['كلمة-سيئة']), isFalse);
     });
@@ -40,8 +39,8 @@ void main() {
 
     test('حد الرسائل في الدقيقة', () {
       final now = DateTime.now();
-      final times = List.generate(
-          12, (i) => now.subtract(Duration(seconds: i * 2)));
+      final times =
+          List.generate(12, (i) => now.subtract(Duration(seconds: i * 2)));
       expect(countRecentMessages(times, 60, now), 12);
       expect(countRecentMessages(times, 5, now), greaterThanOrEqualTo(2));
     });
@@ -56,8 +55,7 @@ void main() {
     });
 
     test('الأدمن محصّن (isAdminUser)', () {
-      final admin = _user('a1', 'محمود')
-        ..role = UserRole.superAdmin;
+      final admin = _user('a1', 'محمود')..role = UserRole.superAdmin;
       expect(isAdminUser(admin), isTrue);
       expect(isAdminUser(_user('u1', 'أحمد')), isFalse);
     });
@@ -80,8 +78,7 @@ void main() {
     });
 
     test('حظر شخصي بين اتنين بيمنع المراسلة', () {
-      final me = _user('u1', 'أحمد')
-        ..personalBlockedIds = ['u2'];
+      final me = _user('u1', 'أحمد')..personalBlockedIds = ['u2'];
       expect(isPersonallyBlocked(me, _user('u2', 'عمر')), isTrue);
       expect(isPersonallyBlocked(me, _user('u3', 'سارة')), isFalse);
     });
@@ -106,11 +103,7 @@ void main() {
         title: 'شات تجريبي',
         memberIds: ['u1', 'u2'],
         messages: [
-          ChatMessage(
-              id: 'm1',
-              senderId: 'u1',
-              text: 'أهلاً',
-              time: day),
+          ChatMessage(id: 'm1', senderId: 'u1', text: 'أهلاً', time: day),
           ChatMessage(
               id: 'm2',
               senderId: 'u2',
@@ -132,8 +125,8 @@ void main() {
         to: DateTime(2026, 11, 28),
       );
       expect(byDay.length, 2);
-      final byQuery = filterArchiveMessages(
-          conversations: [conv], query: 'قديمة');
+      final byQuery =
+          filterArchiveMessages(conversations: [conv], query: 'قديمة');
       expect(byQuery.length, 1);
     });
   });
@@ -161,6 +154,58 @@ void main() {
     });
   });
 
+  group('المشرف المميز والإشعارات والإخفاء', () {
+    test('المشرف بيظهر أول القائمة باسم وشكل مميز', () {
+      final users = [
+        _user('u1', 'عادي'),
+        _user('s1', 'سارة')..role = UserRole.moderator,
+        _user('a1', 'محمود')..role = UserRole.superAdmin,
+      ];
+      final viewer = _user('me', 'أنا');
+      final visible = visibleUsersFor(users, viewer);
+      expect(visible.first.role, UserRole.superAdmin);
+      expect(visible[1].role, UserRole.moderator);
+      expect(isStaffUser(users[1]), isTrue);
+      expect(staffTagLabel(UserRole.moderator), contains('مشرف'));
+    });
+
+    test('الأدمن الرئيسي المخفي بيختفي عند العادي وبيظهر عند الطاقم', () {
+      final hidden = _user('a1', 'محمود')
+        ..role = UserRole.superAdmin
+        ..isHiddenFromUsers = true;
+      final normal = _user('u1', 'عادي');
+      final mod = _user('s1', 'سارة')..role = UserRole.moderator;
+      expect(
+          visibleUsersFor([hidden, normal], normal), isNot(contains(hidden)));
+      expect(visibleUsersFor([hidden, normal], mod), contains(hidden));
+      expect(visibleUsersFor([hidden, normal], hidden), contains(hidden));
+    });
+
+    test('الأدمن الرئيسي بس يقدر يخفي نفسه، والمشرف ما يقدرش يحذف إشعارات',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      // جهاز جديد: مفيش جلسة تلقائية — لازم الدخول بحساب.
+      expect(store.hasSession, isFalse);
+      // الدخول بحساب الأدمن الرئيسي (محمود) في البيانات التجريبية.
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      expect(store.me.role, UserRole.superAdmin);
+      await store.setHideFromUsers(true);
+      expect(store.me.isHiddenFromUsers, isTrue);
+      await store.setHideFromUsers(false);
+      expect(store.me.isHiddenFromUsers, isFalse);
+      // المشرف ما يقدرش يحذف إشعارات ولا يخفي نفسه.
+      store.currentUserId = 'sara';
+      expect(store.me.role, UserRole.moderator);
+      expect(await store.adminDeleteNotification('n_x'), isFalse);
+      expect(await store.adminClearAllNotifications(), isFalse);
+      await store.setHideFromUsers(true);
+      expect(store.me.isHiddenFromUsers, isFalse);
+    });
+  });
+
   group('التحديث الفوري في المخزن', () {
     test('تغيير إعداد يعمل notifyListeners فوراً', () async {
       SharedPreferences.setMockInitialValues({});
@@ -171,6 +216,91 @@ void main() {
       await store.setDarkMode(true);
       expect(notified, greaterThan(0));
       expect(store.darkMode, isTrue);
+    });
+  });
+
+  group('الدعم المقفول والإشعارات المستهدفة والإجبارية', () {
+    test('رسالة واحدة في التذكرة لحد ما الدعم يرد', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      // أحمد ينشئ تذكرة برسالة واحدة.
+      store.currentUserId = 'ahmed';
+      final ticket = await store.createTicket('مشكلة', 'التطبيق بيهنج');
+      expect(ticket.userWaitsForStaffReply, isTrue);
+      // محاولة تانية قبل رد الدعم بتترفض.
+      expect(await store.replyAsUser(ticket.id, 'رد تاني'), isFalse);
+      expect(ticket.messages.length, 1);
+      // المشرف يرد → الباب بيتفتح للمستخدم يرد مرة واحدة تانية.
+      store.currentUserId = 'sara';
+      expect(await store.replyToTicket(ticket.id, 'أهلاً بيك، جرب تقفل وتفتح'),
+          isTrue);
+      expect(ticket.userWaitsForStaffReply, isFalse);
+      // إشعار تلقائي وصل لصاحب التذكرة (أحمد) بنص الرد.
+      store.currentUserId = 'ahmed';
+      final notif = store.notificationsForMe
+          .firstWhere((n) => n.targetId == ticket.id && n.kind == 'ticket');
+      expect(notif.title, contains('رد عليك'));
+      expect(notif.body, contains('جرب تقفل وتفتح'));
+      expect(await store.replyAsUser(ticket.id, 'تمام، اتحلت'), isTrue);
+      expect(ticket.userWaitsForStaffReply, isTrue);
+    });
+
+    test('تذكرة الـ AI المحوّلة مقفولة لحد ما الدعم يرد', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      store.currentUserId = 'ahmed';
+      final ticket = await store.createTicketFromAi(
+        title: 'مشكلة عامة',
+        summary: 'ملخص المشكلة',
+        transcript: [
+          {'from': 'user', 'text': 'التطبيق بيهنج'},
+          {'from': 'ai', 'text': 'هحوّل مشكلتك للأدمن'},
+        ],
+      );
+      expect(ticket.status, TicketStatus.waitingAdmin);
+      expect(ticket.userWaitsForStaffReply, isTrue);
+      expect(await store.replyAsUser(ticket.id, 'لسه مستني'), isFalse);
+    });
+
+    test('إشعار لشخص واحد بس مش بيظهر لغيره، والإجباري بيطلع في نص الشاشة',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      // إشعار عادي لأحمد بس.
+      expect(
+          await store.sendNotification(
+            title: 'تنبيه ليك',
+            body: 'رسالة خاصة لأحمد',
+            targetUserId: 'ahmed',
+          ),
+          isTrue);
+      // إشعار إجباري للكل.
+      expect(
+          await store.sendNotification(
+            title: 'تنبيه مهم',
+            body: 'صيانة بعد ساعة',
+            forced: true,
+          ),
+          isTrue);
+      // محمود (المالك) بيشوف الإجباري بس، مش إشعار أحمد.
+      expect(
+          store.notificationsForMe.any((n) => n.title == 'تنبيه ليك'), isFalse);
+      expect(store.pendingForcedNotification?.title, 'تنبيه مهم');
+      // أحمد بيشوف الاتنين.
+      store.currentUserId = 'ahmed';
+      expect(
+          store.notificationsForMe.any((n) => n.title == 'تنبيه ليك'), isTrue);
+      expect(store.pendingForcedNotification?.title, 'تنبيه مهم');
+      await store
+          .dismissForcedNotification(store.pendingForcedNotification!.id);
+      expect(store.pendingForcedNotification, isNull);
+      // المستخدم العادي مايقدرش يبعت إشعارات.
+      expect(await store.sendNotification(title: 'x', body: 'y'), isFalse);
     });
   });
 }
