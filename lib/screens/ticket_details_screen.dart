@@ -78,7 +78,13 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
           body: Column(
             children: [
               // بانر رد الأدمن الأخير (للمستخدم): يظهر فوراً وبارزاً.
-              if (_isOwner && live.messages.any((m) => m.fromSupport))
+              // رد إنسان من الدعم بس — مش رد المساعد الذكي ولا رسايل
+              // النظام (تحويل/قفل)، عشان ميتعرضش كأنه رد.
+              if (_isOwner &&
+                  live.messages.any((m) =>
+                      m.fromSupport &&
+                      m.senderId != 'ai' &&
+                      m.senderId != 'system'))
                 Container(
                   width: double.infinity,
                   margin: const EdgeInsets.all(12),
@@ -102,12 +108,19 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                         ],
                       ),
                       const SizedBox(height: 4),
-                      Text(live.messages.lastWhere((m) => m.fromSupport).text),
+                      Text(live.messages
+                          .lastWhere((m) =>
+                              m.fromSupport &&
+                              m.senderId != 'ai' &&
+                              m.senderId != 'system')
+                          .text),
                     ],
                   ),
                 ),
-              // بانر التحويل: التذكرة اتحولت للمشرف/المالك ولسه مستنية الرد.
-              if (_isOwner && live.status == TicketStatus.waitingAdmin)
+              // بانر التحويل (لسه ما اتحولتش لحد): جاري تحويلك للدعم.
+              if (_isOwner &&
+                  live.status == TicketStatus.waitingAdmin &&
+                  live.assignedToId == null)
                 Container(
                   width: double.infinity,
                   margin: const EdgeInsets.all(12),
@@ -141,6 +154,60 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+              // بانر التحويل (اتحولت لشخص باسمه): جاري التحويل إلى
+              // فلان — في انتظار رده، وبيوصلك إشعار أول ما يرد.
+              if (_isOwner && live.waitsForAssigneeReply)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFFFD54F), Color(0xFFFFA000)],
+                      begin: Alignment.topRight,
+                      end: Alignment.bottomLeft,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      const Text('🤝', style: TextStyle(fontSize: 28)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '🔄 جاري التحويل إلى ${live.assignedToName}…',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 15),
+                            ),
+                            Text(
+                              '⏳ في انتظار رد ${live.assignedToName} — هيوصلك إشعار أول ما يرد عليك ✅',
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              // سبب إغلاق التذكرة (لو اتقفلت بسبب مكتوب).
+              if (live.closeReason != null)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.grey.shade300),
+                  ),
+                  child: Text(
+                    '🔒 سبب الإغلاق: ${live.closeReason}',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
               // بانر صاحب التذكرة محظور (للأدمن): السبب والمدة + أزرار القرار.
@@ -354,8 +421,32 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
               ),
               if (live.status != TicketStatus.closed) ...[
                 if (_isStaff) _staffActions(context, live),
+                // الدعم قفل المحادثة على المستخدم: بانر واضح بدل صندوق الكتابة.
+                if (!_isStaff && _isOwner && live.chatLockedForUser)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.all(12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.red),
+                    ),
+                    child: const Row(
+                      children: [
+                        Text('🔒', style: TextStyle(fontSize: 24)),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'الدعم قفل المحادثة — مش هتقدر تبعت رسايل تاني في التذكرة دي لحد ما يفتحها.',
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
                 // المستخدم مستني رد الدعم: بانر واضح بدل صندوق الكتابة.
-                if (userLocked)
+                else if (userLocked)
                   Container(
                     width: double.infinity,
                     margin: const EdgeInsets.all(12),
@@ -410,7 +501,7 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
                                         content: Text(
-                                            '⏳ لسه مستني رد الدعم — مش هتقدر تبعت تاني لحد ما يرد عليك')),
+                                            '⏳ مش هتقدر تبعت دلوقتي — المحادثة مقفولة أو لسه مستني رد الدعم')),
                                   );
                                 }
                               }
@@ -437,27 +528,39 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
   Widget _staffActions(BuildContext context, SupportTicket live) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Row(
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
         children: [
           OutlinedButton.icon(
             onPressed: () async {
-              final mods = store.users
-                  .where((u) => u.role == UserRole.moderator)
+              // التحويل للمالك والأدمن والمشرفين (من غير نفسك).
+              final staff = store.users
+                  .where((u) =>
+                      (u.role == UserRole.superAdmin ||
+                          u.role == UserRole.admin ||
+                          u.role == UserRole.moderator) &&
+                      u.id != store.currentUserId)
                   .toList();
-              if (mods.isEmpty) {
+              if (staff.isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('مفيش مشرفين متاحين')),
+                  const SnackBar(content: Text('مفيش حد من الدعم متاح')),
                 );
                 return;
               }
+              String roleLabel(UserRole r) => switch (r) {
+                    UserRole.superAdmin => '👑 مالك التطبيق',
+                    UserRole.admin => '🛡️ أدمن',
+                    _ => '⭐ مشرف',
+                  };
               final picked = await showDialog<String>(
                 context: context,
                 builder: (ctx) => SimpleDialog(
-                  title: const Text('حوّل التذكرة لمشرف'),
-                  children: mods
+                  title: const Text('حوّل التذكرة لـ...'),
+                  children: staff
                       .map((m) => SimpleDialogOption(
                             onPressed: () => Navigator.of(ctx).pop(m.id),
-                            child: Text(m.name),
+                            child: Text('${m.name} — ${roleLabel(m.role)}'),
                           ))
                       .toList(),
                 ),
@@ -467,16 +570,61 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
               }
             },
             icon: const Icon(Icons.person_add),
-            label: const Text('تحويل لمشرف'),
+            label: const Text('تحويل لمشرف/مالك'),
           ),
-          const SizedBox(width: 8),
           OutlinedButton.icon(
             onPressed: () async {
-              await store.closeTicket(live.id);
-              if (context.mounted) Navigator.of(context).pop();
+              final reasonCtrl = TextEditingController();
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('قفل التذكرة 🔒'),
+                  content: TextField(
+                    controller: reasonCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'سبب القفل (هيوصل للمستخدم)',
+                      hintText: 'مثال: تم حل المشكلة وتفعيل الميزة ✅',
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(false),
+                      child: const Text('إلغاء'),
+                    ),
+                    ElevatedButton(
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                      child: const Text('قفل التذكرة ✅'),
+                    ),
+                  ],
+                ),
+              );
+              if (ok == true) {
+                await store.closeTicket(live.id, reason: reasonCtrl.text);
+                if (context.mounted) Navigator.of(context).pop();
+              }
             },
             icon: const Icon(Icons.check),
             label: const Text('قفل بعد الحل'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final ok = await store.setTicketChatLocked(
+                  live.id, !live.chatLockedForUser);
+              if (context.mounted && ok) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(live.chatLockedForUser
+                        ? '🔓 تم فتح المحادثة للمستخدم'
+                        : '🔒 تم قفل المحادثة على المستخدم'),
+                  ),
+                );
+              }
+            },
+            icon: Icon(
+                live.chatLockedForUser ? Icons.lock_open : Icons.lock),
+            label: Text(
+                live.chatLockedForUser ? 'فتح المحادثة 🔓' : 'قفل المحادثة 🔒'),
           ),
           const SizedBox(width: 8),
           if (ownerBannedFor(live))

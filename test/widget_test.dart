@@ -1710,6 +1710,28 @@ void main() {
       expect(find.text('إرسال الصور 🖼️'), findsOneWidget);
     });
 
+    testWidgets('أزرار كارت الشارة نصها باين في الثيم الفاتح (مش أبيض على أبيض)',
+        (tester) async {
+      final store = await loggedInStore('mahmoud', 'admin123');
+      await openAdminSection(tester, store, 'الشارات');
+      // كروت الشارات تحت النموذج في قايمة Lazy — سكرول لحد ما
+      // زرار المنح يتبني.
+      for (var i = 0;
+          i < 10 && find.text('منح لمستخدم').evaluate().isEmpty;
+          i++) {
+        await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('منح لمستخدم'), findsWidgets);
+      // في الثيم الفاتح لون النص لازم يكون غامق مش أبيض،
+      // وإلا الزرار بيبقى فاضي شكله (أبيض على كارت فاتح).
+      for (final label in ['منح لمستخدم', 'سحب من مستخدم', 'تعديل ✏️']) {
+        final text = tester.widget<Text>(find.text(label).first);
+        expect(text.style?.color, isNot(Colors.white),
+            reason: 'زرار $label نصه أبيض فمش باين في الثيم الفاتح');
+      }
+    });
+
     testWidgets('أ4: المشرف مش شايف خيار البث ولا الإجباري في نموذج الإشعارات',
         (tester) async {
       final store = await loggedInStore('sara', '1234');
@@ -2066,6 +2088,185 @@ void main() {
       expect(find.text('المزايا'), findsNothing);
     });
   });
+
+  group('v1.3.2: التحويل والذكاء الاصطناعي والشارات', () {
+    test('المساعد بيحوّل لأي صيغة بتطلب الأدمن (مش بس "كلّم الأدمن")', () {
+      for (final phrase in [
+        'لسه محتاج الادمن',
+        'محتاج الأدمن',
+        'عايز الادمن',
+        'عاوز الادمن',
+        'كلم الأدمن',
+        'حولني لحد',
+        'عايز حد يرد',
+      ]) {
+        expect(SupportAi.answer(phrase).escalate, isTrue,
+            reason: 'المفروض يحوّل: $phrase');
+      }
+      // سؤال عادي عن كلمة السر بيجاوب من غير تحويل.
+      final pw = SupportAi.answer('نسيت كلمة السر');
+      expect(pw.escalate, isFalse);
+      expect(pw.solved, isTrue);
+    });
+
+    test('التحويل للمالك: رسالة تحويل + بانر بالاسم + إشعارات', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      // أحمد ينشئ تذكرة.
+      store.currentUserId = 'ahmed';
+      final ticket = await store.createTicket('طلب ميزة', 'عايز أبعت صور');
+      // المالك يحوّلها لنفسه (قبل كده كان مرفوض).
+      store.currentUserId = 'me';
+      expect(await store.assignTicket(ticket.id, 'me'), isTrue);
+      expect(ticket.assignedToId, 'me');
+      expect(ticket.assignedToName, contains('محمود'));
+      expect(ticket.assignedAt, isNotNull);
+      expect(ticket.waitsForAssigneeReply, isTrue);
+      expect(
+          ticket.messages.any((m) => m.text.contains('تم تحويل التذكرة إلى')),
+          isTrue);
+      // رسالة التحويل مش بتفتح الكتابة للمستخدم (لسه مستني رد إنسان).
+      expect(ticket.userWaitsForStaffReply, isTrue);
+      // إشعار للمحوَّل إليه (المالك) + إشعار لصاحب التذكرة باسمه.
+      final toOwner = store.notifications
+          .where((n) => n.targetUserId == 'me' && n.targetId == ticket.id);
+      expect(toOwner.any((n) => n.title.contains('محوّلة إليك')), isTrue);
+      final toUser = store.notifications
+          .where((n) => n.targetUserId == 'ahmed' && n.targetId == ticket.id);
+      expect(toUser.any((n) => n.title.contains('اتحولت إلى')), isTrue);
+      // رد المالك بيقفل بانر «في انتظار الرد» وبيفتح الكتابة لأحمد.
+      expect(await store.replyToTicket(ticket.id, 'تمام، هفعّلها لك'),
+          isTrue);
+      expect(ticket.waitsForAssigneeReply, isFalse);
+      expect(ticket.userWaitsForStaffReply, isFalse);
+    });
+
+    test('قفل التذكرة بسبب بيوصل للمستخدم مع السبب', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      store.currentUserId = 'ahmed';
+      final ticket = await store.createTicket('مشكلة', 'التطبيق بيهنج');
+      store.currentUserId = 'sara';
+      expect(
+          await store.closeTicket(ticket.id, reason: 'اتحلت من الدعم ✅'),
+          isTrue);
+      expect(ticket.closeReason, 'اتحلت من الدعم ✅');
+      expect(ticket.status, TicketStatus.closed);
+      store.currentUserId = 'ahmed';
+      final notif = store.notificationsForMe.firstWhere((n) =>
+          n.targetId == ticket.id && n.title.contains('تم إغلاق'));
+      expect(notif.body, contains('اتحلت من الدعم'));
+    });
+
+    test('قفل محادثة التذكرة بيمنع المستخدم والفتح بيرجّعها', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      store.currentUserId = 'ahmed';
+      final ticket = await store.createTicket('مشكلة', 'التطبيق بيهنج');
+      store.currentUserId = 'sara';
+      expect(await store.replyToTicket(ticket.id, 'أهلاً بيك'), isTrue);
+      // الدعم يقفل المحادثة على المستخدم.
+      expect(await store.setTicketChatLocked(ticket.id, true), isTrue);
+      expect(ticket.chatLockedForUser, isTrue);
+      store.currentUserId = 'ahmed';
+      expect(await store.replyAsUser(ticket.id, 'لسه عندي سؤال'), isFalse);
+      // الدعم يفتحها تاني.
+      store.currentUserId = 'sara';
+      expect(await store.setTicketChatLocked(ticket.id, false), isTrue);
+      store.currentUserId = 'ahmed';
+      expect(await store.replyAsUser(ticket.id, 'لسه عندي سؤال'), isTrue);
+    });
+
+    test('رد المستخدم على التذكرة بيوصل للطاقم كإشعار', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      store.currentUserId = 'ahmed';
+      final ticket = await store.createTicket('مشكلة', 'التطبيق بيهنج');
+      store.currentUserId = 'sara';
+      expect(await store.replyToTicket(ticket.id, 'جرب تقفل وتفتح'), isTrue);
+      store.currentUserId = 'ahmed';
+      expect(await store.replyAsUser(ticket.id, 'تمام، اتحلت'), isTrue);
+      // إشعار للطاقم (إشعارات الإدارة) إن المستخدم رد.
+      store.currentUserId = 'sara';
+      final staffNotif = store.staffNotificationsForMe.where((n) =>
+          n.targetId == ticket.id && n.title.contains('رد على التذكرة'));
+      expect(staffNotif.isNotEmpty, isTrue);
+    });
+
+    test('تحويل المساعد الذكي بيوصّل إشعار للطاقم كمان', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      store.currentUserId = 'ahmed';
+      final ticket = await store.createTicketFromAi(
+        title: 'نسيت كلمة السر',
+        summary: 'ملخص: نسيت كلمة السر',
+        transcript: [
+          {'from': 'user', 'text': 'نسيت كلمة السر'},
+        ],
+      );
+      expect(ticket.status, TicketStatus.waitingAdmin);
+      final staffNotif = store.notifications
+          .where((n) => n.targetId == ticket.id && n.category == 'staff');
+      expect(staffNotif.isNotEmpty, isTrue);
+      // المستخدم بيستنى رد الدعم ولسه مقدرش يبعت تاني.
+      expect(ticket.userWaitsForStaffReply, isTrue);
+    });
+
+    test('الشارة بتفتح مزاياها حتى لو الميزة مقفولة عامة', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      store.currentUserId = 'me';
+      await store.grantBadge('ahmed', 'b_gold');
+      // الأدمن قفل إنشاء المجموعات على الكل — والشارة الذهبية
+      // بتفتحها لحاملها، لكن شارة «قديم العضوية» (اللي عند عمر)
+      // مبتفتحهاش.
+      await store.setGlobalFeature(AppConstants.featureGroups, false);
+      final ahmed = store.userById('ahmed');
+      expect(store.hasFeature(ahmed, AppConstants.featureGroups), isTrue);
+      // اللي معندوش شارة بتفتح الميزة لسه مقفولة عليه.
+      final omar = store.userById('omar');
+      expect(store.hasFeature(omar, AppConstants.featureGroups), isFalse);
+    });
+
+    test('إشعار الشارة بيوصل للمستهدف حتى لو الحالي قافل الإشعارات',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      store.currentUserId = 'me';
+      await store.setNotificationsEnabled(false);
+      await store.grantBadge('ahmed', 'b_gold');
+      final badgeNotif = store.notifications
+          .where((n) => n.targetUserId == 'ahmed' && n.kind == 'badge');
+      expect(badgeNotif.isNotEmpty, isTrue);
+      expect(badgeNotif.first.title, contains('الذهبي'));
+    });
+
+    test('حقول التذكرة الجديدة بتتحفظ وتترجع من JSON', () {
+      final t = SupportTicket(
+        id: 't1',
+        userId: 'ahmed',
+        userName: 'أحمد',
+        title: 'اختبار',
+        createdAt: DateTime(2026, 11, 28),
+        closeReason: 'اتحلت',
+        chatLockedForUser: true,
+        assignedAt: DateTime(2026, 11, 28, 10),
+      );
+      final back = SupportTicket.fromJson(t.toJson());
+      expect(back.closeReason, 'اتحلت');
+      expect(back.chatLockedForUser, isTrue);
+      expect(back.assignedAt, DateTime(2026, 11, 28, 10));
+    });
+
+  });
+
 }
 
 

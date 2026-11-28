@@ -618,8 +618,11 @@ class _Dashboard extends StatelessWidget {
                   children: [
                     Text(
                       'أهلاً يا ${me.name} 👋',
-                      style: TextStyle(
-                        color: _txtC(context),
+                      style: const TextStyle(
+                        // الهيرو خلفيته داكنة دايماً — النص أبيض ثابت
+                        // في الثيم الفاتح والداكن (قبل كده كان لون
+                        // الثيم الداكن على خلفية داكنة فمش باين).
+                        color: Colors.white,
                         fontSize: 19,
                         fontWeight: FontWeight.bold,
                       ),
@@ -649,8 +652,8 @@ class _Dashboard extends StatelessWidget {
                         Flexible(
                           child: Text(
                             _arabicDate(DateTime.now()),
-                            style: TextStyle(
-                              color: _mutC(context),
+                            style: const TextStyle(
+                              color: Colors.white70,
                               fontSize: 11,
                             ),
                           ),
@@ -686,7 +689,7 @@ class _Dashboard extends StatelessWidget {
                   maintenance
                       ? 'وضع الصيانة شغال 🔧'
                       : 'النظام شغال ✅ • كل حاجة تمام',
-                  style: TextStyle(color: _txtC(context), fontSize: 12),
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
                 ),
               ],
             ),
@@ -936,26 +939,26 @@ class _Dashboard extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(
-          height: 44,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            itemCount: actions.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
-            itemBuilder: (context, i) {
-              final a = actions[i];
-              return ActionChip(
-                avatar: Icon(a.icon, size: 16, color: _gold),
-                label: Text(
-                  a.label,
-                  style: TextStyle(color: _txtC(context)),
+        // Wrap بدل ListView أفقي — كل الإجراءات باينة على
+        // الموبايل من غير ما يتقص آخرها برّه الشاشة.
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final a in actions)
+                ActionChip(
+                  avatar: Icon(a.icon, size: 16, color: _gold),
+                  label: Text(
+                    a.label,
+                    style: TextStyle(color: _txtC(context)),
+                  ),
+                  backgroundColor: _cardC(context),
+                  side: BorderSide(color: _gold.withOpacity(0.4)),
+                  onPressed: () => onOpen(a.tab),
                 ),
-                backgroundColor: _cardC(context),
-                side: BorderSide(color: _gold.withOpacity(0.4)),
-                onPressed: () => onOpen(a.tab),
-              );
-            },
+            ],
           ),
         ),
       ],
@@ -1051,8 +1054,9 @@ class _SectionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return GestureDetector(
       onTap: onTap,
+      behavior: HitTestBehavior.opaque,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         child: Row(
@@ -1367,9 +1371,9 @@ class _AdminAssistantCard extends StatelessWidget {
                         onPressed: () async {
                           await store.banFromGlobal(topReported.first.key);
                         },
-                        child: const Text(
+                        child: Text(
                           'حظر من العالمي بس',
-                          style: TextStyle(color: Colors.white),
+                          style: TextStyle(color: _txtC(context)),
                         ),
                       ),
                     ],
@@ -1574,8 +1578,8 @@ class _UsersTabState extends State<_UsersTab> {
                   if (store.isDeviceCurrentlyBanned)
                     OutlinedButton(
                       onPressed: () => store.unbanDevice(),
-                      child: const Text('فك حظر الجهاز',
-                          style: TextStyle(color: Colors.white)),
+                      child: Text('فك حظر الجهاز',
+                          style: TextStyle(color: _txtC(context))),
                     ),
                 ],
               ),
@@ -2154,8 +2158,8 @@ class _UsersTabState extends State<_UsersTab> {
                                 Navigator.of(ctx).pop();
                               }
                             },
-                            child: const Text('فك حظر الجهاز',
-                                style: TextStyle(color: Colors.white)),
+                            child: Text('فك حظر الجهاز',
+                                style: TextStyle(color: _txtC(context))),
                           ),
                         ],
                       );
@@ -2536,50 +2540,83 @@ class _TicketsTab extends StatelessWidget {
         child: Text('مفيش تذاكر دلوقتي.', style: TextStyle(color: _mutC(context))),
       );
     }
-    return ListView.builder(
+    // التذاكر المحوّلة ليّا أنا بالذات (مفتوحة) بتظهر في قسم
+    // لوحدها فوق — عشان المحوَّل إليه يشوف طلبه ويرد عليه أو
+    // يمنح الميزة أو يقفلها بسبب، من غير ما يدوّر في القايمة.
+    final mine = tickets
+        .where((t) =>
+            t.assignedToId == store.currentUserId &&
+            t.status != TicketStatus.closed)
+        .toList();
+    final rest = tickets.where((t) => !mine.contains(t)).toList();
+    return ListView(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: tickets.length,
-      itemBuilder: (context, index) {
-        final t = tickets[index];
-        final owner = store.userById(t.userId);
-        return Card(
-          color: _cardC(context),
-          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: ListTile(
-            leading: CircleAvatar(
-              backgroundColor: t.category == 'اعتراض على الحظر'
-                  ? Colors.red
-                  : t.category == 'طلب ميزة'
-                      ? Colors.amber
-                      : _gold,
-              child: Icon(
-                t.category == 'اعتراض على الحظر'
-                    ? Icons.block
-                    : t.category == 'طلب ميزة'
-                        ? Icons.lock_open
-                        : Icons.support_agent,
-                color: Colors.black,
-              ),
+      children: [
+        if (mine.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 4, 16, 6),
+            child: Text(
+              '📥 محوّلة إليّ — مستنية ردك',
+              style: TextStyle(
+                  fontSize: 16, fontWeight: FontWeight.bold, color: _gold),
             ),
-            title: Text(t.title, style: TextStyle(color: _txtC(context))),
-            subtitle: Text(
-              '${t.userName} • ${ticketStatusLabel(t.status)}'
-              '${t.category != null ? ' • ${t.category}' : ''}'
-              '${owner.isCurrentlyBanned ? ' • 🚫 صاحبها محظور' : ''}'
-              '${t.assignedToName != null ? ' • عند: ${t.assignedToName}' : ''}',
-              style: TextStyle(color: _mutC(context)),
-            ),
-            trailing: const Icon(Icons.chevron_left, color: _gold),
-            onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => TicketDetailsScreen(store: store, ticket: t),
-                ),
-              );
-            },
           ),
-        );
-      },
+          for (final t in mine) _ticketCard(context, t),
+        ],
+        if (rest.isNotEmpty && mine.isNotEmpty)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, 6),
+            child: Text(
+              'كل التذاكر',
+              style: TextStyle(
+                  fontSize: 16, fontWeight: FontWeight.bold, color: _gold),
+            ),
+          ),
+        for (final t in rest) _ticketCard(context, t),
+      ],
+    );
+  }
+
+  /// كارت تذكرة واحدة: عنوانها وصاحبها وحالتها وتصنيفها
+  /// واسم اللي اتحولت له (لو متحولة).
+  Widget _ticketCard(BuildContext context, SupportTicket t) {
+    final owner = store.userById(t.userId);
+    return Card(
+      color: _cardC(context),
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: t.category == 'اعتراض على الحظر'
+              ? Colors.red
+              : t.category == 'طلب ميزة'
+                  ? Colors.amber
+                  : _gold,
+          child: Icon(
+            t.category == 'اعتراض على الحظر'
+                ? Icons.block
+                : t.category == 'طلب ميزة'
+                    ? Icons.lock_open
+                    : Icons.support_agent,
+            color: Colors.black,
+          ),
+        ),
+        title: Text(t.title, style: TextStyle(color: _txtC(context))),
+        subtitle: Text(
+          '${t.userName} • ${ticketStatusLabel(t.status)}'
+          '${t.category != null ? ' • ${t.category}' : ''}'
+          '${owner.isCurrentlyBanned ? ' • 🚫 صاحبها محظور' : ''}'
+          '${t.assignedToName != null ? ' • عند: ${t.assignedToName}' : ''}',
+          style: TextStyle(color: _mutC(context)),
+        ),
+        trailing: const Icon(Icons.chevron_left, color: _gold),
+        onTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => TicketDetailsScreen(store: store, ticket: t),
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -2854,8 +2891,8 @@ class _ReportsTab extends StatelessWidget {
                             await store.banFromGlobal(r.targetUserId);
                           });
                         },
-                        child: const Text('حظر من العالمي',
-                            style: TextStyle(color: Colors.white)),
+                        child: Text('حظر من العالمي',
+                            style: TextStyle(color: _txtC(context))),
                       ),
                     if (r.targetType == 'user') const SizedBox(width: 6),
                     TextButton(
@@ -4070,8 +4107,8 @@ class _BadgesTabState extends State<_BadgesTab> {
                     Expanded(
                       child: OutlinedButton(
                         onPressed: _resetBadgeForm,
-                        child: const Text('إلغاء التعديل',
-                            style: TextStyle(color: Colors.white)),
+                        child: Text('إلغاء التعديل',
+                            style: TextStyle(color: _txtC(context))),
                       ),
                     ),
                   ],
@@ -4117,8 +4154,8 @@ class _BadgesTabState extends State<_BadgesTab> {
                             await store.grantBadge(userId, b.id);
                           }
                         },
-                        child: const Text('منح لمستخدم',
-                            style: TextStyle(color: Colors.white)),
+                        child: Text('منح لمستخدم',
+                            style: TextStyle(color: _txtC(context))),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -4147,8 +4184,8 @@ class _BadgesTabState extends State<_BadgesTab> {
                             await store.revokeBadge(userId, b.id);
                           }
                         },
-                        child: const Text('سحب من مستخدم',
-                            style: TextStyle(color: Colors.white)),
+                        child: Text('سحب من مستخدم',
+                            style: TextStyle(color: _txtC(context))),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -4157,8 +4194,8 @@ class _BadgesTabState extends State<_BadgesTab> {
                         // تعديل الشارة: بيملى النموذج اللي فوق ببياناتها
                         // والحفظ بيكون بـ updateBadge (نفس المعرّف).
                         onPressed: () => _fillBadgeForm(b),
-                        child: const Text('تعديل ✏️',
-                            style: TextStyle(color: Colors.white)),
+                        child: Text('تعديل ✏️',
+                            style: TextStyle(color: _txtC(context))),
                       ),
                     ),
                     IconButton(
@@ -5562,8 +5599,8 @@ class _ScheduleTabState extends State<_ScheduleTab> {
                   if (store.scheduledMaintenanceStart != null)
                     OutlinedButton(
                       onPressed: () => store.cancelScheduledMaintenance(),
-                      child: const Text('إلغاء الصيانة المجدولة',
-                          style: TextStyle(color: Colors.white)),
+                      child: Text('إلغاء الصيانة المجدولة',
+                          style: TextStyle(color: _txtC(context))),
                     ),
                 ],
               ),
@@ -6275,8 +6312,8 @@ class _SettingsTabState extends State<_SettingsTab> {
                           }
                         }
                       },
-                      child: const Text('استرجاع نسخة',
-                          style: TextStyle(color: Colors.white)),
+                      child: Text('استرجاع نسخة',
+                          style: TextStyle(color: _txtC(context))),
                     ),
                   ),
                 ],

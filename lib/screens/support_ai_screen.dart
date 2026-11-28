@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import '../core/app_theme.dart';
 import '../data/chat_store.dart';
 import '../data/support_ai.dart';
+import '../models/models.dart';
+import 'ticket_details_screen.dart';
 
 /// شاشة المساعد الذكي: محادثة محلية (قواعد جاهزة من غير إنترنت)
 /// بتجمع مشكلة المستخدم خطوة بخطوة، بتجاوب على الأسئلة الشائعة،
@@ -42,6 +44,7 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
       false; // المساعد قال إن الحل موجود — نعرض أزرار القفل/التحويل
   bool _done = false; // خلصنا (اتقفلت أو اتحولت)
   bool _transferring = false; // جاري التحويل للمشرف/المالك — كارت مميز
+  SupportTicket? _createdTicket; // التذكرة اللي اتعملت من التحويل
 
   ChatStore get store => widget.store;
 
@@ -97,7 +100,7 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
             'مدة الحظر: ${me.banUntil == null ? 'دائم' : 'حتى ${me.banUntil!.day}/${me.banUntil!.month}/${me.banUntil!.year}'}\n'
             '$summary'
         : summary;
-    await store.createTicketFromAi(
+    final created = await store.createTicketFromAi(
       title: widget.banAppeal
           ? 'اعتراض على الحظر: ${firstUser.length > 30 ? '${firstUser.substring(0, 30)}...' : firstUser}'
           : firstUser.length > 40
@@ -107,6 +110,7 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
       transcript: _chat,
       category: widget.banAppeal ? 'اعتراض على الحظر' : null,
     );
+    _createdTicket = created;
     // وقفة قصيرة عشان المستخدم يشوف كارت «جاري التحويل» بشكل كويس.
     await Future<void>.delayed(const Duration(milliseconds: 1200));
     if (!mounted) return;
@@ -330,12 +334,37 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
           if (_done)
             Padding(
               padding: const EdgeInsets.all(16),
-              child: SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('رجوع'),
-                ),
+              child: Column(
+                children: [
+                  // بعد التحويل: زرار يفتح التذكرة نفسها عشان
+                  // المستخدم يشوف «جاري التحويل» وحالة الرد بنفسه.
+                  if (_createdTicket != null)
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => TicketDetailsScreen(
+                                store: store,
+                                ticket: _createdTicket!,
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.confirmation_number),
+                        label: const Text('شوف التذكرة 🎫'),
+                      ),
+                    ),
+                  if (_createdTicket != null) const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('رجوع'),
+                    ),
+                  ),
+                ],
               ),
             ),
         ],

@@ -750,6 +750,9 @@ class SupportTicket {
     this.assignedToName,
     this.category, // نوع التذكرة: "اعتراض على الحظر"، "مشكلة عامة"... إلخ
     this.featureRequestId, // طلب ميزة مرتبط (لو التذكرة دي طلب تفعيل ميزة)
+    this.closeReason, // سبب قفل التذكرة (بيظهر للمستخدم مع قرار القفل)
+    this.chatLockedForUser = false, // الدعم قفل الكتابة على المستخدم في التذكرة دي
+    this.assignedAt, // وقت تحويل التذكرة لشخص من الدعم
   }) : messages = messages ?? [];
 
   final String id;
@@ -765,6 +768,9 @@ class SupportTicket {
   String? assignedToName;
   String? category; // نوع التذكرة (مثلاً: اعتراض على الحظر)
   String? featureRequestId; // id طلب الميزة المرتبط (إن وُجد)
+  String? closeReason; // سبب قفل التذكرة (بيظهر للمستخدم مع قرار القفل)
+  bool chatLockedForUser; // الدعم قفل الكتابة على المستخدم في التذكرة دي
+  DateTime? assignedAt; // وقت تحويل التذكرة لشخص من الدعم
 
   /// المستخدم بعت رسالته ولسه مستني رد الدعم: مايبعتش رسالة تانية
   /// في التذكرة دي لحد ما حد من المشرفين/المالك يرد عليه بنفسه.
@@ -774,9 +780,34 @@ class SupportTicket {
       return false;
     }
     if (messages.isEmpty) return false;
-    final last = messages.last;
+    // آخر رسالة "حقيقية" (من المستخدم أو من إنسان في الدعم أو من
+    // المساعد) — رسايل النظام (تحويل/قفل/فتح) بتتجاهل، عشان
+    // قفل/فتح المحادثة ما يغيّرش حالة الانتظار لوحده.
+    final last = messages.lastWhere(
+      (m) => m.senderId != 'system',
+      orElse: () => messages.last,
+    );
+    // رد إنسان من الدعم بس هو اللي بيفتح الباب — رد المساعد الذكي
+    // مش بيعتبر رد.
     final staffReplied = last.fromSupport && last.senderId != 'ai';
     return !staffReplied;
+  }
+
+  /// التذكرة اتحولت لشخص معيّن من الدعم ولسه مستنية رده هو:
+  /// بيظهر للمستخدم «جاري التحويل إلى فلان — في انتظار رده».
+  bool get waitsForAssigneeReply {
+    if (assignedToId == null) return false;
+    if (status == TicketStatus.closed || status == TicketStatus.resolved) {
+      return false;
+    }
+    final since = assignedAt ?? createdAt;
+    // رد إنسان من الدعم بعد التحويل (مش رد المساعد الذكي ولا رسايل النظام).
+    final replied = messages.any((m) =>
+        m.fromSupport &&
+        m.senderId != 'ai' &&
+        m.senderId != 'system' &&
+        m.time.isAfter(since));
+    return !replied;
   }
 
   Map<String, dynamic> toJson() => {
@@ -793,6 +824,9 @@ class SupportTicket {
         'assignedToName': assignedToName,
         'category': category,
         'featureRequestId': featureRequestId,
+        'closeReason': closeReason,
+        'chatLockedForUser': chatLockedForUser,
+        'assignedAt': assignedAt?.toIso8601String(),
       };
 
   factory SupportTicket.fromJson(Map<String, dynamic> json) {
@@ -815,6 +849,11 @@ class SupportTicket {
       assignedToName: json['assignedToName'] as String?,
       category: json['category'] as String?,
       featureRequestId: json['featureRequestId'] as String?,
+      closeReason: json['closeReason'] as String?,
+      chatLockedForUser: json['chatLockedForUser'] as bool? ?? false,
+      assignedAt: json['assignedAt'] == null
+          ? null
+          : DateTime.parse(json['assignedAt'] as String),
     );
   }
 }

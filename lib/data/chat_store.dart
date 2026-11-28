@@ -1290,6 +1290,16 @@ class ChatStore extends ChangeNotifier {
       targetId: ticket.id,
       targetUserId: ticket.userId,
     );
+    // إشعار للطاقم (إشعارات الإدارة): تذكرة جديدة وصلت من المساعد
+    // — عشان المشرف/المالك يشوفها فوراً مش بس من عدّاد اللوحة.
+    _addNotification(
+      title: '🎫 تذكرة جديدة من ${me.name}',
+      body: '${ticket.title} — المساعد الذكي حوّلها مع الملخص.',
+      kind: 'ticket',
+      targetType: 'ticket',
+      targetId: ticket.id,
+      category: 'staff',
+    );
     await _saveAndNotify();
     return ticket;
   }
@@ -1361,35 +1371,130 @@ class ChatStore extends ChangeNotifier {
     return true;
   }
 
-  /// الأدمن يحوّل تذكرة لمشرف معيّن.
-  Future<bool> assignTicket(String ticketId, String moderatorId) async {
+  /// الأدمن يحوّل تذكرة لشخص معيّن من الدعم: مالك أو أدمن أو مشرف.
+  /// بعد التحويل: رسالة تحويل جوه التذكرة باسم اللي اتحولت له،
+  /// وإشعار للمحوَّل إليه (تذكرة محوّلة إليك) + إشعار لصاحب
+  /// التذكرة باسم اللي هيرّد عليه — وبيظهر له في التذكرة
+  /// «جاري التحويل إلى فلان — في انتظار رده».
+  Future<bool> assignTicket(String ticketId, String staffId) async {
     if (me.role != UserRole.superAdmin && me.role != UserRole.admin) {
       return false;
     }
     final ticket = tickets.firstWhere((t) => t.id == ticketId);
-    final mod = userById(moderatorId);
-    if (mod.role != UserRole.moderator && mod.role != UserRole.admin) {
+    final person = userById(staffId);
+    if (person.role != UserRole.superAdmin &&
+        person.role != UserRole.admin &&
+        person.role != UserRole.moderator) {
       return false;
     }
-    ticket.assignedToId = moderatorId;
-    ticket.assignedToName = mod.name;
+    ticket.assignedToId = staffId;
+    ticket.assignedToName = person.name;
+    ticket.assignedAt = DateTime.now();
     if (ticket.status == TicketStatus.waitingAdmin) {
       ticket.status = TicketStatus.inProgress;
     }
-    _logActivity('تحويل تذكرة لمشرف', '${ticket.title} → ${mod.name}');
+    ticket.messages.add(TicketMessage(
+      id: 'tm_tr_${DateTime.now().millisecondsSinceEpoch}',
+      senderId: 'system',
+      senderName: 'النظام',
+      text: '🔄 تم تحويل التذكرة إلى ${person.name} — في انتظار رده ⏳',
+      time: DateTime.now(),
+      fromSupport: true,
+    ));
+    _addNotification(
+      title: '🎫 تذكرة محوّلة إليك: ${ticket.title}',
+      body:
+          '${ticket.userName} مستني ردك — افتح التذكرة وشوف طلبه ورد عليه أو اقفلها.',
+      kind: 'ticket',
+      targetType: 'ticket',
+      targetId: ticket.id,
+      targetUserId: person.id,
+    );
+    _addNotification(
+      title: '🔄 تذكرتك اتحولت إلى ${person.name}',
+      body: 'في انتظار رده — هيوصلك إشعار أول ما يرد عليك.',
+      kind: 'ticket',
+      targetType: 'ticket',
+      targetId: ticket.id,
+      targetUserId: ticket.userId,
+    );
+    _logActivity('تحويل تذكرة', '${ticket.title} → ${person.name}');
     await _saveAndNotify();
     return true;
   }
 
-  /// قفل تذكرة بعد الحل (الأدمن/المشرف أو صاحب التذكرة).
-  Future<bool> closeTicket(String ticketId) async {
+  /// قفل تذكرة بعد الحل (الأدمن/المشرف أو صاحب التذكرة) — مع
+  /// سبب اختياري بيتسجل في التذكرة وبيوصل للمستخدم مع قرار القفل.
+  Future<bool> closeTicket(String ticketId, {String? reason}) async {
     final ticket = tickets.firstWhere((t) => t.id == ticketId);
     final isStaff = canReplyToTickets(effectiveRole, activePermissions);
     final isOwner = ticket.userId == currentUserId;
     if (!isStaff && !isOwner) return false;
     if (ticket.status == TicketStatus.closed) return false;
     ticket.status = TicketStatus.closed;
+    final cleanReason = reason?.trim();
+    if (cleanReason != null && cleanReason.isNotEmpty) {
+      ticket.closeReason = cleanReason;
+    }
+    ticket.messages.add(TicketMessage(
+      id: 'tm_cl_${DateTime.now().millisecondsSinceEpoch}',
+      senderId: 'system',
+      senderName: 'النظام',
+      text: cleanReason != null && cleanReason.isNotEmpty
+          ? '🔒 تم إغلاق التذكرة — السبب: $cleanReason'
+          : '🔒 تم إغلاق التذكرة.',
+      time: DateTime.now(),
+      fromSupport: true,
+    ));
+    if (ticket.userId != currentUserId) {
+      _addNotification(
+        title: '🔒 تم إغلاق تذكرتك: ${ticket.title}',
+        body: cleanReason != null && cleanReason.isNotEmpty
+            ? 'السبب: $cleanReason'
+            : 'تم إغلاق التذكرة بعد الحل.',
+        kind: 'ticket',
+        targetType: 'ticket',
+        targetId: ticket.id,
+        targetUserId: ticket.userId,
+      );
+    }
     _logActivity('قفل تذكرة', ticket.title);
+    await _saveAndNotify();
+    return true;
+  }
+
+  /// قفل/فتح الكتابة على صاحب التذكرة في التذكرة دي (للطاقم):
+  /// وهو مقفول، المستخدم مش هيقدر يبعت رسايل تاني في التذكرة،
+  /// بس الطاقم يقدر يرد عادي — وبيوصله إشعار بالقفل/الفتح.
+  Future<bool> setTicketChatLocked(String ticketId, bool locked) async {
+    if (!canReplyToTickets(effectiveRole, activePermissions)) return false;
+    final ticket = tickets.firstWhere((t) => t.id == ticketId);
+    if (ticket.status == TicketStatus.closed) return false;
+    ticket.chatLockedForUser = locked;
+    ticket.messages.add(TicketMessage(
+      id: 'tm_lk_${DateTime.now().millisecondsSinceEpoch}',
+      senderId: 'system',
+      senderName: 'النظام',
+      text: locked
+          ? '🔒 الدعم قفل المحادثة — مش هتقدر تبعت رسايل تاني في التذكرة دي لحد ما الدعم يفتحها.'
+          : '🔓 الدعم فتح المحادثة تاني — تقدر تبعت دلوقتي.',
+      time: DateTime.now(),
+      fromSupport: true,
+    ));
+    _addNotification(
+      title: locked
+          ? '🔒 الدعم قفل المحادثة في تذكرتك: ${ticket.title}'
+          : '🔓 الدعم فتح المحادثة في تذكرتك: ${ticket.title}',
+      body: locked
+          ? 'مش هتقدر تبعت رسايل تاني في التذكرة دي لحد ما الدعم يفتحها.'
+          : 'تقدر تبعت دلوقتي.',
+      kind: 'ticket',
+      targetType: 'ticket',
+      targetId: ticket.id,
+      targetUserId: ticket.userId,
+    );
+    _logActivity(
+        locked ? 'قفل محادثة تذكرة' : 'فتح محادثة تذكرة', ticket.title);
     await _saveAndNotify();
     return true;
   }
@@ -1435,6 +1540,10 @@ class ChatStore extends ChangeNotifier {
         ticket.status == TicketStatus.resolved) {
       return false;
     }
+    // الدعم قفل المحادثة على المستخدم في التذكرة دي.
+    if (ticket.chatLockedForUser) {
+      return false;
+    }
     if (ticket.userWaitsForStaffReply) {
       return false;
     }
@@ -1445,6 +1554,27 @@ class ChatStore extends ChangeNotifier {
       text: text.trim(),
       time: DateTime.now(),
     ));
+    // إشعار للطاقم إن المستخدم رد: للمحوَّل إليه بالذات لو
+    // التذكرة متحولة لحد، وإلا لإشعارات الإدارة كلها.
+    if (ticket.assignedToId != null) {
+      _addNotification(
+        title: '💬 ${me.name} رد على التذكرة: ${ticket.title}',
+        body: text.trim(),
+        kind: 'ticket',
+        targetType: 'ticket',
+        targetId: ticket.id,
+        targetUserId: ticket.assignedToId,
+      );
+    } else {
+      _addNotification(
+        title: '💬 ${me.name} رد على التذكرة: ${ticket.title}',
+        body: text.trim(),
+        kind: 'ticket',
+        targetType: 'ticket',
+        targetId: ticket.id,
+        category: 'staff',
+      );
+    }
     await _saveAndNotify();
     return true;
   }
@@ -1477,7 +1607,12 @@ class ChatStore extends ChangeNotifier {
         'personal', // 'personal' = إشعاراتي | 'staff' = إشعارات الإدارة
   }) {
     // الإشعار الإجباري بيوصل حتى لو المستخدم قافل الإشعارات.
-    if (!notificationsEnabled && !isForced) {
+    // ملاحظة: المفتاح ده مفتاح المستخدم الحالي على جهازه، فإشعار
+    // موجّه لمستخدم تاني بالذات (زي إشعار شارة) مبيتأثرش بيه —
+    // اللي بيحكم عليه هو كتم الإشعارات بتاع المستهدف نفسه تحت.
+    final forSomeoneElse =
+        targetUserId != null && targetUserId != currentUserId;
+    if (!notificationsEnabled && !isForced && !forSomeoneElse) {
       return; // المستخدم قافل الإشعارات من "حسابي"
     }
     // قفل الأدمن: عن الكل، أو عن الشخص المستهدف بالذات —
@@ -2526,16 +2661,19 @@ class ChatStore extends ChangeNotifier {
     if (user.role == UserRole.superAdmin || user.role == UserRole.admin) {
       return true;
     }
+    // الشارة بتفتح الميزة المرتبطة بيها تلقائياً — حتى لو الميزة
+    // مقفولة عامة: الشارة منحة صريحة من الأدمن لشخص معيّن، والمزايا
+    // المكتوبة عليها لازم تتنفذ زي ما هي متوضحة فيها. القفل العام
+    // بيفضل ساري على اللي معندهمش الشارة.
+    for (final badge in userBadges(user)) {
+      if (badge.perks[feature] == true) return true;
+    }
     final globalOn = globalFeatures[feature] ?? true;
     if (!globalOn) return false;
     // القيمة الافتراضية للميزة عند المستخدم (لو الأدمن ما حددهاش):
     // المزايا "الخاصة بالمستخدم" مفتوحة افتراضياً، والباقي مقفول.
     final userOn = user.features[feature] ?? _featureDefaultOn(feature);
     if (userOn) return true;
-    // الشارة بتفتح الميزة المرتبطة بيها تلقائياً.
-    for (final badge in userBadges(user)) {
-      if (badge.perks[feature] == true) return true;
-    }
     return false;
   }
 
