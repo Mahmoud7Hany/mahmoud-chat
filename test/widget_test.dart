@@ -7,6 +7,8 @@ import 'package:chat_app/data/chat_store.dart';
 import 'package:chat_app/data/support_ai.dart';
 import 'package:chat_app/logic/chat_logic.dart';
 import 'package:chat_app/models/models.dart';
+import 'package:chat_app/screens/admin_screen.dart';
+import 'package:chat_app/screens/notifications_screen.dart';
 import 'package:chat_app/widgets/badge_chip.dart';
 import 'package:chat_app/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
@@ -410,6 +412,47 @@ void main() {
     });
   });
 
+  group('لوحة التحكم الفخمة (الدخلة)', () {
+    Future<ChatStore> loggedInStore(String username, String password) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(await store.login(username: username, password: password), 'ok');
+      return store;
+    }
+
+    testWidgets(
+        'المالك بيشوف الهيدر الفخم + بطاقات الإحصائيات + الانتباه + النشاط',
+        (tester) async {
+      final store = await loggedInStore('mahmoud', 'admin123');
+      await tester.pumpWidget(MaterialApp(home: AdminScreen(store: store)));
+      await tester.pumpAndSettle();
+      expect(find.text('أهلاً يا محمود (أنت) 👋'), findsOneWidget);
+      expect(find.text('👑 مالك التطبيق'), findsOneWidget);
+      // "المستخدمون" بتظهر مرتين: بطاقة إحصائيات + صف القسم.
+      expect(find.text('المستخدمون'), findsWidgets);
+      expect(find.text('تذاكر مفتوحة'), findsOneWidget);
+      expect(find.text('⚠️ محتاج انتباهك'), findsOneWidget);
+      // البيانات التجريبية فيها تذكرة مفتوحة واحدة.
+      expect(find.text('تذاكر دعم مفتوحة'), findsOneWidget);
+      expect(find.text('⚡ إجراءات سريعة'), findsOneWidget);
+      expect(find.text('🕒 آخر النشاط'), findsOneWidget);
+      // نص النشاط جوه سطر طويل (اسم الفاعل + الإجراء + التفاصيل).
+      expect(find.textContaining('إنشاء التطبيق'), findsOneWidget);
+    });
+
+    testWidgets('المشرف بيشوف لقبه ومجموعاته بس — من غير المستخدمون والشارات',
+        (tester) async {
+      final store = await loggedInStore('sara', '1234');
+      await tester.pumpWidget(MaterialApp(home: AdminScreen(store: store)));
+      await tester.pumpAndSettle();
+      expect(find.text('⭐ مشرف'), findsOneWidget);
+      expect(find.text('المستخدمون'), findsNothing);
+      expect(find.text('شارة جديدة 🏅'), findsNothing);
+      expect(find.text('التذاكر'), findsWidgets);
+    });
+  });
+
   group('البلاغات: سبب + وصف + رد خاص للمُبلِّغ بس', () {
     test('بلاغ مشكلة عامة: إيصال للمُبلِّغ بس + تنبيه للطاقم بس', () async {
       SharedPreferences.setMockInitialValues({});
@@ -532,6 +575,37 @@ void main() {
           isTrue);
       expect(store.staffNotificationsForMe.any((n) => n.title == 'للطاقم'),
           isTrue);
+    });
+
+    testWidgets('الضغط على تبويب إشعارات الإدارة بيبدّل القائمة فعلاً',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      await store.sendNotification(
+        title: 'تنبيه للطاقم',
+        body: 'في بلاغ جديد محتاج مراجعة',
+        category: 'staff',
+      );
+      await tester.pumpWidget(
+          MaterialApp(home: NotificationsScreen(store: store)));
+      await tester.pumpAndSettle();
+      // الأول: تبويب إشعاراتي.
+      expect(find.textContaining('الإشعارات • غير مقروء:'), findsOneWidget);
+      // الضغط على تبويب الإدارة بيبدّل للقائمة التانية.
+      await tester.tap(find.textContaining('إشعارات الإدارة 👑'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('إشعارات الإدارة • غير مقروء:'),
+          findsOneWidget);
+      expect(find.text('تنبيه للطاقم'), findsOneWidget);
+      // التبويب بيفضل مبدّل حتى بعد تحديث جديد من المخزن.
+      await store.sendNotification(
+          title: 'عام', body: 'للكل', category: 'personal');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('إشعارات الإدارة • غير مقروء:'),
+          findsOneWidget);
     });
   });
 

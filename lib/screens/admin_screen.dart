@@ -17,6 +17,7 @@ import '../core/constants.dart';
 import '../data/chat_store.dart';
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
+import '../widgets/user_avatar.dart';
 import 'chat_screen.dart';
 import 'ticket_details_screen.dart';
 
@@ -39,9 +40,10 @@ const _darkMuted = Colors.white70;
 
 /// عدّاد حي متحرك: الرقم بيتحرك من القيمة القديمة للجديدة.
 class _AnimatedCounter extends StatelessWidget {
-  const _AnimatedCounter({required this.value});
+  const _AnimatedCounter({required this.value, this.color = _gold});
 
   final int value;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -50,10 +52,10 @@ class _AnimatedCounter extends StatelessWidget {
       duration: const Duration(milliseconds: 800),
       builder: (context, v, _) => Text(
         '$v',
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 28,
           fontWeight: FontWeight.bold,
-          color: _gold,
+          color: color,
         ),
       ),
     );
@@ -221,6 +223,11 @@ class _AdminScreenState extends State<AdminScreen> {
 /// متقسمة مجموعات منظمة (ناس/دعم/تحكم/نظام) — كل قسم كارت كبير
 /// بأيقونة وملاحظة حية (تذاكر مفتوحة، بلاغات معلّقة...).
 /// الضغطة على الكارت بتفتح القسم، وزر الرجوع بيرجّع للوحة.
+// ================= لوحة التحكم الرئيسية (دخلة فخمة) =================
+// تصميم زي لوحات تحكم التطبيقات المشهورة: هيدر ترحيبي فخم بصورة
+// المالك وإطاره الذهبي وحالة النظام، بطاقات إحصائيات ملوّنة قابلة
+// للضغط، قسم "محتاج انتباهك"، إجراءات سريعة، آخر النشاط، وبعدين
+// الأقسام متقسمة مجموعات في صفوف نظيفة زي قوائم الإعدادات.
 class _Dashboard extends StatelessWidget {
   const _Dashboard({
     required this.store,
@@ -232,8 +239,41 @@ class _Dashboard extends StatelessWidget {
   final List<({String label, IconData icon})> tabs;
   final void Function(String label) onOpen;
 
+  bool _hasTab(String label) => tabs.any((t) => t.label == label);
   IconData _iconFor(String label) =>
       tabs.firstWhere((t) => t.label == label).icon;
+
+  /// لون مميز لكل قسم (زي التطبيقات المشهورة: كل قسم ليه لونه).
+  Color _colorFor(String label) {
+    switch (label) {
+      case 'المستخدمون':
+        return const Color(0xFF42A5F5);
+      case 'المجموعات':
+        return const Color(0xFF26A69A);
+      case 'التذاكر':
+        return const Color(0xFFFF9800);
+      case 'البلاغات':
+        return const Color(0xFFEF5350);
+      case 'الإشعارات':
+        return _gold;
+      case 'المزايا':
+        return const Color(0xFFAB47BC);
+      case 'الشارات':
+        return const Color(0xFFFFCA28);
+      case 'الدعوات':
+        return const Color(0xFFEC407A);
+      case 'المجدولة والصيانة':
+        return const Color(0xFF5C6BC0);
+      case 'الكلمات والسبام':
+        return const Color(0xFF66BB6A);
+      case 'النشاط':
+        return const Color(0xFF26C6DA);
+      case 'الإعدادات':
+        return const Color(0xFF90A4AE);
+      default:
+        return _gold;
+    }
+  }
 
   /// ملاحظة حية تحت اسم القسم (أرقام محتاجة انتباه).
   String? _noteFor(String label) {
@@ -271,6 +311,48 @@ class _Dashboard extends StatelessWidget {
     }
   }
 
+  /// التاريخ بالعربي: "الجمعة 28 نوفمبر 2026".
+  String _arabicDate(DateTime d) {
+    const weekdays = [
+      'الاثنين',
+      'الثلاثاء',
+      'الأربعاء',
+      'الخميس',
+      'الجمعة',
+      'السبت',
+      'الأحد',
+    ];
+    const months = [
+      'يناير',
+      'فبراير',
+      'مارس',
+      'أبريل',
+      'مايو',
+      'يونيو',
+      'يوليو',
+      'أغسطس',
+      'سبتمبر',
+      'أكتوبر',
+      'نوفمبر',
+      'ديسمبر',
+    ];
+    return '${weekdays[d.weekday - 1]} ${d.day} ${months[d.month - 1]} ${d.year}';
+  }
+
+  /// لقب الدور اللي داخل اللوحة.
+  String _roleLabel() {
+    switch (store.me.role) {
+      case UserRole.superAdmin:
+        return '👑 مالك التطبيق';
+      case UserRole.admin:
+        return '🛡️ أدمن';
+      case UserRole.moderator:
+        return '⭐ مشرف';
+      default:
+        return 'مستخدم';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final groups = adminDashboardGroups(tabs.map((t) => t.label).toList());
@@ -281,22 +363,21 @@ class _Dashboard extends StatelessWidget {
         .length;
     final pendingReports =
         store.reports.where((r) => r.status == 'pending').length;
+    final pendingFeatures =
+        store.featureRequests.where((r) => r.status == 'pending').length;
+    final onlineCount = store.users.where((u) => u.isOnline).length;
+    final recentActivity = store.activityLog.take(5).toList();
     return SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ترحيب + إحصائيات سريعة.
-          _DarkCard(
-            title: 'أهلاً يا ${store.me.name} 👋',
-            child: Row(
-              children: [
-                _stat('المستخدمون', store.users.length),
-                _stat('تذاكر مفتوحة', openTickets),
-                _stat('بلاغات معلّقة', pendingReports),
-                _stat('إشعارات', store.unreadNotifications),
-              ],
-            ),
-          ),
+          _heroHeader(),
+          const SizedBox(height: 12),
+          _statCards(onlineCount, openTickets, pendingReports),
+          _attentionCard(openTickets, pendingReports, pendingFeatures),
+          _quickActions(),
+          if (recentActivity.isNotEmpty)
+            _recentActivityCard(recentActivity),
           for (final group in groups) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
@@ -309,22 +390,23 @@ class _Dashboard extends StatelessWidget {
                 ),
               ),
             ),
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 2.4,
+            _GroupCard(
               children: [
-                for (final label in group.labels)
-                  _SectionTile(
-                    icon: _iconFor(label),
-                    label: label,
-                    note: _noteFor(label),
-                    onTap: () => onOpen(label),
+                for (int i = 0; i < group.labels.length; i++) ...[
+                  _SectionRow(
+                    icon: _iconFor(group.labels[i]),
+                    color: _colorFor(group.labels[i]),
+                    label: group.labels[i],
+                    note: _noteFor(group.labels[i]),
+                    onTap: () => onOpen(group.labels[i]),
                   ),
+                  if (i != group.labels.length - 1)
+                    const Divider(
+                      height: 1,
+                      indent: 56,
+                      color: Colors.white12,
+                    ),
+                ],
               ],
             ),
           ],
@@ -334,32 +416,470 @@ class _Dashboard extends StatelessWidget {
     );
   }
 
-  Widget _stat(String label, int value) {
-    return Expanded(
-      child: Column(
-        children: [
-          _AnimatedCounter(value: value),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: _darkMuted, fontSize: 12),
+  /// الهيدر الفخم: صورة المالك بإطاره الذهبي + ترحيب + لقب + تاريخ
+  /// + حالة النظام (شغال / صيانة).
+  Widget _heroHeader() {
+    final me = store.me;
+    final maintenance = store.maintenanceMode;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF3A2E12), Color(0xFF1E1E1E)],
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+        ),
+        border: Border.all(color: _gold.withOpacity(0.5)),
+        boxShadow: [
+          BoxShadow(
+            color: _gold.withOpacity(0.15),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
           ),
+        ],
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              UserAvatar(
+                user: me,
+                radius: 30,
+                messageCount: store.messageCountByUser[me.id] ?? 0,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'أهلاً يا ${me.name} 👋',
+                      style: const TextStyle(
+                        color: _darkText,
+                        fontSize: 19,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _gold,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            _roleLabel(),
+                            style: const TextStyle(
+                              color: Colors.black,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            _arabicDate(DateTime.now()),
+                            style: const TextStyle(
+                              color: _darkMuted,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding:
+                const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.black.withOpacity(0.3),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: maintenance ? Colors.orange : Colors.green,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  maintenance
+                      ? 'وضع الصيانة شغال 🔧'
+                      : 'النظام شغال ✅ • كل حاجة تمام',
+                  style: const TextStyle(color: _darkText, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// بطاقات إحصائيات ملوّنة (2×2) — الضغط عليها بيفتح القسم بتاعها.
+  Widget _statCards(int onlineCount, int openTickets, int pendingReports) {
+    final stats = <({
+      Color color,
+      IconData icon,
+      String label,
+      String subtitle,
+      int value,
+      String tab,
+    })>[
+      (
+        color: const Color(0xFF42A5F5),
+        icon: Icons.people,
+        label: 'المستخدمون',
+        subtitle: '$onlineCount متصل الآن 🟢',
+        value: store.users.length,
+        tab: 'المستخدمون',
+      ),
+      (
+        color: const Color(0xFFFF9800),
+        icon: Icons.support_agent,
+        label: 'تذاكر مفتوحة',
+        subtitle: 'بانتظار الرد ⏳',
+        value: openTickets,
+        tab: 'التذاكر',
+      ),
+      (
+        color: const Color(0xFFEF5350),
+        icon: Icons.flag,
+        label: 'بلاغات معلّقة',
+        subtitle: 'محتاجة مراجعة ⚠️',
+        value: pendingReports,
+        tab: 'البلاغات',
+      ),
+      (
+        color: _gold,
+        icon: Icons.notifications,
+        label: 'إشعارات غير مقروءة',
+        subtitle: 'عندك 🔔',
+        value: store.unreadNotifications,
+        tab: 'الإشعارات',
+      ),
+    ].where((s) => _hasTab(s.tab)).toList();
+    if (stats.isEmpty) return const SizedBox.shrink();
+    return GridView.count(
+      crossAxisCount: 2,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+      childAspectRatio: 1.7,
+      children: [for (final s in stats) _statCard(s)],
+    );
+  }
+
+  Widget _statCard(
+    ({Color color, IconData icon, String label, String subtitle, int value, String tab}) s,
+  ) {
+    return InkWell(
+      onTap: () => onOpen(s.tab),
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        decoration: BoxDecoration(
+          color: _darkCard,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: s.color.withOpacity(0.4)),
+        ),
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: s.color.withOpacity(0.18),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(s.icon, size: 18, color: s.color),
+                ),
+                const Spacer(),
+                _AnimatedCounter(value: s.value, color: s.color),
+              ],
+            ),
+            const Spacer(),
+            Text(
+              s.label,
+              style: const TextStyle(
+                color: _darkText,
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+              ),
+            ),
+            Text(
+              s.subtitle,
+              style: const TextStyle(color: _darkMuted, fontSize: 11),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// قسم "محتاج انتباهك": التذاكر والبلاغات وطلبات المزايا المعلّقة.
+  Widget _attentionCard(
+    int openTickets,
+    int pendingReports,
+    int pendingFeatures,
+  ) {
+    final items = <({
+      String label,
+      int count,
+      IconData icon,
+      Color color,
+      String tab,
+    })>[
+      if (openTickets > 0)
+        (
+          label: 'تذاكر دعم مفتوحة',
+          count: openTickets,
+          icon: Icons.support_agent,
+          color: const Color(0xFFFF9800),
+          tab: 'التذاكر',
+        ),
+      if (pendingReports > 0)
+        (
+          label: 'بلاغات معلّقة',
+          count: pendingReports,
+          icon: Icons.flag,
+          color: const Color(0xFFEF5350),
+          tab: 'البلاغات',
+        ),
+      if (pendingFeatures > 0)
+        (
+          label: 'طلبات تفعيل مزايا',
+          count: pendingFeatures,
+          icon: Icons.lock_open,
+          color: const Color(0xFFAB47BC),
+          tab: 'المزايا',
+        ),
+    ].where((i) => _hasTab(i.tab)).toList();
+    return _DarkCard(
+      title: '⚠️ محتاج انتباهك',
+      child: items.isEmpty
+          ? const Row(
+              children: [
+                Icon(Icons.check_circle, color: Colors.green, size: 20),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'كل حاجة تمام ✅ مفيش حاجة مستنية ردك',
+                    style: TextStyle(color: _darkText, fontSize: 13),
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              children: [
+                for (final item in items)
+                  InkWell(
+                    onTap: () => onOpen(item.tab),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          Icon(item.icon, size: 18, color: item.color),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              item.label,
+                              style: const TextStyle(
+                                color: _darkText,
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: item.color.withOpacity(0.2),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              '${item.count}',
+                              style: TextStyle(
+                                color: item.color,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(
+                            Icons.chevron_left,
+                            color: _darkMuted,
+                            size: 18,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+
+  /// إجراءات سريعة: أهم الحاجات اللي الأدمن بيعملها كل يوم.
+  Widget _quickActions() {
+    final actions = <({String label, IconData icon, String tab})>[
+      (label: 'إشعار جديد 📣', icon: Icons.notifications, tab: 'الإشعارات'),
+      (label: 'كود دعوة ✉️', icon: Icons.mail, tab: 'الدعوات'),
+      (label: 'شارة جديدة 🏅', icon: Icons.emoji_events, tab: 'الشارات'),
+      (label: 'رسالة مجدولة 📅', icon: Icons.schedule, tab: 'المجدولة والصيانة'),
+    ].where((a) => _hasTab(a.tab)).toList();
+    if (actions.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 14, 16, 8),
+          child: Text(
+            '⚡ إجراءات سريعة',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+              color: _gold,
+            ),
+          ),
+        ),
+        SizedBox(
+          height: 44,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            itemCount: actions.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (context, i) {
+              final a = actions[i];
+              return ActionChip(
+                avatar: Icon(a.icon, size: 16, color: _gold),
+                label: Text(
+                  a.label,
+                  style: const TextStyle(color: _darkText),
+                ),
+                backgroundColor: _darkCard,
+                side: BorderSide(color: _gold.withOpacity(0.4)),
+                onPressed: () => onOpen(a.tab),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// آخر 5 حاجات حصلت في سجل النشاط.
+  Widget _recentActivityCard(List<ActivityLogEntry> entries) {
+    return _DarkCard(
+      title: '🕒 آخر النشاط',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final e in entries)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.circle, size: 8, color: _gold),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${e.actorName}: ${e.action} — ${e.details}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          const TextStyle(color: _darkText, fontSize: 13),
+                    ),
+                  ),
+                  Text(
+                    '${e.time.hour.toString().padLeft(2, '0')}:${e.time.minute.toString().padLeft(2, '0')}',
+                    style:
+                        const TextStyle(color: _darkMuted, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          if (_hasTab('النشاط'))
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => onOpen('النشاط'),
+                child: const Text(
+                  'عرض سجل النشاط كامل ←',
+                  style: TextStyle(color: _gold),
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
 }
 
-/// كارت قسم في لوحة الأدمن الرئيسية.
-class _SectionTile extends StatelessWidget {
-  const _SectionTile({
+/// بطاقة مجموعة أقسام في لوحة الأدمن الرئيسية.
+class _GroupCard extends StatelessWidget {
+  const _GroupCard({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: _darkCard,
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: _gold.withOpacity(0.25)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(children: children),
+      ),
+    );
+  }
+}
+
+/// صف قسم واحد في لوحة الأدمن الرئيسية (أيقونة ملوّنة + اسم + ملاحظة).
+class _SectionRow extends StatelessWidget {
+  const _SectionRow({
     required this.icon,
+    required this.color,
     required this.label,
     required this.note,
     required this.onTap,
   });
 
   final IconData icon;
+  final Color color;
   final String label;
   final String? note;
   final VoidCallback onTap;
@@ -368,28 +888,21 @@ class _SectionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        decoration: BoxDecoration(
-          color: _darkCard,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: _gold.withOpacity(0.35)),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         child: Row(
           children: [
             Container(
               padding: const EdgeInsets.all(8),
-              decoration: const BoxDecoration(
-                color: _gold,
-                shape: BoxShape.circle,
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.18),
+                borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(icon, size: 20, color: Colors.black),
+              child: Icon(icon, size: 20, color: color),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
@@ -397,23 +910,20 @@ class _SectionTile extends StatelessWidget {
                     style: const TextStyle(
                       color: _darkText,
                       fontWeight: FontWeight.bold,
-                      fontSize: 14,
+                      fontSize: 15,
                     ),
                   ),
                   if (note != null) ...[
                     const SizedBox(height: 2),
                     Text(
                       note!,
-                      style: const TextStyle(
-                        color: _gold,
-                        fontSize: 11,
-                      ),
+                      style: TextStyle(color: color, fontSize: 12),
                     ),
                   ],
                 ],
               ),
             ),
-            const Icon(Icons.chevron_left, color: _darkMuted, size: 18),
+            const Icon(Icons.chevron_left, color: _darkMuted, size: 20),
           ],
         ),
       ),
