@@ -1685,3 +1685,117 @@ class FeatureRequest {
     );
   }
 }
+
+/// تصريح دخول مؤقت للوحة التحكم: المالك بينشئ كود وبيحدد
+/// الصلاحيات اللي صاحبه يقدر يعملها (من الـ 11 صلاحية القابلة
+/// للمنح — إدارة الأدوار وتغيير الإعدادات للمالك بس دايماً)،
+/// وعدد مرات الاستخدام (1 = مرة واحدة، 0 = غير محدود)، ومدة
+/// الصلاحية (null = علطول لحد ما المالك يلغيه).
+/// صاحب التصريح بيدخل اللوحة بالكود من غير ما يبقى أدمن،
+/// وبيشوف بس التبويبات اللي صلاحياته تسمح بيها، والباقي
+/// مقفول عنده — وأي محاولة لعمل حاجة برّه صلاحياته بتترفض
+/// في المخزن نفسه.
+class AdminAccessGrant {
+  AdminAccessGrant({
+    required this.id,
+    required this.code,
+    required this.permissions,
+    this.maxUses = 1,
+    this.usesCount = 0,
+    this.expiresAt,
+    required this.createdBy,
+    DateTime? createdAt,
+    this.revoked = false,
+    this.lastUsedAt,
+    this.lastUsedBy,
+  }) : createdAt = createdAt ?? DateTime.now();
+
+  final String id;
+  final String code;
+
+  /// الصلاحيات الممنوحة (مفتاح الصلاحية → مسموح ولا لأ).
+  final Map<String, bool> permissions;
+
+  /// أقصى عدد مرات دخول (0 = غير محدود).
+  final int maxUses;
+
+  /// عدد مرات الدخول اللي اتستخدمت فعلاً.
+  int usesCount;
+
+  /// نهاية الصلاحية (null = بدون انتهاء).
+  final DateTime? expiresAt;
+
+  final String createdBy;
+  final DateTime createdAt;
+
+  /// المالك لغاه يدوياً.
+  bool revoked;
+
+  DateTime? lastUsedAt;
+  String? lastUsedBy;
+
+  /// انتهت مدته؟
+  bool get isExpired =>
+      expiresAt != null && DateTime.now().isAfter(expiresAt!);
+
+  /// خلّص عدد مراته؟
+  bool get isExhausted => maxUses > 0 && usesCount >= maxUses;
+
+  /// صالح للاستخدام دلوقتي؟ (مش ملغي ولا منتهي ولا مستنفد)
+  bool get isUsable => !revoked && !isExpired && !isExhausted;
+
+  /// وصف مختصر للمدة المتبقية (للعرض في اللوحة).
+  String get validityLabel {
+    if (revoked) return 'ملغي ⛔';
+    if (isExpired) return 'منتهي ⏰';
+    if (isExhausted) return 'خلّص مراته 🔢';
+    if (expiresAt == null) return 'علطول (لحد الإلغاء) ♾️';
+    final left = expiresAt!.difference(DateTime.now());
+    if (left.inDays >= 1) return 'فاضل ${left.inDays} يوم';
+    if (left.inHours >= 1) return 'فاضل ${left.inHours} ساعة';
+    return 'فاضل ${left.inMinutes} دقيقة';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'permissions': permissions,
+        'maxUses': maxUses,
+        'usesCount': usesCount,
+        'expiresAt': expiresAt?.toIso8601String(),
+        'createdBy': createdBy,
+        'createdAt': createdAt.toIso8601String(),
+        'revoked': revoked,
+        'lastUsedAt': lastUsedAt?.toIso8601String(),
+        'lastUsedBy': lastUsedBy,
+      };
+
+  factory AdminAccessGrant.fromJson(Map<String, dynamic> json) {
+    final perms = <String, bool>{};
+    final raw = json['permissions'];
+    if (raw is Map) {
+      for (final e in raw.entries) {
+        perms[e.key.toString()] = e.value == true;
+      }
+    }
+    return AdminAccessGrant(
+      id: json['id'] as String,
+      code: json['code'] as String,
+      permissions: perms,
+      maxUses: json['maxUses'] as int? ?? 1,
+      usesCount: json['usesCount'] as int? ?? 0,
+      expiresAt: json['expiresAt'] != null
+          ? DateTime.parse(json['expiresAt'] as String)
+          : null,
+      createdBy: json['createdBy'] as String? ?? '',
+      createdAt: json['createdAt'] != null
+          ? DateTime.parse(json['createdAt'] as String)
+          : DateTime.now(),
+      revoked: json['revoked'] as bool? ?? false,
+      lastUsedAt: json['lastUsedAt'] != null
+          ? DateTime.parse(json['lastUsedAt'] as String)
+          : null,
+      lastUsedBy: json['lastUsedBy'] as String?,
+    );
+  }
+}

@@ -15,6 +15,7 @@ import 'package:chat_app/screens/notifications_screen.dart';
 import 'package:chat_app/screens/points_screen.dart';
 import 'package:chat_app/screens/profile_screen.dart';
 import 'package:chat_app/screens/users_screen.dart';
+import 'package:chat_app/widgets/app_logo.dart';
 import 'package:chat_app/widgets/badge_chip.dart';
 import 'package:chat_app/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
@@ -1734,4 +1735,337 @@ void main() {
       expect(find.text('👥 للتطبيق كله'), findsWidgets);
     });
   });
+  group('لوجو التطبيق 🖼️', () {
+    // صورة PNG شفافة 1×1 — صالحة للاختبار (data URL كامل).
+    const tinyLogo =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+    Future<ChatStore> ownerStore() async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+          'ok');
+      return store;
+    }
+
+    test('رفع لوجو سليم بيتخزّن، والغلط والكبير بيترفضوا', () async {
+      final store = await ownerStore();
+      expect(store.appLogoBase64, isNull);
+      expect(await store.setAppLogo(tinyLogo), 'ok');
+      expect(store.appLogoBase64, tinyLogo);
+      expect(await store.setAppLogo('مش صورة'), 'invalid');
+      expect(store.appLogoBase64, tinyLogo);
+      expect(await store.setAppLogo('data:image/png;base64,${'A' * 600000}'),
+          'tooBig');
+      expect(store.appLogoBase64, tinyLogo);
+      await store.clearAppLogo();
+      expect(store.appLogoBase64, isNull);
+    });
+
+    test('المشرف مينفعش يرفع لوجو (المالك بس)', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(await store.login(username: 'sara', password: '1234'), 'ok');
+      expect(await store.setAppLogo(tinyLogo), 'forbidden');
+      expect(store.appLogoBase64, isNull);
+    });
+
+    test('اللوجو بيتحفظ في النسخة الاحتياطية وبيترجع', () async {
+      final store = await ownerStore();
+      expect(await store.setAppLogo(tinyLogo), 'ok');
+      final backup = store.exportBackupJson();
+      SharedPreferences.setMockInitialValues({});
+      final fresh = ChatStore();
+      await fresh.load();
+      expect(await fresh.restoreFromBackup(backup), isTrue);
+      expect(fresh.appLogoBase64, tinyLogo);
+    });
+
+    testWidgets('اللوجو بيظهر صورة، ومن غيره بيظهر العلامة الافتراضية',
+        (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+          home: Scaffold(body: AppLogo(logoDataUrl: tinyLogo, size: 48))));
+      await tester.pump();
+      expect(find.byType(Image), findsOneWidget);
+      await tester.pumpWidget(const MaterialApp(
+          home: Scaffold(body: AppLogo(logoDataUrl: null, size: 48))));
+      await tester.pump();
+      expect(find.byType(Image), findsNothing);
+      expect(find.text('💬'), findsOneWidget);
+    });
+
+    testWidgets('زرار رفع اللوجو ظاهر في بطاقة التخصيص', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+          'ok');
+      // افتح تبويب الإعدادات من الداشبورد الأول (اللوحة بتفتح
+      // على الداشبورد مش على الإعدادات).
+      await tester.pumpWidget(MaterialApp(home: AdminScreen(store: store)));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('الإعدادات').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('الإعدادات').first);
+      await tester.pumpAndSettle();
+      for (var i = 0;
+          i < 10 && find.text('رفع لوجو 📤').evaluate().isEmpty;
+          i++) {
+        await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('رفع لوجو 📤'), findsOneWidget);
+      expect(find.text('لوجو التطبيق 🖼️:'), findsOneWidget);
+    });
+  });
+  group('تصاريح الدخول المؤقتة للوحة 🔑', () {
+    Future<ChatStore> ownerStore() async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore();
+      await store.load();
+      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+          'ok');
+      return store;
+    }
+
+    Future<ChatStore> storeWithGrant({
+      Map<String, bool> permissions = const {
+        Permissions.replyTickets: true,
+        Permissions.manageReports: true,
+      },
+      int maxUses = 1,
+      int? expiresInHours,
+    }) async {
+      final store = await ownerStore();
+      final code = await store.createAccessGrant(
+        permissions: permissions,
+        maxUses: maxUses,
+        expiresInHours: expiresInHours,
+      );
+      expect(code, isNotNull);
+      expect(code, startsWith('GRANT-'));
+      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(await store.redeemAccessGrant(code!), 'ok');
+      return store;
+    }
+
+    test('المالك ينشئ تصريح والمشرف مينفعش', () async {
+      final store = await ownerStore();
+      final code = await store.createAccessGrant(
+        permissions: {Permissions.replyTickets: true},
+      );
+      expect(code, isNotNull);
+      expect(store.accessGrants.length, 1);
+      expect(await store.login(username: 'sara', password: '1234'), 'ok');
+      expect(
+          await store.createAccessGrant(
+              permissions: {Permissions.replyTickets: true}),
+          isNull);
+    });
+
+    test('الاستبدال بيفتح جلسة بصلاحيات التصريح بس', () async {
+      final store = await storeWithGrant();
+      expect(store.isGrantSession, isTrue);
+      expect(store.effectiveRole, UserRole.admin);
+      expect(
+          canReplyToTickets(
+              store.effectiveRole, store.activePermissions),
+          isTrue);
+      expect(
+          canManageReports(
+              store.effectiveRole, store.activePermissions),
+          isTrue);
+      expect(
+          canBanUsers(store.effectiveRole, store.activePermissions),
+          isFalse);
+      expect(
+          canBroadcast(store.effectiveRole, store.activePermissions),
+          isFalse);
+      expect(store.canAccessAdminPanel, isTrue);
+    });
+
+    test('مرة واحدة بس: الاستبدال التاني مرفوض، والغير محدود بيتقبل',
+        () async {
+      final store = await ownerStore();
+      final code = await store.createAccessGrant(
+        permissions: {Permissions.replyTickets: true},
+        maxUses: 1,
+      );
+      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(await store.redeemAccessGrant(code!), 'ok');
+      expect(await store.redeemAccessGrant(code), 'exhausted');
+      final openCode = await store.createAccessGrant(
+        permissions: {Permissions.replyTickets: true},
+        maxUses: 0,
+      );
+      // إنشاء تصريح جديد محتاج المالك — نرجّع للمالك الأول
+      expect(store.me.role, UserRole.user);
+      store.currentUserId = AppConstants.meId;
+      final code2 = await store.createAccessGrant(
+        permissions: {Permissions.replyTickets: true},
+        maxUses: 0,
+      );
+      expect(code2, isNotNull);
+      expect(openCode, isNull); // الإنشاء اللي فات اترفض (مش مالك)
+      store.currentUserId = 'ahmed';
+      expect(await store.redeemAccessGrant(code2!), 'ok');
+      expect(await store.redeemAccessGrant(code2), 'ok');
+    });
+
+    test('الصلاحيات المقفولة بتترفض فعلاً في المخزن', () async {
+      final store = await storeWithGrant(
+          permissions: {Permissions.replyTickets: true});
+      // البث والإشعار الإجباري مرفوضان (مفيش broadcast)
+      expect(
+          await store.sendNotification(
+              title: 'x', body: 'y', forced: true),
+          isFalse);
+      expect(
+          await store.sendNotification(title: 'x', body: 'y'),
+          isFalse);
+      // قرار طلب ميزة وتعديل النقاط وقفل المجموعة مرفوضون
+      // (مفيش manageFeatures ولا controlUsers)
+      expect(await store.decideFeatureRequest('x', approve: true), isFalse);
+      expect(await store.adjustPoints('ahmed', 5, 'اختبار'), isFalse);
+      expect(await store.setGroupPassword('c_global', '1234'), isFalse);
+      // الرد على التذاكر مسموح (replyTickets ممنوحة)
+      expect(
+          canReplyToTickets(
+              store.effectiveRole, store.activePermissions),
+          isTrue);
+    });
+
+    test('إلغاء التصريح بيقفل الجلسة الشغالة، والكود الغلط مرفوض',
+        () async {
+      final store = await storeWithGrant();
+      expect(await store.redeemAccessGrant('GRANT-غلط'), 'invalid');
+      // الإلغاء محتاج المالك
+      store.currentUserId = AppConstants.meId;
+      final grant = store.accessGrants.first;
+      expect(await store.revokeAccessGrant(grant.id), isTrue);
+      store.currentUserId = 'ahmed';
+      expect(store.isGrantSession, isFalse);
+      expect(store.canAccessAdminPanel, isFalse);
+      expect(await store.redeemAccessGrant(grant.code), 'revoked');
+    });
+
+    test('الخروج بينهي جلسة التصريح', () async {
+      final store = await storeWithGrant();
+      expect(store.isGrantSession, isTrue);
+      await store.logout();
+      expect(store.isGrantSession, isFalse);
+      expect(store.activeGrantId, isNull);
+    });
+
+    test('التصريح المنتهي مدته غير صالح (نموذج)', () {
+      final expired = AdminAccessGrant(
+        id: 'g1',
+        code: 'GRANT-X',
+        permissions: {Permissions.replyTickets: true},
+        expiresAt: DateTime.now().subtract(const Duration(hours: 1)),
+        createdBy: 'mahmoud',
+      );
+      expect(expired.isExpired, isTrue);
+      expect(expired.isUsable, isFalse);
+      final forever = AdminAccessGrant(
+        id: 'g2',
+        code: 'GRANT-Y',
+        permissions: {Permissions.replyTickets: true},
+        createdBy: 'mahmoud',
+      );
+      expect(forever.isExpired, isFalse);
+      expect(forever.isUsable, isTrue);
+      expect(forever.validityLabel, contains('علطول'));
+    });
+
+    test('التصاريح بتتحفظ في النسخة الاحتياطية وبيترجع', () async {
+      final store = await ownerStore();
+      final code = await store.createAccessGrant(
+        permissions: {Permissions.replyTickets: true},
+      );
+      final backup = store.exportBackupJson();
+      SharedPreferences.setMockInitialValues({});
+      final fresh = ChatStore();
+      await fresh.load();
+      expect(await fresh.restoreFromBackup(backup), isTrue);
+      expect(fresh.accessGrants.length, 1);
+      expect(fresh.accessGrants.first.code, code);
+    });
+
+    test('صاحب تصريح البث يقدر يبعت إشعار موجَّه', () async {
+      final store = await storeWithGrant(
+          permissions: {Permissions.broadcast: true});
+      expect(
+          await store.sendNotification(
+              title: 'تنبيه', body: 'رسالة', targetUserId: 'sara'),
+          isTrue);
+    });
+
+    testWidgets('قسم التصاريح ظاهر في تبويب الدعوات للمالك',
+        (tester) async {
+      final store = await ownerStore();
+      await tester.pumpWidget(MaterialApp(home: AdminScreen(store: store)));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('الدعوات').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('الدعوات').first);
+      await tester.pumpAndSettle();
+      for (var i = 0;
+          i < 10 &&
+              find.text('🔑 تصاريح دخول مؤقتة للوحة').evaluate().isEmpty;
+          i++) {
+        await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('🔑 تصاريح دخول مؤقتة للوحة'), findsOneWidget);
+      expect(find.text('توليد تصريح جديد'), findsOneWidget);
+    });
+
+    testWidgets('أسماء صلاحيات التصريح باينة في الوضع الفاتح',
+        (tester) async {
+      // انحدار: لون نص الـ FilterChip غير المختار كان أبيض ثابت —
+      // فأسماء الصلاحيات كانت مخفية تماماً على الكارت الفاتح.
+      final store = await ownerStore();
+      await tester.pumpWidget(MaterialApp(home: AdminScreen(store: store)));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('الدعوات').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('الدعوات').first);
+      await tester.pumpAndSettle();
+      for (var i = 0;
+          i < 10 &&
+              find.text('🔑 تصاريح دخول مؤقتة للوحة').evaluate().isEmpty;
+          i++) {
+        await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+        await tester.pumpAndSettle();
+      }
+      final chips = find.byType(FilterChip).evaluate();
+      expect(chips, isNotEmpty);
+      for (final e in chips) {
+        final chip = e.widget as FilterChip;
+        if (chip.selected) continue;
+        expect(chip.labelStyle?.color, isNot(Colors.white),
+            reason: 'اسم صلاحية غير مختارة بلون أبيض = مخفي في الوضع الفاتح');
+      }
+    });
+
+    testWidgets('جلسة التصريح: البانر ظاهر والتبويبات المقفولة مخفية',
+        (tester) async {
+      final store = await storeWithGrant();
+      await tester.pumpWidget(MaterialApp(home: AdminScreen(store: store)));
+      await tester.pumpAndSettle();
+      expect(find.text('دخول مؤقت بتصريح 🔑'), findsOneWidget);
+      // التبويبات المسموحة ظاهرة في الداشبورد
+      expect(find.text('التذاكر'), findsOneWidget);
+      expect(find.text('البلاغات'), findsOneWidget);
+      // التبويبات المقفولة مش ظاهرة أصلاً
+      expect(find.text('الإعدادات'), findsNothing);
+      expect(find.text('المستخدمون'), findsNothing);
+      expect(find.text('المزايا'), findsNothing);
+    });
+  });
 }
+
+

@@ -5,6 +5,9 @@
 //     دخوله بس (المستخدم العادي ما بيشوفوش إطلاقاً)، أو
 //  2) رابط «كود أدمن» الصغير في شاشة الدخول — للي معاه كود أدمن
 //     لمرة واحدة من المالك (بينشئ حساب أدمن/مشرف جديد).
+//  3) تصريح دخول مؤقت (كود GRANT-...): اللي معاه الكود بيدخل
+//     اللوحة بالصلاحيات اللي المالك حددها في التصريح — من غير
+//     حساب أدمن ومن غير كلمة سر الأدمن.
 // زرار «دخول الأدمن» اتشال من شاشة الترحيب خالص: محدش بيشوف
 // أي أثر للوحة قبل ما يدخل بحسابه هو.
 // أي محاولة دخول من حساب غير أدمن بتترفض فوراً وتظهر "غير مسموح"
@@ -59,6 +62,61 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
+    // جلسة تصريح مؤقت نشطة: دخول مباشر للوحة من غير كلمة
+    // سر الأدمن — التصريح نفسه هو الإذن.
+    if (store.isGrantSession) {
+      final grant = store.activeGrant!;
+      return Scaffold(
+        appBar: AppBar(title: const Text('لوحة التحكم')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.key,
+                    size: 72, color: AppTheme.primary),
+                const SizedBox(height: 12),
+                const Text(
+                  'أنت داخل بتصريح مؤقت 🔑',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      fontSize: 20, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'صلاحياتك محدودة حسب التصريح.\nالاستخدام: ${grant.maxUses == 0 ? 'مرات غير محدودة' : '${grant.usesCount}/${grant.maxUses}'} • الصلاحية: ${grant.validityLabel}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.grey),
+                ),
+                const SizedBox(height: 20),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () {
+                      Navigator.of(context).pushReplacement(
+                        MaterialPageRoute(
+                          builder: (_) => AdminScreen(store: store),
+                        ),
+                      );
+                    },
+                    child: const Text('دخول اللوحة'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () async {
+                    await store.endGrantSession();
+                    if (context.mounted) Navigator.of(context).pop();
+                  },
+                  child: const Text('إنهاء الدخول 🚪'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     // ⛔ حماية: حساب غير أدمن (مستخدم عادي) مرفوض فوراً — من غير
     // ما يشوف حتى حقل كلمة السر. المحاولة بتتسجل في سجل النشاط.
     if (!store.canAccessAdminPanel) {

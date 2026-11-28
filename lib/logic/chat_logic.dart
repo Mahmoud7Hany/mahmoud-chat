@@ -37,6 +37,40 @@ class Permissions {
   static const String viewArchive = 'viewArchive'; // أرشيف الأدمن
   static const String manageReports = 'manageReports'; // مراجعة البلاغات
 
+  /// الصلاحيات اللي ينفع المالك يمنحها في تصريح دخول مؤقت:
+  /// كل الصلاحيات ما عدا إدارة الأدوار وتغيير الإعدادات —
+  /// الاتنين دول للمالك بس دايماً ومينفعش يتمنحوا لحد.
+  static const List<String> grantable = [
+    banUsers,
+    verifyUsers,
+    broadcast,
+    controlUsers,
+    deleteAnyMessage,
+    replyTickets,
+    manageFeatures,
+    manageBadges,
+    manageInvites,
+    viewArchive,
+    manageReports,
+  ];
+
+  /// الاسم العربي لكل صلاحية (للنماذج: تصاريح الدخول ومصفوفة الأدوار).
+  static const Map<String, String> arabicNames = {
+    manageRoles: 'إدارة الأدوار والترقيات',
+    banUsers: 'حظر المستخدمين وفك الحظر',
+    verifyUsers: 'توثيق المستخدمين',
+    broadcast: 'بث وتنبيهات للكل',
+    controlUsers: 'التحكم في المستخدمين والمجموعات',
+    deleteAnyMessage: 'حذف أي رسالة',
+    replyTickets: 'الرد على تذاكر الدعم',
+    changeSettings: 'تغيير الإعدادات',
+    manageFeatures: 'إدارة المزايا والنقاط والمكافآت',
+    manageBadges: 'إدارة الشارات ومنحها',
+    manageInvites: 'إدارة أكواد الدعوة',
+    viewArchive: 'عرض الأرشيف وسجل النشاط',
+    manageReports: 'مراجعة البلاغات',
+  };
+
   /// القيم الافتراضية لمصفوفة الصلاحيات (للأدمن المعيّن والمشرف).
   /// الأدمن الرئيسي (Super Admin) عنده كل حاجة دايماً ومش في المصفوفة.
   static Map<String, Map<String, bool>> defaults() {

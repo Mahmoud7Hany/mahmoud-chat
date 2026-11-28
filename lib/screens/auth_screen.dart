@@ -10,6 +10,7 @@ import '../core/app_theme.dart';
 import '../core/constants.dart';
 import '../data/chat_store.dart';
 import '../models/models.dart';
+import '../widgets/app_logo.dart';
 
 // ================= شاشة الترحيب =================
 // أول شاشة في التطبيق: 3 شرائح تعريفية متحركة + زراري
@@ -129,6 +130,8 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                 ),
               ),
               const SizedBox(height: 16),
+              AppLogo(logoDataUrl: store.appLogoBase64, size: 96, radius: 24),
+              const SizedBox(height: 12),
               Text(
                 store.appName,
                 style: const TextStyle(
@@ -222,6 +225,8 @@ class _AdminLoginEntryState extends State<AdminLoginEntry> {
   UserRole _codeRole = UserRole.moderator;
   String? _error;
   String? _codeMsg;
+  final TextEditingController _grantCode = TextEditingController();
+  String? _grantMsg;
 
   @override
   void dispose() {
@@ -231,6 +236,7 @@ class _AdminLoginEntryState extends State<AdminLoginEntry> {
     _codeName.dispose();
     _codeUsername.dispose();
     _codePassword.dispose();
+    _grantCode.dispose();
     super.dispose();
   }
 
@@ -272,6 +278,31 @@ class _AdminLoginEntryState extends State<AdminLoginEntry> {
       Navigator.of(context).popUntil((route) => route.isFirst);
     } else {
       setState(() => _codeMsg = err);
+    }
+  }
+
+  /// الدخول بتصريح مؤقت: الكود بيفتح جلسة تصريح — لو المستخدم
+  /// مسجّل دخوله بيرجع للرئيسية (وهيلاقي زر اللوحة)، ولو لسه
+  /// بيتقاله يسجّل دخوله الأول وبعدها يلاقي الزر.
+  Future<void> _redeemGrant() async {
+    final result = await widget.store.redeemAccessGrant(_grantCode.text);
+    if (!mounted) return;
+    switch (result) {
+      case 'ok':
+        if (widget.store.currentUserId.isNotEmpty) {
+          Navigator.of(context).popUntil((route) => route.isFirst);
+        } else {
+          setState(() => _grantMsg =
+              'تم تفعيل التصريح ✅ — سجّل دخولك بحسابك وهتلاقي زر لوحة التحكم.');
+        }
+      case 'revoked':
+        setState(() => _grantMsg = 'التصريح ده اتلغى');
+      case 'expired':
+        setState(() => _grantMsg = 'التصريح ده انتهت مدته');
+      case 'exhausted':
+        setState(() => _grantMsg = 'التصريح ده خلّص مراته');
+      default:
+        setState(() => _grantMsg = 'الكود ده غلط');
     }
   }
 
@@ -374,6 +405,43 @@ class _AdminLoginEntryState extends State<AdminLoginEntry> {
               child: OutlinedButton(
                 onPressed: _redeemCode,
                 child: const Text('إنشاء حساب بالكود'),
+              ),
+            ),
+            const Divider(height: 40),
+            const Text(
+              'أو: معاك تصريح دخول مؤقت للوحة؟ 🔑',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'التصريح بيدخّلك لوحة التحكم بالصلاحيات اللي المالك حددها — من غير ما يبقى عندك حساب أدمن.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.grey, fontSize: 12),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _grantCode,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: 'كود التصريح (مثال: GRANT-...)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            if (_grantMsg != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(_grantMsg!,
+                    style: TextStyle(
+                        color: _grantMsg!.startsWith('تم')
+                            ? Colors.green
+                            : Colors.red)),
+              ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: _redeemGrant,
+                child: const Text('دخول بالتصريح'),
               ),
             ),
           ],

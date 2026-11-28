@@ -166,6 +166,7 @@ class ChatStore extends ChangeNotifier {
   String appName = 'شات';
   String welcomeMessage = 'أهلاً بيك في شات 👋 ابعت رسالة وابدأ المحادثة!';
   int primaryColorValue = 0xFF00796B; // لون التطبيق الأساسي
+  String? appLogoBase64; // لوجو التطبيق (data URL لصورة مصغّرة بحد أقصى 256px) — من رفع الأدمن
 
   // ================= وضع الصيانة =================
   bool maintenanceMode = false;
@@ -387,6 +388,7 @@ class ChatStore extends ChangeNotifier {
         welcomeMessage = data['welcomeMessage'] as String? ??
             'أهلاً بيك في شات 👋 ابعت رسالة وابدأ المحادثة!';
         primaryColorValue = data['primaryColorValue'] as int? ?? 0xFF00796B;
+        appLogoBase64 = data['appLogoBase64'] as String?;
         maintenanceMode = data['maintenanceMode'] as bool? ?? false;
         maintenanceMessage = data['maintenanceMessage'] as String? ??
             'التطبيق تحت الصيانة حالياً — هنرجع قريب إن شاء الله.';
@@ -438,6 +440,10 @@ class ChatStore extends ChangeNotifier {
             : DateTime.parse(data['lastLoginAt'] as String);
         oneTimeAdminCodes =
             (data['oneTimeAdminCodes'] as List? ?? []).cast<String>();
+        accessGrants = (data['accessGrants'] as List? ?? [])
+            .map((e) => AdminAccessGrant.fromJson(e as Map<String, dynamic>))
+            .toList();
+        activeGrantId = data['activeGrantId'] as String?;
         rememberMe = data['rememberMe'] as bool? ?? true;
         // الجلسة المحفوظة: لو "تذكرني" مفعّلة وفيه جلسة، نرجّع المستخدم ليها.
         if (rememberMe &&
@@ -480,6 +486,8 @@ class ChatStore extends ChangeNotifier {
     chatRequests = [];
     nameChangeHistory = [];
     oneTimeAdminCodes = [];
+    accessGrants = [];
+    activeGrantId = null;
     notices = [];
     broadcasts = demoBroadcasts();
     reports = [];
@@ -554,6 +562,7 @@ class ChatStore extends ChangeNotifier {
     appName = 'شات';
     welcomeMessage = 'أهلاً بيك في شات 👋 ابعت رسالة وابدأ المحادثة!';
     primaryColorValue = 0xFF00796B;
+    appLogoBase64 = null;
     maintenanceMode = false;
     maintenanceMessage = 'التطبيق تحت الصيانة حالياً — هنرجع قريب إن شاء الله.';
     maxMessagesPerMinute = 10;
@@ -620,6 +629,7 @@ class ChatStore extends ChangeNotifier {
       'appName': appName,
       'welcomeMessage': welcomeMessage,
       'primaryColorValue': primaryColorValue,
+      'appLogoBase64': appLogoBase64,
       'maintenanceMode': maintenanceMode,
       'maintenanceMessage': maintenanceMessage,
       'maintenanceReturnAt': maintenanceReturnAt?.toIso8601String(),
@@ -637,6 +647,8 @@ class ChatStore extends ChangeNotifier {
       'sessionUserId': rememberMe ? sessionUserId : null,
       'lastLoginAt': lastLoginAt?.toIso8601String(),
       'oneTimeAdminCodes': oneTimeAdminCodes,
+      'accessGrants': accessGrants.map((g) => g.toJson()).toList(),
+      'activeGrantId': activeGrantId,
       'rememberMe': rememberMe,
     };
     await prefs.setString(AppConstants.storageKey, jsonEncode(data));
@@ -738,13 +750,13 @@ class ChatStore extends ChangeNotifier {
     bool forced = false,
     String category = 'personal', // 'personal' | 'staff' (للطاقم بس)
   }) async {
-    if (me.role == UserRole.user) return false;
+    if (effectiveRole == UserRole.user) return false;
     // البث (للكل) والإشعار الإجباري بملء الشاشة صلاحية بث —
     // المشرف مش مسموح له يبعت للكل ولا إجباري.
-    if (forced && !canBroadcast(me.role, rolePermissions)) return false;
+    if (forced && !canBroadcast(effectiveRole, activePermissions)) return false;
     if (targetUserId == null &&
         category != 'staff' &&
-        !canBroadcast(me.role, rolePermissions)) {
+        !canBroadcast(effectiveRole, activePermissions)) {
       return false;
     }
     if (title.trim().isEmpty || body.trim().isEmpty) return false;
@@ -998,7 +1010,7 @@ class ChatStore extends ChangeNotifier {
     final conv = conversations.firstWhere((c) => c.id == conversationId);
     final msg = conv.messages.firstWhere((m) => m.id == messageId);
     final canDelete =
-        msg.senderId == currentUserId || canDeleteAnyMessage(me.role, rolePermissions);
+        msg.senderId == currentUserId || canDeleteAnyMessage(effectiveRole, activePermissions);
     if (!canDelete) return;
     if (msg.senderId != currentUserId) {
       _logActivity('حذف رسالة', 'رسالة من ${userName(msg.senderId)}');
@@ -1085,7 +1097,7 @@ class ChatStore extends ChangeNotifier {
 
   /// قفل مجموعة بكلمة مرور (أو فك القفل بكلمة فاضية) — أدمن/رئيسي بس.
   Future<bool> setGroupPassword(String conversationId, String password) async {
-    if (!isAdminUser(me)) return false;
+    if (!canControlUsers(effectiveRole, activePermissions)) return false;
     final conv = conversations.where((c) => c.id == conversationId).firstOrNull;
     if (conv == null || !conv.isGroup) return false;
     conv.groupPassword = password.trim().isEmpty ? null : password.trim();
@@ -1294,7 +1306,7 @@ class ChatStore extends ChangeNotifier {
   /// (ويتسيجل في سجل النشاط مين فك الحظر وإمتى) + بترد على التذكرة
   /// + بتقفلها.
   Future<bool> approveBanAppeal(String ticketId) async {
-    if (!canBanUsers(me.role, rolePermissions)) return false;
+    if (!canBanUsers(effectiveRole, activePermissions)) return false;
     final ticket = tickets.firstWhere((t) => t.id == ticketId);
     final owner = userById(ticket.userId);
     if (!owner.isBanned) return false;
@@ -1325,7 +1337,7 @@ class ChatStore extends ChangeNotifier {
   /// رفض اعتراض على الحظر: الحظر يفضل زي ما هو، والتذكرة تتقفل،
   /// ويوصل للمستخدم الرد بالرفض والسبب + إشعار.
   Future<bool> rejectBanAppeal(String ticketId, String reason) async {
-    if (!canReplyToTickets(me.role, rolePermissions)) return false;
+    if (!canReplyToTickets(effectiveRole, activePermissions)) return false;
     final ticket = tickets.firstWhere((t) => t.id == ticketId);
     ticket.messages.add(TicketMessage(
       id: 'tm_rej_${DateTime.now().millisecondsSinceEpoch}',
@@ -1372,7 +1384,7 @@ class ChatStore extends ChangeNotifier {
   /// قفل تذكرة بعد الحل (الأدمن/المشرف أو صاحب التذكرة).
   Future<bool> closeTicket(String ticketId) async {
     final ticket = tickets.firstWhere((t) => t.id == ticketId);
-    final isStaff = canReplyToTickets(me.role, rolePermissions);
+    final isStaff = canReplyToTickets(effectiveRole, activePermissions);
     final isOwner = ticket.userId == currentUserId;
     if (!isStaff && !isOwner) return false;
     if (ticket.status == TicketStatus.closed) return false;
@@ -1386,7 +1398,7 @@ class ChatStore extends ChangeNotifier {
   /// "فلان من الدعم موجود ورد عليك" + نص الرد — وده اللي بيفتح
   /// الباب للمستخدم يرد تاني (رسالة واحدة بس في كل مرة).
   Future<bool> replyToTicket(String ticketId, String text) async {
-    if (!canReplyToTickets(me.role, rolePermissions)) return false;
+    if (!canReplyToTickets(effectiveRole, activePermissions)) return false;
     final ticket = tickets.firstWhere((t) => t.id == ticketId);
     if (ticket.status == TicketStatus.closed) return false;
     ticket.messages.add(TicketMessage(
@@ -1575,7 +1587,7 @@ class ChatStore extends ChangeNotifier {
 
   /// حذف إشعار واحد من التطبيق (أدمن/رئيسي بس — المشرف يشوف بس).
   Future<bool> adminDeleteNotification(String id) async {
-    if (!isAdminUser(me)) return false;
+    if (!canBroadcast(effectiveRole, activePermissions)) return false;
     final before = notifications.length;
     notifications.removeWhere((n) => n.id == id);
     if (notifications.length == before) return false;
@@ -1586,7 +1598,7 @@ class ChatStore extends ChangeNotifier {
 
   /// حذف كل الإشعارات دفعة واحدة (أدمن/رئيسي بس).
   Future<bool> adminClearAllNotifications() async {
-    if (!isAdminUser(me)) return false;
+    if (!canBroadcast(effectiveRole, activePermissions)) return false;
     notifications.clear();
     _logActivity('حذف كل الإشعارات', 'مسح جماعي من لوحة الأدمن');
     await _saveAndNotify();
@@ -1597,7 +1609,7 @@ class ChatStore extends ChangeNotifier {
   /// المقفول عنه مبيوصلوش أي إشعار جديد (غير الإجباري) ومبيشوفش
   /// اللي عنده غير الإجباري.
   Future<bool> setUserNotificationsMuted(String userId, bool muted) async {
-    if (!isAdminUser(me)) return false;
+    if (!canBroadcast(effectiveRole, activePermissions)) return false;
     final u = users.where((x) => x.id == userId).firstOrNull;
     if (u == null) return false;
     u.notificationsMuted = muted;
@@ -1612,7 +1624,7 @@ class ChatStore extends ChangeNotifier {
   /// قفل الإشعارات عن كل المستخدمين (أو فتحها تاني) — أدمن/رئيسي بس.
   /// الإشعار الإجباري بيعدّي القفل ده دايماً.
   Future<bool> setAdminNotificationsOff(bool value) async {
-    if (!isAdminUser(me)) return false;
+    if (!canBroadcast(effectiveRole, activePermissions)) return false;
     adminNotificationsOff = value;
     _logActivity(
       value ? 'قفل الإشعارات عن كل المستخدمين' : 'فتح الإشعارات لكل المستخدمين',
@@ -1625,7 +1637,7 @@ class ChatStore extends ChangeNotifier {
   /// حل المشكلة المرتبطة بإشعار (لو الإشعار عن تذكرة دعم):
   /// التذكرة بتتحول لـ «تم الحل ✅» وبتتسجل في سجل النشاط.
   Future<bool> resolveNotificationTicket(String notificationId) async {
-    if (!canReplyToTickets(me.role, rolePermissions)) return false;
+    if (!canReplyToTickets(effectiveRole, activePermissions)) return false;
     final nIdx = notifications.indexWhere((n) => n.id == notificationId);
     if (nIdx == -1) return false;
     final n = notifications[nIdx];
@@ -1687,7 +1699,7 @@ class ChatStore extends ChangeNotifier {
 /// تبديل حظر الإرسال لمستخدم (من لوحة الأدمن): الممنوع
 /// من الإرسال بيدخل التطبيق عادي بس أي رسالة يبعتها بتتمنع.
   Future<void> toggleUserBlocked(String userId) async {
-    if (!canControlUsers(me.role, rolePermissions)) return;
+    if (!canControlUsers(effectiveRole, activePermissions)) return;
     final user = userById(userId);
     user.isBlocked = !user.isBlocked;
     await _saveAndNotify();
@@ -1695,7 +1707,7 @@ class ChatStore extends ChangeNotifier {
 
 /// كتم مستخدم — رسايله بتوصل من غير إشعار عند المستلم.
   Future<void> toggleUserMuted(String userId) async {
-    if (!canControlUsers(me.role, rolePermissions)) return;
+    if (!canControlUsers(effectiveRole, activePermissions)) return;
     final user = userById(userId);
     user.isMuted = !user.isMuted;
     await _saveAndNotify();
@@ -1705,7 +1717,7 @@ class ChatStore extends ChangeNotifier {
 /// يتحذف، والحساب التجريبي «أنا» محمي برضه. الحذف بيشيله
 /// من كل المجموعات والمحادثات الفردية معاه ومن تذاكره.
   Future<void> deleteUser(String userId) async {
-    if (!canControlUsers(me.role, rolePermissions)) return;
+    if (!canControlUsers(effectiveRole, activePermissions)) return;
     final target = userById(userId);
     if (target.role == UserRole.superAdmin) return; // الأدمن الرئيسي محمي
     if (userId == AppConstants.meId) return; // الحساب التجريبي "أنا" محمي من الحذف
@@ -1724,7 +1736,7 @@ class ChatStore extends ChangeNotifier {
 /// فتح/قفل ميزة لمستخدم معيّن من لوحة الأدمن — وبيوصله
 /// إشعار بالتغيير (اتفتحت لك ميزة كذا / اتقفلت).
   Future<void> setUserFeature(String userId, String feature, bool value) async {
-    if (!canManageFeatures(me.role, rolePermissions)) return;
+    if (!canManageFeatures(effectiveRole, activePermissions)) return;
     final user = userById(userId);
     if (user.features[feature] == value) return;
     user.features[feature] = value;
@@ -1857,7 +1869,7 @@ class ChatStore extends ChangeNotifier {
     bool ignore = false,
     String reason = '',
   }) async {
-    if (!isAdminUser(me)) return false;
+    if (!canManageFeatures(effectiveRole, activePermissions)) return false;
     final idx = featureRequests.indexWhere((r) => r.id == id);
     if (idx == -1) return false;
     final req = featureRequests[idx];
@@ -1940,7 +1952,7 @@ class ChatStore extends ChangeNotifier {
 /// فتح/قفل ميزة على مستوى التطبيق كله — بتتقفّل على
 /// الكل حتى لو مفتوحة لشخص أو من شارة (المفتاح العام).
   Future<void> setGlobalFeature(String feature, bool value) async {
-    if (!canManageFeatures(me.role, rolePermissions)) return;
+    if (!canManageFeatures(effectiveRole, activePermissions)) return;
     if (globalFeatures[feature] == value) return;
     globalFeatures[feature] = value;
     _notifyFeatureChange(feature: feature, opened: value);
@@ -1968,7 +1980,7 @@ class ChatStore extends ChangeNotifier {
     int? durationHours,
     bool blockSupport = false,
   }) async {
-    if (!canBanUsers(me.role, rolePermissions)) return;
+    if (!canBanUsers(effectiveRole, activePermissions)) return;
     final user = userById(userId);
     if (user.role == UserRole.superAdmin) return; // الأدمن الرئيسي محمي
     if (userId == AppConstants.meId) return; // ما ينفعش تحظر نفسك
@@ -2009,7 +2021,7 @@ class ChatStore extends ChangeNotifier {
 
   /// تبديل قفل الدعم على مستخدم محظور (يقدر يعترض أو لا) — من لوحة الأدمن.
   Future<void> setSupportBlocked(String userId, bool blocked) async {
-    if (!canBanUsers(me.role, rolePermissions)) return;
+    if (!canBanUsers(effectiveRole, activePermissions)) return;
     final user = userById(userId);
     user.supportBlocked = blocked;
     _logActivity(
@@ -2036,7 +2048,7 @@ class ChatStore extends ChangeNotifier {
     int? durationDays,
     int? durationHours,
   }) async {
-    if (!canBanUsers(me.role, rolePermissions)) return 'forbidden';
+    if (!canBanUsers(effectiveRole, activePermissions)) return 'forbidden';
     final user = userById(userId);
     if (userId == currentUserId) return 'self';
     if (user.role == UserRole.superAdmin) return 'admin';
@@ -2087,7 +2099,7 @@ class ChatStore extends ChangeNotifier {
     int? durationDays,
     int? durationHours,
   }) async {
-    if (!canBanUsers(me.role, rolePermissions)) return 'forbidden';
+    if (!canBanUsers(effectiveRole, activePermissions)) return 'forbidden';
     if (deviceBans.any((b) => b.deviceId == deviceId && b.isActive)) {
       return 'already';
     }
@@ -2118,7 +2130,7 @@ class ChatStore extends ChangeNotifier {
 
   /// فك حظر جهاز معيّن من القائمة (بالمعرّف).
   Future<bool> unbanDeviceById(String banId) async {
-    if (!canBanUsers(me.role, rolePermissions)) return false;
+    if (!canBanUsers(effectiveRole, activePermissions)) return false;
     final ban = deviceBans.where((b) => b.id == banId).firstOrNull;
     if (ban == null) return false;
     deviceBans.remove(ban);
@@ -2129,7 +2141,7 @@ class ChatStore extends ChangeNotifier {
 
   /// فك حظر الجهاز الحالي (من لوحة الأدمن).
   Future<void> unbanDevice() async {
-    if (!canBanUsers(me.role, rolePermissions)) return;
+    if (!canBanUsers(effectiveRole, activePermissions)) return;
     deviceBans.removeWhere((b) => b.deviceId == deviceId);
     _logActivity('فك حظر جهاز', deviceId);
     await _saveAndNotify();
@@ -2137,7 +2149,7 @@ class ChatStore extends ChangeNotifier {
 
   /// فك الحظر في أي وقت.
   Future<void> unbanUser(String userId) async {
-    if (!canBanUsers(me.role, rolePermissions)) return;
+    if (!canBanUsers(effectiveRole, activePermissions)) return;
     final user = userById(userId);
     user.isBanned = false;
     user.banReason = null;
@@ -2232,7 +2244,8 @@ class ChatStore extends ChangeNotifier {
   bool get canAccessAdminPanel =>
       me.role == UserRole.superAdmin ||
       me.role == UserRole.admin ||
-      me.role == UserRole.moderator;
+      me.role == UserRole.moderator ||
+      isGrantSession;
 
   /// تسجيل محاولة دخول غير مصرحة للوحة التحكم في سجل النشاط:
   /// مين حاول وإمتى — بتتنادى لما حساب غير أدمن يحاول يفتح الأدمن.
@@ -2310,7 +2323,7 @@ class ChatStore extends ChangeNotifier {
 
   /// تبديل علامة التوثيق (صح زرقاء) لمستخدم — الأدمن الرئيسي بس.
   Future<void> toggleVerified(String userId) async {
-    if (!canVerifyUsers(me.role, rolePermissions)) return;
+    if (!canVerifyUsers(effectiveRole, activePermissions)) return;
     final user = userById(userId);
     user.isVerified = !user.isVerified;
     _logActivity(
@@ -2322,7 +2335,7 @@ class ChatStore extends ChangeNotifier {
 
   /// حظر محادثة بين اتنين محددين (الاتنين ما يقدروش يكلموا بعض).
   Future<void> blockPair(String aId, String bId, String reason) async {
-    if (!canControlUsers(me.role, rolePermissions)) return;
+    if (!canControlUsers(effectiveRole, activePermissions)) return;
     final a = userById(aId);
     final b = userById(bId);
     if (!a.blockedChatWithIds.contains(bId)) {
@@ -2349,7 +2362,7 @@ class ChatStore extends ChangeNotifier {
 
   /// فك حظر المحادثة بين اتنين.
   Future<void> unblockPair(String aId, String bId) async {
-    if (!canControlUsers(me.role, rolePermissions)) return;
+    if (!canControlUsers(effectiveRole, activePermissions)) return;
     userById(aId).blockedChatWithIds.remove(bId);
     userById(bId).blockedChatWithIds.remove(aId);
     for (final p in pairBlocks) {
@@ -2365,7 +2378,7 @@ class ChatStore extends ChangeNotifier {
   /// إخفاء/إظهار قسم معيّن عن مستخدم محدد (مجموعات/دعم/إشعارات/...).
   Future<void> setUserSectionHidden(
       String userId, String section, bool hidden) async {
-    if (!canControlUsers(me.role, rolePermissions)) return;
+    if (!canControlUsers(effectiveRole, activePermissions)) return;
     final user = userById(userId);
     if (hidden) {
       if (!user.hiddenSections.contains(section)) {
@@ -2383,7 +2396,7 @@ class ChatStore extends ChangeNotifier {
   /// بث/إعلان من الأدمن: للكل (targetUserId = null) أو لمستخدم محدد.
   /// بيوصل فوراً (ChangeNotifier) + إشعار داخل التطبيق.
   Future<void> sendBroadcast(String text, {String? targetUserId}) async {
-    if (!canBroadcast(me.role, rolePermissions)) return;
+    if (!canBroadcast(effectiveRole, activePermissions)) return;
     broadcasts.insert(
       0,
       AdminBroadcast(
@@ -2434,7 +2447,7 @@ class ChatStore extends ChangeNotifier {
 
   /// تنبيه بارز يظهر على شاشة مستخدم معيّن (أو الكل) لحد ما الأدمن يلغيه.
   Future<void> sendNotice(String text, {String? targetUserId}) async {
-    if (!canBroadcast(me.role, rolePermissions)) return;
+    if (!canBroadcast(effectiveRole, activePermissions)) return;
     notices.insert(
       0,
       AdminNotice(
@@ -2471,7 +2484,7 @@ class ChatStore extends ChangeNotifier {
 
   /// رسالة إعلان داخل محادثة معينة (شكل فخم مميز + شارة Admin).
   Future<void> sendAnnouncement(String conversationId, String text) async {
-    if (!canBroadcast(me.role, rolePermissions)) return;
+    if (!canBroadcast(effectiveRole, activePermissions)) return;
     final conv = conversations.firstWhere((c) => c.id == conversationId);
     conv.messages.add(ChatMessage(
       id: 'm_${DateTime.now().millisecondsSinceEpoch}',
@@ -2575,7 +2588,7 @@ class ChatStore extends ChangeNotifier {
 
   /// منح شارة يدوياً لمستخدم — الأدمن الرئيسي أو أدمن بصلاحية الشارات.
   Future<void> grantBadge(String userId, String badgeId) async {
-    if (!canManageBadges(me.role, rolePermissions)) return;
+    if (!canManageBadges(effectiveRole, activePermissions)) return;
     final user = userById(userId);
     // شارة المؤسس 👑 للمالك وحده — محدش يقدر يمنحها لغيره
     // (ولا لنفسه لو مش مالك).
@@ -2705,7 +2718,7 @@ class ChatStore extends ChangeNotifier {
 
   /// تعديل نقاط مستخدم يدوياً (أدمن بس): موجب = منح، سالب = خصم.
   Future<bool> adjustPoints(String userId, int delta, String reason) async {
-    if (!isAdminUser(me)) return false;
+    if (!canManageFeatures(effectiveRole, activePermissions)) return false;
     if (delta == 0) return false;
     final user = users.where((u) => u.id == userId).firstOrNull;
     if (user == null) return false;
@@ -2729,7 +2742,7 @@ class ChatStore extends ChangeNotifier {
 
   /// إنشاء مكافأة جديدة (أدمن بس).
   Future<bool> createReward(Reward reward) async {
-    if (!isAdminUser(me)) return false;
+    if (!canManageFeatures(effectiveRole, activePermissions)) return false;
     rewards.add(reward);
     _logActivity('إنشاء مكافأة', '"${reward.title}" (${reward.cost} نقطة)');
     await _saveAndNotify();
@@ -2738,7 +2751,7 @@ class ChatStore extends ChangeNotifier {
 
   /// تعديل مكافأة (أدمن بس).
   Future<bool> updateReward(Reward reward) async {
-    if (!isAdminUser(me)) return false;
+    if (!canManageFeatures(effectiveRole, activePermissions)) return false;
     final i = rewards.indexWhere((r) => r.id == reward.id);
     if (i < 0) return false;
     rewards[i] = reward;
@@ -2748,7 +2761,7 @@ class ChatStore extends ChangeNotifier {
 
   /// تفعيل/إيقاف مكافأة (أدمن بس).
   Future<bool> toggleReward(String rewardId) async {
-    if (!isAdminUser(me)) return false;
+    if (!canManageFeatures(effectiveRole, activePermissions)) return false;
     final reward = rewards.where((r) => r.id == rewardId).firstOrNull;
     if (reward == null) return false;
     reward.isActive = !reward.isActive;
@@ -2758,7 +2771,7 @@ class ChatStore extends ChangeNotifier {
 
   /// حذف مكافأة (أدمن بس).
   Future<bool> deleteReward(String rewardId) async {
-    if (!isAdminUser(me)) return false;
+    if (!canManageFeatures(effectiveRole, activePermissions)) return false;
     final removed = rewards.any((r) => r.id == rewardId);
     rewards.removeWhere((r) => r.id == rewardId);
     if (!removed) return false;
@@ -2774,7 +2787,7 @@ class ChatStore extends ChangeNotifier {
     int? perBadge,
     int? dailyCap,
   }) async {
-    if (!isAdminUser(me)) return false;
+    if (!canManageFeatures(effectiveRole, activePermissions)) return false;
     if (perMessage != null) pointsPerMessage = perMessage;
     if (dailyLogin != null) pointsDailyLogin = dailyLogin;
     if (perGroup != null) pointsPerGroup = perGroup;
@@ -2786,7 +2799,7 @@ class ChatStore extends ChangeNotifier {
 
   /// سحب شارة من مستخدم.
   Future<void> revokeBadge(String userId, String badgeId) async {
-    if (!canManageBadges(me.role, rolePermissions)) return;
+    if (!canManageBadges(effectiveRole, activePermissions)) return;
     final user = userById(userId);
     if (user.badgeIds.remove(badgeId)) {
       final badge = badgeDefs.firstWhere((b) => b.id == badgeId);
@@ -2799,7 +2812,7 @@ class ChatStore extends ChangeNotifier {
   /// بتتعدل في مكانها (نفس المعرّف) فالمستخدمين اللي واخدينها
   /// بيفضلوا واخدينها بالشكل الجديد. بترجع false لو الشارة مش موجودة.
   Future<bool> updateBadge(BadgeDef badge) async {
-    if (!canManageBadges(me.role, rolePermissions)) return false;
+    if (!canManageBadges(effectiveRole, activePermissions)) return false;
     final idx = badgeDefs.indexWhere((b) => b.id == badge.id);
     if (idx == -1) return false;
     badgeDefs[idx] = badge;
@@ -2810,7 +2823,7 @@ class ChatStore extends ChangeNotifier {
 
   /// إنشاء شارة جديدة (اسم، أيقونة، لون، شكل، شرط، مزايا، ستايل اسم).
   Future<void> createBadge(BadgeDef badge) async {
-    if (!canManageBadges(me.role, rolePermissions)) return;
+    if (!canManageBadges(effectiveRole, activePermissions)) return;
     badgeDefs.add(badge);
     _logActivity('إنشاء شارة', '"${badge.name}" (${badge.conditionLabel})');
     await _saveAndNotify();
@@ -2819,7 +2832,7 @@ class ChatStore extends ChangeNotifier {
 /// حذف تعريف شارة — وبتتشال كمان من كل المستخدمين
 /// اللي واخدينها (عشان متفضلش شارة من غير تعريف).
   Future<void> deleteBadge(String badgeId) async {
-    if (!canManageBadges(me.role, rolePermissions)) return;
+    if (!canManageBadges(effectiveRole, activePermissions)) return;
     badgeDefs.removeWhere((b) => b.id == badgeId);
     for (final user in users) {
       user.badgeIds.remove(badgeId);
@@ -2861,7 +2874,7 @@ class ChatStore extends ChangeNotifier {
     String? feature,
     required bool value,
   }) async {
-    if (!canManageFeatures(me.role, rolePermissions)) return;
+    if (!canManageFeatures(effectiveRole, activePermissions)) return;
     final user = userById(userId);
     if (feature == null) {
       for (final f in AppConstants.allFeatures) {
@@ -2903,7 +2916,7 @@ class ChatStore extends ChangeNotifier {
     String? feature,
     required bool value,
   }) async {
-    if (!canManageFeatures(me.role, rolePermissions)) return;
+    if (!canManageFeatures(effectiveRole, activePermissions)) return;
     final conv = conversations.firstWhere((c) => c.id == conversationId);
     if (feature == null) {
       for (final f in AppConstants.allFeatures) {
@@ -2938,7 +2951,7 @@ class ChatStore extends ChangeNotifier {
     String? feature,
     required bool value,
   }) async {
-    if (!canManageFeatures(me.role, rolePermissions)) return;
+    if (!canManageFeatures(effectiveRole, activePermissions)) return;
     if (feature == null) {
       for (final f in AppConstants.allFeatures) {
         if (globalFeatures[f] != value) {
@@ -2970,7 +2983,7 @@ class ChatStore extends ChangeNotifier {
   /// إرسال رسالة إجبارية: توقف الشاشة عند المستهدف (أو الكل) بملء الشاشة
   /// لحد ما يضغط تأكيد. بتظهر فوراً (ChangeNotifier) من غير إعادة تشغيل.
   Future<void> sendForcedMessage(String text, {String? targetUserId}) async {
-    if (!canBroadcast(me.role, rolePermissions)) return;
+    if (!canBroadcast(effectiveRole, activePermissions)) return;
     forcedMessages.insert(
       0,
       ForcedMessage(
@@ -3147,7 +3160,7 @@ class ChatStore extends ChangeNotifier {
     bool blockSupport = false,
     bool banDevice = false,
   }) async {
-    if (!canManageReports(me.role, rolePermissions)) return;
+    if (!canManageReports(effectiveRole, activePermissions)) return;
     final report = reports.firstWhere((r) => r.id == reportId);
     if (decision == 'delete' && report.targetType == 'message') {
       for (final conv in conversations) {
@@ -3225,7 +3238,7 @@ class ChatStore extends ChangeNotifier {
     String? targetUserId,
     required DateTime at,
   }) async {
-    if (!canBroadcast(me.role, rolePermissions)) return;
+    if (!canBroadcast(effectiveRole, activePermissions)) return;
     scheduledMessages.add(ScheduledMessage(
       id: 'sm_${DateTime.now().millisecondsSinceEpoch}',
       text: text.trim(),
@@ -3398,7 +3411,7 @@ class ChatStore extends ChangeNotifier {
     DateTime? expiresAt,
   }) async {
     // إدارة أكواد الدعوة للأدمن (رئيسي/معيّن) بس — المشرف يشوف بس.
-    if (!canManageInvites(me.role, rolePermissions)) return null;
+    if (!canManageInvites(effectiveRole, activePermissions)) return null;
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final rand = Random();
     final code =
@@ -3429,7 +3442,7 @@ class ChatStore extends ChangeNotifier {
     bool clearBadge = false,
     bool clearExpiry = false,
   }) async {
-    if (!canManageInvites(me.role, rolePermissions)) return;
+    if (!canManageInvites(effectiveRole, activePermissions)) return;
     final code = inviteCodes.firstWhere((c) => c.id == id);
     if (features != null) code.features = features;
     if (clearBadge) {
@@ -3450,7 +3463,7 @@ class ChatStore extends ChangeNotifier {
 /// تفعيل/إيقاف كود دعوة — الكود الموقوف مينفعش حد
 /// يسجّل بيه لحد ما يتفعّل تاني.
   Future<void> toggleInviteCode(String id) async {
-    if (!canManageInvites(me.role, rolePermissions)) return;
+    if (!canManageInvites(effectiveRole, activePermissions)) return;
     final code = inviteCodes.firstWhere((c) => c.id == id);
     code.isActive = !code.isActive;
     await _saveAndNotify();
@@ -3458,7 +3471,7 @@ class ChatStore extends ChangeNotifier {
 
 /// حذف كود دعوة نهائياً من لوحة الأدمن.
   Future<void> deleteInviteCode(String id) async {
-    if (!canManageInvites(me.role, rolePermissions)) return;
+    if (!canManageInvites(effectiveRole, activePermissions)) return;
     inviteCodes.removeWhere((c) => c.id == id);
     await _saveAndNotify();
   }
@@ -3468,7 +3481,10 @@ class ChatStore extends ChangeNotifier {
   /// والأدمن والمشرف — وبيتسجل في سجل النشاط ويسمع فوراً على
   /// شاشة التسجيل وبوابة الدخول.
   Future<bool> setInviteRequired(bool value) async {
-    if (me.role == UserRole.user) return false;
+    if (me.role == UserRole.user &&
+        !grantHas(Permissions.manageInvites)) {
+      return false;
+    }
     if (inviteRequired == value) return false;
     inviteRequired = value;
     _logActivity(
@@ -3871,7 +3887,7 @@ class ChatStore extends ChangeNotifier {
   /// حظر مستخدم من الشات العالمي بس (من لوحة الأدمن أو من بلاغ).
   /// يقدر يستخدم باقي التطبيق عادي، بس ما يقدرش يبعت في العالمي.
   Future<void> banFromGlobal(String userId) async {
-    if (!canBanUsers(me.role, rolePermissions)) return;
+    if (!canBanUsers(effectiveRole, activePermissions)) return;
     if (!globalBannedIds.contains(userId)) {
       globalBannedIds.add(userId);
     }
@@ -3881,7 +3897,7 @@ class ChatStore extends ChangeNotifier {
 
   /// فك حظر الشات العالمي.
   Future<void> unbanFromGlobal(String userId) async {
-    if (!canBanUsers(me.role, rolePermissions)) return;
+    if (!canBanUsers(effectiveRole, activePermissions)) return;
     globalBannedIds.remove(userId);
     _logActivity('فك حظر الشات العالمي', userName(userId));
     await _saveAndNotify();
@@ -3932,7 +3948,7 @@ class ChatStore extends ChangeNotifier {
 
   /// الأدمن يفك أي حظر بين أي مستخدمين (شخصي أو منع محادثة).
   Future<void> adminUnblockPair(String aId, String bId) async {
-    if (!canBanUsers(me.role, rolePermissions)) return;
+    if (!canBanUsers(effectiveRole, activePermissions)) return;
     final a = userById(aId);
     final b = userById(bId);
     a.personalBlockedIds.remove(bId);
@@ -4048,7 +4064,7 @@ class ChatStore extends ChangeNotifier {
     required DateTime at,
     String? targetUserId,
   }) async {
-    if (!canBroadcast(me.role, rolePermissions)) return;
+    if (!canBroadcast(effectiveRole, activePermissions)) return;
     scheduledMessages.add(ScheduledMessage(
       id: 'sm_${DateTime.now().millisecondsSinceEpoch}',
       text: text.trim(),
@@ -4063,7 +4079,7 @@ class ChatStore extends ChangeNotifier {
 
   /// حذف رسالة مجدولة لسه ما اتبعتتش.
   Future<void> deleteScheduledMessage(String id) async {
-    if (!canBroadcast(me.role, rolePermissions)) return;
+    if (!canBroadcast(effectiveRole, activePermissions)) return;
     scheduledMessages.removeWhere((s) => s.id == id);
     await _saveAndNotify();
   }
@@ -4086,6 +4102,31 @@ class ChatStore extends ChangeNotifier {
       this.primaryColorValue = primaryColorValue;
     }
     _logActivity('تخصيص التطبيق', 'اسم/لون/رسالة ترحيب جديدة');
+    await _saveAndNotify();
+  }
+
+  /// رفع لوجو التطبيق (المالك بس — نفس صلاحية تغيير الإعدادات):
+  /// بيستقبل data URL لصورة (من منتقي الملفات في الويب، مصغّرة
+  /// لـ 256px تلقائياً) وبيحفظها في الإعدادات فتسمع فوراً في
+  /// شاشة الترحيب وجنب اسم التطبيق.
+  /// بيرجع 'ok' أو 'forbidden' أو 'invalid' أو 'tooBig'.
+  Future<String> setAppLogo(String dataUrl) async {
+    if (!canChangeSettings(me.role)) return 'forbidden';
+    if (!dataUrl.startsWith('data:image/')) return 'invalid';
+    // سقف 500KB للنص المخزّن — التخزين المحلي محدود، والصورة
+    // المصغّرة (256px) بتبقى أقل من كده بكتير في العادي.
+    if (dataUrl.length > 500 * 1024) return 'tooBig';
+    appLogoBase64 = dataUrl;
+    _logActivity('تخصيص التطبيق', 'رفع لوجو جديد للتطبيق');
+    await _saveAndNotify();
+    return 'ok';
+  }
+
+  /// مسح لوجو التطبيق والرجوع للعلامة الافتراضية (المالك بس).
+  Future<void> clearAppLogo() async {
+    if (!canChangeSettings(me.role)) return;
+    appLogoBase64 = null;
+    _logActivity('تخصيص التطبيق', 'مسح لوجو التطبيق');
     await _saveAndNotify();
   }
 
@@ -4240,6 +4281,7 @@ class ChatStore extends ChangeNotifier {
       'appName': appName,
       'welcomeMessage': welcomeMessage,
       'primaryColorValue': primaryColorValue,
+      'appLogoBase64': appLogoBase64,
       'inviteRequired': inviteRequired,
       'maintenanceMode': maintenanceMode,
       'maintenanceMessage': maintenanceMessage,
@@ -4251,6 +4293,7 @@ class ChatStore extends ChangeNotifier {
       'blockDuplicates': blockDuplicates,
       'adminNotificationsOff': adminNotificationsOff,
       'oneTimeAdminCodes': oneTimeAdminCodes,
+      'accessGrants': accessGrants.map((g) => g.toJson()).toList(),
       'darkMode': darkMode,
       'notificationsEnabled': notificationsEnabled,
     };
@@ -4379,12 +4422,18 @@ class ChatStore extends ChangeNotifier {
           data['adminNotificationsOff'] as bool? ?? adminNotificationsOff;
       oneTimeAdminCodes =
           (data['oneTimeAdminCodes'] as List? ?? []).cast<String>();
+      accessGrants = (data['accessGrants'] as List? ?? [])
+          .map((e) => AdminAccessGrant.fromJson(e as Map<String, dynamic>))
+          .toList();
       darkMode = data['darkMode'] as bool? ?? darkMode;
       notificationsEnabled =
           data['notificationsEnabled'] as bool? ?? notificationsEnabled;
       blockedWords = (data['blockedWords'] as List? ?? []).cast<String>();
       adminPassword = data['adminPassword'] as String? ?? adminPassword;
       appName = data['appName'] as String? ?? appName;
+      if (data.containsKey('appLogoBase64')) {
+        appLogoBase64 = data['appLogoBase64'] as String?;
+      }
       welcomeMessage = data['welcomeMessage'] as String? ?? welcomeMessage;
       primaryColorValue =
           data['primaryColorValue'] as int? ?? primaryColorValue;
@@ -4732,6 +4781,15 @@ class ChatStore extends ChangeNotifier {
   /// استخدام. (بديل لإنشاء الحساب مباشرة من لوحة التحكم).
   List<String> oneTimeAdminCodes = [];
 
+  // ================= تصاريح دخول مؤقتة للوحة التحكم =================
+  // المالك بينشئ تصريح (كود + صلاحيات + عدد مرات + مدة)، وصاحب
+  // الكود بيدخل اللوحة من غير ما يبقى أدمن — بصلاحيات التصريح بس.
+  List<AdminAccessGrant> accessGrants = [];
+
+  /// معرّف التصريح النشط في الجلسة دي (null = مفيش جلسة تصريح).
+  /// بيتسجّل في التخزين المحلي بس (مفتاح جلسة — مش في النسخة الاحتياطية).
+  String? activeGrantId;
+
   /// توليد كود أدمن لمرة واحدة — السوبر أدمن فقط.
   Future<String?> generateAdminCode() async {
     if (me.role != UserRole.superAdmin) return null;
@@ -4751,6 +4809,139 @@ class ChatStore extends ChangeNotifier {
     _logActivity('حذف كود أدمن لمرة واحدة', code);
     await _saveAndNotify();
     return true;
+  }
+
+  // ================= تصاريح الدخول المؤقتة: الجلسة والصلاحيات الفعالة =================
+
+  /// التصريح النشط في الجلسة دي — أو null لو مفيش جلسة تصريح
+  /// أو التصريح اتلغى/انتهت مدته. ملاحظة: استنفاد عدد المرات
+  /// مبيقفلش الجلسة الشغالة — هو بيمنع دخول جديد بس؛
+  /// التصريح اللي اتفتح بيه الجلسة بيفضل ساري لحد ما الجلسة
+  /// تخلص (خروج/إنهاء) أو المالك يلغيه أو مدته تنتهي.
+  AdminAccessGrant? get activeGrant {
+    final id = activeGrantId;
+    if (id == null) return null;
+    return accessGrants
+        .where((g) => g.id == id && !g.revoked && !g.isExpired)
+        .firstOrNull;
+  }
+
+  /// هل الجلسة الحالية دخول بتصريح مؤقت (مش حساب أدمن/مشرف)؟
+  bool get isGrantSession => activeGrant != null;
+
+  /// الدور الفعّال لفحص الصلاحيات: جلسة التصريح بتتعامل
+  /// كأدمن معيّن (لكن بمصفوفة صلاحيات التصريح مش مصفوفة الأدمن).
+  UserRole get effectiveRole =>
+      isGrantSession ? UserRole.admin : me.role;
+
+  /// مصفوفة الصلاحيات الفعّالة: في جلسة التصريح بترجع
+  /// صلاحيات التصريح لكل الأدوار (عشان كل فحوصات `can*`
+  /// تقراها)، وفي العادي بترجع مصفوفة الأدوار المحفوظة.
+  Map<String, Map<String, bool>> get activePermissions {
+    final grant = activeGrant;
+    if (grant == null) return rolePermissions;
+    final perms = Map<String, bool>.of(grant.permissions);
+    return {
+      'admin': Map<String, bool>.of(perms),
+      'moderator': Map<String, bool>.of(perms),
+      'user': Map<String, bool>.of(perms),
+    };
+  }
+
+  /// هل جلسة التصريح دي عندها الصلاحية دي؟
+  bool grantHas(String permission) =>
+      activeGrant?.permissions[permission] ?? false;
+
+  /// إنشاء تصريح دخول مؤقت — السوبر أدمن فقط.
+  /// [permissions]: خريطة الصلاحيات الممنوحة (من
+  /// `Permissions.grantable` — إدارة الأدوار وتغيير الإعدادات
+  /// مينفعش يتمنحوا أبداً). [maxUses]: عدد مرات الدخول
+  /// (1 = مرة واحدة، 0 = غير محدود). [expiresInHours]: مدة
+  /// الصلاحية بالساعات (null = علطول لحد الإلغاء).
+  /// بيرجع الكود الجديد أو null لو مفيش صلاحية.
+  Future<String?> createAccessGrant({
+    required Map<String, bool> permissions,
+    int maxUses = 1,
+    int? expiresInHours,
+  }) async {
+    if (me.role != UserRole.superAdmin) return null;
+    final clean = <String, bool>{};
+    for (final key in Permissions.grantable) {
+      clean[key] = permissions[key] ?? false;
+    }
+    final code =
+        'GRANT-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+    final grant = AdminAccessGrant(
+      id: 'g_${DateTime.now().millisecondsSinceEpoch}',
+      code: code,
+      permissions: clean,
+      maxUses: maxUses,
+      expiresAt: expiresInHours == null
+          ? null
+          : DateTime.now().add(Duration(hours: expiresInHours)),
+      createdBy: me.name,
+    );
+    accessGrants.add(grant);
+    _logActivity('إنشاء تصريح دخول مؤقت', code);
+    await _saveAndNotify();
+    return code;
+  }
+
+  /// إلغاء تصريح (بيبقى غير صالح فوراً — حتى لو جلسة شغالة
+  /// بيه دلوقتي، اللوحة بتتقفل على صاحبها). السوبر أدمن بس.
+  Future<bool> revokeAccessGrant(String id) async {
+    if (me.role != UserRole.superAdmin) return false;
+    final grant =
+        accessGrants.where((g) => g.id == id).firstOrNull;
+    if (grant == null || grant.revoked) return false;
+    grant.revoked = true;
+    _logActivity('إلغاء تصريح دخول مؤقت', grant.code);
+    await _saveAndNotify();
+    return true;
+  }
+
+  /// حذف تصريح نهائياً من القايمة (السوبر أدمن بس).
+  Future<bool> deleteAccessGrant(String id) async {
+    if (me.role != UserRole.superAdmin) return false;
+    final before = accessGrants.length;
+    accessGrants.removeWhere((g) => g.id == id);
+    if (accessGrants.length == before) return false;
+    _logActivity('حذف تصريح دخول مؤقت', id);
+    await _saveAndNotify();
+    return true;
+  }
+
+  /// الدخول بالتصريح: بيتحقق من الكود وبيفتح جلسة تصريح
+  /// (وبيحسب مرة استخدام). بيرجع 'ok' أو 'invalid' أو
+  /// 'revoked' أو 'expired' أو 'exhausted'. أي مستخدم مسجّل
+  /// دخوله يقدر يستخدم الكود — الدخول نفسه مش محتاج دور أدمن.
+  Future<String> redeemAccessGrant(String code) async {
+    final clean = code.trim().toUpperCase();
+    final grant = accessGrants
+        .where((g) => g.code.toUpperCase() == clean)
+        .firstOrNull;
+    if (grant == null) return 'invalid';
+    if (grant.revoked) return 'revoked';
+    if (grant.isExpired) return 'expired';
+    if (grant.isExhausted) return 'exhausted';
+    grant.usesCount += 1;
+    grant.lastUsedAt = DateTime.now();
+    grant.lastUsedBy =
+        currentUserId.isEmpty ? 'قبل تسجيل الدخول' : me.username;
+    activeGrantId = grant.id;
+    _logActivity('دخول بتصريح مؤقت',
+        currentUserId.isEmpty ? grant.code : '${grant.code} — ${me.name} (@${me.username})');
+    await _saveAndNotify();
+    return 'ok';
+  }
+
+  /// إنهاء جلسة التصريح (من غير ما يلغي التصريح نفسه —
+  /// مراته المتبقية بتفضل صالحة). بيتنده من زرار «إنهاء
+  /// الدخول» في اللوحة، ومن تسجيل الخروج تلقائياً.
+  Future<void> endGrantSession() async {
+    if (activeGrantId == null) return;
+    activeGrantId = null;
+    await _saveAndNotify();
   }
 
   /// إنشاء حساب أدمن/مشرف جديد من لوحة التحكم — السوبر أدمن فقط.
@@ -4864,6 +5055,7 @@ class ChatStore extends ChangeNotifier {
       leaving.lastSeenAt = DateTime.now();
     }
     sessionUserId = null;
+    activeGrantId = null;
     currentUserId = '';
     await _save();
     notifyListeners();
@@ -4896,7 +5088,7 @@ class ChatStore extends ChangeNotifier {
 
   /// الأدمن يعمل إعادة تعيين كلمة سر لأي مستخدم من لوحة التحكم.
   Future<void> adminResetPassword(String userId, String newPassword) async {
-    if (!canManageRoles(me.role) && !canBanUsers(me.role, rolePermissions)) return;
+    if (!canManageRoles(me.role) && !canBanUsers(effectiveRole, activePermissions)) return;
     if (newPassword.trim().length < 4) return;
     final user = userById(userId);
     user.password = newPassword.trim();

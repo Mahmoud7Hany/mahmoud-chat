@@ -10,6 +10,7 @@ import '../core/app_theme.dart';
 import '../data/chat_store.dart';
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
+import '../widgets/app_logo.dart';
 import '../widgets/user_avatar.dart';
 import 'admin_login_screen.dart';
 import 'chat_screen.dart';
@@ -83,10 +84,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  bool get _isStaff =>
-      store.me.role == UserRole.superAdmin ||
-      store.me.role == UserRole.admin ||
-      store.me.role == UserRole.moderator;
+  // زر اللوحة بيظهر للي يقدر يدخلها: الأدمن/المشرف، أو
+  // صاحب تصريح دخول مؤقت نشط (المستخدم العادي من غير
+  // تصريح ما بيشوفوش إطلاقاً).
+  bool get _isStaff => store.canAccessAdminPanel;
 
   /// قائمة المحادثات المعروضة في التبويب: بتستبعد الأرشيف
   /// (الأرشيف في «حسابي» بس)، وبتفصل الشات العالمي عن
@@ -302,7 +303,19 @@ class _HomeScreenState extends State<HomeScreen> {
         ];
         return Scaffold(
           appBar: AppBar(
-            title: Text(titles[_tab]),
+            title: _tab == 0
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AppLogo(
+                          logoDataUrl: store.appLogoBase64,
+                          size: 28,
+                          radius: 8),
+                      const SizedBox(width: 8),
+                      Text(titles[_tab]),
+                    ],
+                  )
+                : Text(titles[_tab]),
             actions: [
               if (_tab == 0 || _tab == 1)
                 IconButton(

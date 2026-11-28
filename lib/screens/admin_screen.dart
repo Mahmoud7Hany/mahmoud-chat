@@ -18,6 +18,8 @@ import '../core/constants.dart';
 import '../data/chat_store.dart';
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
+import '../services/logo_picker.dart';
+import '../widgets/app_logo.dart';
 import '../widgets/user_avatar.dart';
 import '../widgets/feature_request_dialog.dart';
 import 'chat_screen.dart';
@@ -100,7 +102,54 @@ class _AdminScreenState extends State<AdminScreen> {
   /// تبويبات اللوحة حسب الدور: المشرف بيشوف 6 تبويبات بس (دعم
   /// وبلاغات وإشعارات ودعوات وأرشيف)، والمالك/الأدمن بيشوفوا كل
   /// الـ 15 تبويب — فالترتيب والعدد هنا بيحددوا مين يقدر يعمل إيه.
+  /// كل تبويب بيحتاج أنهو صلاحية عشان يظهر لصاحب تصريح مؤقت.
+  /// «نظرة عامة» مش في الخريطة — ظاهرة دايماً (قراءة بس).
+  /// «الكلمات والسبام» و«الإعدادات» بيحتاجوا تغيير الإعدادات
+  /// (للمالك بس) فمبيظهروش لصاحب تصريح أبداً.
+  static const Map<String, String> _grantTabPermissions = {
+    'المستخدمون': Permissions.controlUsers,
+    'المجموعات': Permissions.controlUsers,
+    'التذاكر': Permissions.replyTickets,
+    'البلاغات': Permissions.manageReports,
+    'الإشعارات': Permissions.broadcast,
+    'الأرشيف': Permissions.viewArchive,
+    'المزايا': Permissions.manageFeatures,
+    'الشارات': Permissions.manageBadges,
+    'النقاط والمكافآت': Permissions.manageFeatures,
+    'الدعوات': Permissions.manageInvites,
+    'المجدولة والصيانة': Permissions.broadcast,
+    'الكلمات والسبام': Permissions.changeSettings,
+    'النشاط': Permissions.viewArchive,
+    'الإعدادات': Permissions.changeSettings,
+  };
+
   List<({String label, IconData icon})> get _tabs {
+    if (store.isGrantSession) {
+      // جلسة تصريح مؤقت: بس التبويبات اللي صلاحيات التصريح
+      // تسمح بيها (+ نظرة عامة دايماً) — والباقي مخفي تماماً.
+      const full = [
+        (label: 'نظرة عامة', icon: Icons.dashboard),
+        (label: 'المستخدمون', icon: Icons.people),
+        (label: 'المجموعات', icon: Icons.group),
+        (label: 'التذاكر', icon: Icons.support_agent),
+        (label: 'البلاغات', icon: Icons.flag),
+        (label: 'الإشعارات', icon: Icons.notifications),
+        (label: 'الأرشيف', icon: Icons.archive),
+        (label: 'المزايا', icon: Icons.lock_open),
+        (label: 'الشارات', icon: Icons.emoji_events),
+        (label: 'النقاط والمكافآت', icon: Icons.stars),
+        (label: 'الدعوات', icon: Icons.mail),
+        (label: 'المجدولة والصيانة', icon: Icons.schedule),
+        (label: 'الكلمات والسبام', icon: Icons.shield),
+        (label: 'النشاط', icon: Icons.history),
+        (label: 'الإعدادات', icon: Icons.settings),
+      ];
+      return full
+          .where((t) =>
+              t.label == 'نظرة عامة' ||
+              store.grantHas(_grantTabPermissions[t.label] ?? ''))
+          .toList();
+    }
     if (_isMod) {
       // المشرف: تبويبات محدودة — يرد على التذاكر ويحذف رسايل بس.
       return const [
@@ -205,7 +254,10 @@ class _AdminScreenState extends State<AdminScreen> {
                   store: store,
                   tabs: tabs,
                   onOpen: (label) => setState(() {
-                    _tab = tabs.indexWhere((t) => t.label == label);
+                    final idx =
+                        tabs.indexWhere((t) => t.label == label);
+                    if (idx < 0) return;
+                    _tab = idx;
                     _onDashboard = false;
                   }),
                 )
@@ -424,6 +476,7 @@ class _Dashboard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _heroHeader(context),
+              _grantBanner(context),
           const SizedBox(height: 12),
           _statCards(context, onlineCount, openTickets, pendingReports),
           _attentionCard(context, openTickets, pendingReports, pendingFeatures),
@@ -472,6 +525,60 @@ class _Dashboard extends StatelessWidget {
 
   /// الهيدر الفخم: صورة المالك بإطاره الذهبي + ترحيب + لقب + تاريخ
   /// + حالة النظام (شغال / صيانة).
+
+  /// بانر جلسة التصريح المؤقت: بيظهر لصاحب التصريح بس،
+  /// وبيوضّح إن صلاحياته محدودة + فاضل له قد إيه + زرار إنهاء الدخول.
+  Widget _grantBanner(BuildContext context) {
+    final grant = store.activeGrant;
+    if (grant == null) return const SizedBox.shrink();
+    final uses = grant.maxUses == 0
+        ? 'مرات غير محدودة'
+        : 'الاستخدام ${grant.usesCount}/${grant.maxUses}';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.amber.withOpacity(0.15),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _gold, width: 1.5),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.key, color: _gold),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'دخول مؤقت بتصريح 🔑',
+                    style: TextStyle(
+                        color: _txtC(context),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    await store.endGrantSession();
+                    if (context.mounted) Navigator.of(context).pop();
+                  },
+                  child: const Text('إنهاء الدخول 🚪'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'صلاحياتك محدودة حسب التصريح — التبويبات المقفولة مش ظاهرة أصلاً. $uses • الصلاحية: ${grant.validityLabel}',
+              style: TextStyle(color: _mutC(context), fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _heroHeader(BuildContext context) {
     final me = store.me;
     final maintenance = store.maintenanceMode;
@@ -2800,7 +2907,7 @@ class _NotificationsTabState extends State<_NotificationsTab> {
   /// هل اللي داخل يقدر يبعت بث (للكل) أو إشعار إجباري؟ المالك
   /// والأدمن بس — المشرف بيبعت لشخص محدد بس ومن غير إجباري.
   bool get _canBroadcast =>
-      canBroadcast(store.me.role, store.rolePermissions);
+      canBroadcast(store.effectiveRole, store.activePermissions);
 
   @override
   void initState() {
@@ -4583,12 +4690,18 @@ class _InvitesTabState extends State<_InvitesTab> {
   String? _badgeId;
   String? _createdCode;
   String? _createdAdminCode;
+  // --- نموذج تصريح دخول مؤقت جديد ---
+  final Map<String, bool> _grantPerms = {};
+  int _grantUses = 1; // 1 | 5 | 0 (غير محدود)
+  int? _grantExpiryHours; // null = علطول (لحد الإلغاء)
+  String? _createdGrantCode;
 
   ChatStore get store => widget.store;
   bool get _isSuper => store.me.role == UserRole.superAdmin;
   /// هل الدور الحالي يقدر يدير الأكواد (إنشاء/تعديل/حذف)؟
   /// المشرف بيشوف الأكواد بس — الإدارة للأدمن والمالك بس.
-  bool get _canManage => canManageInvites(store.me.role);
+  bool get _canManage =>
+      canManageInvites(store.effectiveRole, store.activePermissions);
 
   @override
   void dispose() {
@@ -4882,7 +4995,9 @@ class _InvitesTabState extends State<_InvitesTab> {
                       selectedColor: _gold,
                       backgroundColor: _cardC(context),
                       labelStyle: TextStyle(
-                          color: selected ? Colors.black : Colors.white),
+                          color: selected
+                              ? Colors.black
+                              : _txtC(context)),
                       onSelected: (v) => setState(() => _perks[e.key] = v),
                     );
                   }).toList(),
@@ -5047,6 +5162,193 @@ class _InvitesTabState extends State<_InvitesTab> {
                           ),
                         ],
                       )),
+              ],
+            ),
+          ),
+        // --- تصاريح دخول مؤقتة للوحة (سوبر أدمن بس) ---
+        if (_isSuper)
+          _DarkCard(
+            title: '🔑 تصاريح دخول مؤقتة للوحة',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'كود دخول مؤقت: اللي معاه الكود بيدخل لوحة التحكم بالصلاحيات اللي تحددها — من غير ما يبقى أدمن. حدد الصلاحيات وعدد المرات والمدة، والباقي بيبقى مقفول عنده.',
+                  style: TextStyle(color: _mutC(context)),
+                ),
+                const SizedBox(height: 10),
+                Text('الصلاحيات المسموحة:',
+                    style: TextStyle(
+                        color: _txtC(context), fontWeight: FontWeight.bold)),
+                Wrap(
+                  spacing: 6,
+                  children: Permissions.grantable.map((key) {
+                    final selected = _grantPerms[key] ?? false;
+                    return FilterChip(
+                      label: Text(Permissions.arabicNames[key] ?? key),
+                      selected: selected,
+                      selectedColor: _gold,
+                      backgroundColor: _cardC(context),
+                      labelStyle: TextStyle(
+                          color: selected
+                              ? Colors.black
+                              : _txtC(context)),
+                      onSelected: (v) =>
+                          setState(() => _grantPerms[key] = v),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButton<int>(
+                        value: _grantUses,
+                        dropdownColor: _cardC(context),
+                        style: TextStyle(color: _txtC(context)),
+                        isExpanded: true,
+                        items: const [
+                          DropdownMenuItem(
+                              value: 1, child: Text('مرة واحدة')),
+                          DropdownMenuItem(value: 5, child: Text('5 مرات')),
+                          DropdownMenuItem(
+                              value: 0, child: Text('مرات غير محدودة')),
+                        ],
+                        onChanged: (v) =>
+                            setState(() => _grantUses = v ?? 1),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButton<int?>(
+                        value: _grantExpiryHours,
+                        dropdownColor: _cardC(context),
+                        style: TextStyle(color: _txtC(context)),
+                        isExpanded: true,
+                        items: const [
+                          DropdownMenuItem(
+                              value: 1, child: Text('ساعة واحدة')),
+                          DropdownMenuItem(
+                              value: 24, child: Text('24 ساعة')),
+                          DropdownMenuItem(
+                              value: 168, child: Text('7 أيام')),
+                          DropdownMenuItem(
+                              value: null,
+                              child: Text('علطول (لحد الإلغاء)')),
+                        ],
+                        onChanged: (v) =>
+                            setState(() => _grantExpiryHours = v),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    final code = await store.createAccessGrant(
+                      permissions: Map<String, bool>.from(_grantPerms),
+                      maxUses: _grantUses,
+                      expiresInHours: _grantExpiryHours,
+                    );
+                    if (!context.mounted) return;
+                    if (code == null) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                            content: Text('مش مسموح — التصاريح للمالك بس')),
+                      );
+                      return;
+                    }
+                    setState(() => _createdGrantCode = code);
+                  },
+                  icon: const Icon(Icons.add),
+                  label: const Text('توليد تصريح جديد'),
+                  style: ElevatedButton.styleFrom(backgroundColor: _gold),
+                ),
+                if (_createdGrantCode != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: SelectableText(
+                            'التصريح الجديد: $_createdGrantCode',
+                            style: const TextStyle(
+                                color: _gold, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.copy, color: _gold),
+                          onPressed: () => Clipboard.setData(
+                              ClipboardData(text: _createdGrantCode!)),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                if (store.accessGrants.isEmpty)
+                  Text('مفيش تصاريح دخول مؤقتة دلوقتي.',
+                      style: TextStyle(color: _mutC(context)))
+                else
+                  ...store.accessGrants.map((g) {
+                    final grantedCount =
+                        g.permissions.values.where((v) => v).length;
+                    final uses = g.maxUses == 0
+                        ? 'مرات غير محدودة'
+                        : 'استخدام ${g.usesCount}/${g.maxUses}';
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SelectableText(g.code,
+                                    style:
+                                        TextStyle(color: _txtC(context))),
+                                Text(
+                                  '$grantedCount صلاحيات • $uses • ${g.validityLabel}',
+                                  style: TextStyle(
+                                      color: _mutC(context), fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.copy, color: _gold),
+                            onPressed: () => Clipboard.setData(
+                                ClipboardData(text: g.code)),
+                          ),
+                          if (!g.revoked)
+                            IconButton(
+                              icon: const Icon(Icons.block,
+                                  color: Colors.orange),
+                              tooltip: 'إلغاء التصريح',
+                              onPressed: () async {
+                                final ok = await _confirm(
+                                    'إلغاء التصريح؟',
+                                    'التصريح ${g.code} هيبقى غير صالح فوراً — حتى لو حد داخل بيه دلوقتي.');
+                                if (ok) {
+                                  await store.revokeAccessGrant(g.id);
+                                  if (mounted) setState(() {});
+                                }
+                              },
+                            ),
+                          IconButton(
+                            icon: const Icon(Icons.delete, color: Colors.red),
+                            onPressed: () async {
+                              final ok = await _confirm('حذف التصريح؟',
+                                  'هيتمسح تصريح ${g.code} نهائياً.');
+                              if (ok) {
+                                await store.deleteAccessGrant(g.id);
+                                if (mounted) setState(() {});
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
               ],
             ),
           ),
@@ -5667,6 +5969,78 @@ class _SettingsTabState extends State<_SettingsTab> {
                     ),
                   );
                 }).toList(),
+              ),
+              const SizedBox(height: 14),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text('لوجو التطبيق 🖼️:',
+                    style: TextStyle(color: _txtC(context))),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  AppLogo(
+                      logoDataUrl: store.appLogoBase64,
+                      size: 72,
+                      radius: 16),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ElevatedButton.icon(
+                          onPressed: () async {
+                            if (!logoPickerSupported) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                    content: Text(
+                                        'رفع اللوجو متاح على الويب بس حالياً 📱')),
+                              );
+                              return;
+                            }
+                            final dataUrl = await pickAppLogo();
+                            if (dataUrl == null) return;
+                            final result =
+                                await store.setAppLogo(dataUrl);
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(result == 'ok'
+                                    ? 'تم رفع اللوجو ✅'
+                                    : result == 'tooBig'
+                                        ? 'الصورة كبيرة — اختار صورة أصغر ⚠️'
+                                        : 'مش قادر أرفع اللوجو — اتأكد من الصلاحية ⚠️'),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.upload, size: 18),
+                          label: const Text('رفع لوجو 📤'),
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor: _gold),
+                        ),
+                        if (store.appLogoBase64 != null)
+                          TextButton(
+                            onPressed: () async {
+                              await store.clearAppLogo();
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                      content:
+                                          Text('تم مسح اللوجو ✅')),
+                                );
+                              }
+                            },
+                            child: const Text('حذف اللوجو 🗑️'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'الصورة بتتصغّر لـ 256px تلقائياً وبتظهر في شاشة الترحيب وجنب اسم التطبيق.',
+                style: TextStyle(color: _mutC(context), fontSize: 12),
               ),
               const SizedBox(height: 10),
               ElevatedButton(

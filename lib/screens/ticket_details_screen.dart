@@ -48,7 +48,8 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
     super.dispose();
   }
 
-  bool get _isStaff => canReplyToTickets(store.me.role);
+  bool get _isStaff =>
+      canReplyToTickets(store.effectiveRole, store.activePermissions);
   bool get _isOwner => ticket.userId == store.currentUserId;
 
   @override
