@@ -25,58 +25,63 @@ class _SupportScreenState extends State<SupportScreen> {
     final store = widget.store;
     final tickets = store.myTickets();
     return Scaffold(
+      appBar: AppBar(
+        title: const Text('خدمة العملاء 🎧'),
+      ),
       body: Column(
         children: [
           _aiCard(context),
           Expanded(
             child: tickets.isEmpty
-          ? Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.support_agent,
-                      size: 64, color: AppTheme.primary),
-                  const SizedBox(height: 12),
-                  const Text('لسه مفيش تذاكر — اسأل المساعد الذكي أولاً'),
-                  const SizedBox(height: 16),
-                  ElevatedButton.icon(
-                    onPressed: () => _openAi(context),
-                    icon: const Icon(Icons.smart_toy),
-                    label: const Text('اسأل المساعد الذكي'),
+                ? Center(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.support_agent,
+                            size: 64, color: AppTheme.primary),
+                        const SizedBox(height: 12),
+                        const Text('لسه مفيش تذاكر — اسأل المساعد الذكي أولاً'),
+                        const SizedBox(height: 16),
+                        ElevatedButton.icon(
+                          onPressed: () => _openAi(context),
+                          icon: const Icon(Icons.smart_toy),
+                          label: const Text('اسأل المساعد الذكي'),
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView.builder(
+                    itemCount: tickets.length,
+                    itemBuilder: (context, index) {
+                      final ticket = tickets[index];
+                      return Card(
+                        margin: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
+                        child: ListTile(
+                          leading: const CircleAvatar(
+                            backgroundColor: AppTheme.primary,
+                            child:
+                                Icon(Icons.support_agent, color: Colors.white),
+                          ),
+                          title: Text(ticket.title),
+                          subtitle: Text(
+                            '${ticketStatusLabel(ticket.status)} • ${ticket.messages.length} رسائل'
+                            '${ticket.isPriority ? ' • أولوية ⭐' : ''}',
+                          ),
+                          trailing: Chip(
+                            label: Text(ticketStatusLabel(ticket.status)),
+                            backgroundColor:
+                                ticket.status == TicketStatus.closed
+                                    ? Colors.grey.shade300
+                                    : ticket.status == TicketStatus.waitingAdmin
+                                        ? Colors.orange.shade200
+                                        : AppTheme.primaryLight,
+                          ),
+                          onTap: () => _openTicket(context, ticket),
+                        ),
+                      );
+                    },
                   ),
-                ],
-              ),
-            )
-          : ListView.builder(
-              itemCount: tickets.length,
-              itemBuilder: (context, index) {
-                final ticket = tickets[index];
-                return Card(
-                  margin:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  child: ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: AppTheme.primary,
-                      child: Icon(Icons.support_agent, color: Colors.white),
-                    ),
-                    title: Text(ticket.title),
-                    subtitle: Text(
-                      '${ticketStatusLabel(ticket.status)} • ${ticket.messages.length} رسائل'
-                      '${ticket.isPriority ? ' • أولوية ⭐' : ''}',
-                    ),
-                    trailing: Chip(
-                      label: Text(ticketStatusLabel(ticket.status)),
-                      backgroundColor: ticket.status == TicketStatus.closed
-                          ? Colors.grey.shade300
-                          : ticket.status == TicketStatus.waitingAdmin
-                              ? Colors.orange.shade200
-                              : AppTheme.primaryLight,
-                    ),
-                    onTap: () => _openTicket(context, ticket),
-                  ),
-                );
-              },
-            ),
           ),
         ],
       ),

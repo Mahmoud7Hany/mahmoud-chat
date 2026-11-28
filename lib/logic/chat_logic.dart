@@ -207,6 +207,67 @@ String staffDescription(UserRole role) {
   }
 }
 
+/// نص "آخر نشاط" في البروفايل:
+/// - لو المستخدم فاتح دلوقتي (متصل) → "متصل الآن 🟢" — مش آخر وقت قديم.
+/// - وإلا: الوقت اللي فات من آخر ظهور (أو آخر رسالة بعتها لو مفيش آخر ظهور).
+/// - لو آخر ظهور مخفي عن اللي بيشوف → "مخفي 🔒".
+String lastActivityLabel({
+  required bool isOnline,
+  DateTime? lastSeenAt,
+  DateTime? lastMessageAt,
+  bool hidden = false,
+}) {
+  if (hidden) return 'مخفي 🔒';
+  if (isOnline) return 'متصل الآن 🟢';
+  final last = lastSeenAt ?? lastMessageAt;
+  if (last == null) return 'لسه مفيش نشاط';
+  final diff = DateTime.now().difference(last);
+  if (diff.inMinutes < 1) return 'الآن';
+  if (diff.inMinutes < 60) return 'من ${diff.inMinutes} دقيقة';
+  if (diff.inHours < 24) return 'من ${diff.inHours} ساعة';
+  return 'من ${diff.inDays} يوم';
+}
+
+/// مجموعات أقسام لوحة الأدمن في الصفحة الرئيسية للوحة:
+/// كل مجموعة عنوان + أقسامها — وبتتفلتر تلقائياً على الأقسام
+/// المتاحة للدور اللي داخل (المشرف بيشوف مجموعاته بس، ومجموعة
+/// «التحكم والحماية» بتختفي عنده لأنها مش متاحة ليه).
+List<({String title, List<String> labels})> adminDashboardGroups(
+  List<String> availableLabels,
+) {
+  const groups = <({String title, List<String> labels})>[
+    (
+      title: '👥 الناس والمحادثات',
+      labels: ['المستخدمون', 'المجموعات', 'البلاغات', 'الأرشيف'],
+    ),
+    (
+      title: '🎧 الدعم والتواصل',
+      labels: ['التذاكر', 'الإشعارات', 'الدعوات', 'المجدولة والصيانة'],
+    ),
+    (
+      title: '🔐 التحكم والحماية',
+      labels: ['المزايا', 'الشارات', 'الكلمات والسبام'],
+    ),
+    (
+      title: '⚙️ النظام',
+      labels: ['نظرة عامة', 'النشاط', 'الإعدادات'],
+    ),
+  ];
+  return groups
+      .map((g) => (
+            title: g.title,
+            labels: g.labels.where(availableLabels.contains).toList(),
+          ))
+      .where((g) => g.labels.isNotEmpty)
+      .toList();
+}
+
+/// هل المظهر الفخم للمالك ظاهر؟ المالك (الأدمن الرئيسي) بيبان
+/// بإطار ذهبي وتاج 👑 في كل مكان — إلا لو هو نفسه خفى المظهر
+/// (بيبان مستخدم عادي من غير أي تمييز فخم).
+bool ownerLuxuryVisible(ChatUser user) =>
+    user.role == UserRole.superAdmin && !user.hideLuxuryLook;
+
 /// قائمة المستخدمين الظاهرة للي بيشوفها: الأدمن الرئيسي لو خفى نفسه
 /// بيختفي من القوائم عند المستخدمين العاديين، لكن طاقم الإدارة
 /// بيفضل شايفه (بعلامة «مخفي») وهو نفسه بيشوف نفسه عادي.
@@ -220,7 +281,11 @@ List<ChatUser> visibleUsersFor(List<ChatUser> users, ChatUser viewer) {
     return true;
   }).toList();
   list.sort((a, b) {
-    final order = roleOrder(a.role).compareTo(roleOrder(b.role));
+    // المالك لو مخفي مظهره الفخم بيتعامل في الترتيب كمستخدم عادي.
+    int orderOf(ChatUser u) => u.role == UserRole.superAdmin && u.hideLuxuryLook
+        ? 3
+        : roleOrder(u.role);
+    final order = orderOf(a).compareTo(orderOf(b));
     if (order != 0) return order;
     if (a.isOnline != b.isOnline) return a.isOnline ? -1 : 1;
     return a.name.compareTo(b.name);

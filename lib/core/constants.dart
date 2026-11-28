@@ -49,4 +49,51 @@ class AppConstants {
     featureSavedMessages: 'حفظ الرسائل المهمة',
     featureStatuses: 'الحالات (تختفي بعد 24 ساعة)',
   };
+
+  /// وصف قصير لكل ميزة (بيظهر في قائمة "المزايا" عند المستخدم).
+  static const Map<String, String> featureDescriptions = {
+    featureImages: 'ابعت صور في الشات بدل الكلام بس',
+    featureGroups: 'اعمل مجموعة ولمّ صحابك في شات واحد',
+    featureVoice: 'سجّل وابعت رسايل صوتية بسرعة',
+    featurePin: 'ثبّت رسالة مهمة فوق في المحادثة',
+    featureEphemeral: 'رسايل بتتمسح لوحدها بعد وقت',
+    featureCustomTheme: 'غيّر لون التطبيق وشكل الفقاعات والوضع الليلي',
+    featureSavedMessages: 'احفظ الرسايل المهمة وارجعلها أي وقت',
+    featureStatuses: 'نزّل حالة (نص أو صورة) تختفي بعد 24 ساعة',
+  };
+
+  /// أيقونة كل ميزة (للعرض في قائمة "المزايا").
+  static const Map<String, String> featureIcons = {
+    featureImages: '🖼️',
+    featureGroups: '👥',
+    featureVoice: '🎤',
+    featurePin: '📌',
+    featureEphemeral: '⏳',
+    featureCustomTheme: '🎨',
+    featureSavedMessages: '⭐',
+    featureStatuses: '✨',
+  };
+
+  /// مجموعات المزايا بالترتيب (للعرض المنظم في قائمة "المزايا"):
+  /// عنوان المجموعة ← مفاتيح المزايا اللي فيها.
+  static const List<({String title, List<String> features})> featureGroupsList =
+      [
+    (
+      title: '💬 الرسايل والمحادثة',
+      features: [
+        featureImages,
+        featureVoice,
+        featurePin,
+        featureEphemeral,
+      ],
+    ),
+    (
+      title: '👥 المجموعات والمجتمع',
+      features: [featureGroups, featureStatuses],
+    ),
+    (
+      title: '🎨 التخصيص والحفظ',
+      features: [featureCustomTheme, featureSavedMessages],
+    ),
+  ];
 }

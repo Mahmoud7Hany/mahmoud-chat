@@ -18,13 +18,12 @@ class MyBadgesScreen extends StatelessWidget {
     final me = store.me;
     final myBadges = store.userBadges(me);
     final myIds = me.badgeIds.toSet();
-    final locked =
-        store.badgeDefs.where((b) => !myIds.contains(b.id)).toList();
+    final topBadge = store.topBadge(me);
+    final locked = store.badgeDefs.where((b) => !myIds.contains(b.id)).toList();
     final counts = store.messageCountByUser;
-    // رسائل الاحتفال بالشارات (من مركز الإشعارات).
-    final awardNotes = store.notifications
-        .where((n) => n.kind == 'badge')
-        .toList();
+    // رسائل الاحتفال بالشارات (من إشعاراتي أنا بس).
+    final awardNotes =
+        store.notificationsForMe.where((n) => n.kind == 'badge').toList();
     return Scaffold(
       appBar: AppBar(title: const Text('شاراتي 🎖️')),
       body: AnimatedBuilder(
@@ -56,8 +55,27 @@ class MyBadgesScreen extends StatelessWidget {
                       .where((e) => e.value)
                       .map((e) => e.key)
                       .toList();
-                  return Card(
-                    color: Color(badge.colorValue).withOpacity(0.08),
+                  // الشارة الحالية (الأعلى): مربع/إطار ذهبي مميز حوالينها.
+                  final isCurrent = topBadge?.id == badge.id;
+                  final badgeColor = Color(badge.colorValue);
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    decoration: BoxDecoration(
+                      color: badgeColor.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: isCurrent ? Colors.amber : badgeColor,
+                        width: isCurrent ? 2.5 : 1.5,
+                      ),
+                      boxShadow: isCurrent
+                          ? [
+                              BoxShadow(
+                                color: Colors.amber.withOpacity(0.35),
+                                blurRadius: 10,
+                              ),
+                            ]
+                          : null,
+                    ),
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Column(
@@ -74,13 +92,49 @@ class MyBadgesScreen extends StatelessWidget {
                                   style: TextStyle(
                                     fontSize: 17,
                                     fontWeight: FontWeight.bold,
-                                    color: Color(badge.colorValue),
+                                    color: badgeTextColor(badgeColor),
                                   ),
                                 ),
                               ),
-                              BadgeChip(badge: badge, small: true),
+                              // ختم "حصلت عليها ✅" على كل شارة خدتها.
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: Colors.green,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: const Text(
+                                  'حصلت عليها ✅',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
+                          if (isCurrent) ...[
+                            const SizedBox(height: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.shade100,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: Colors.amber),
+                              ),
+                              child: const Text(
+                                '👑 دي شارتك الحالية — اللي ظاهرة جنب اسمك',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.brown,
+                                ),
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 6),
                           Text('الشرط: ${badge.conditionLabel}'),
                           const SizedBox(height: 6),
@@ -92,7 +146,7 @@ class MyBadgesScreen extends StatelessWidget {
                             const Text('• شارة شرفية (من غير مزايا إضافية)')
                           else
                             ...perks.map((p) => Text(
-                                  '• ${BadgeChip(badge: badge).toString().isEmpty ? '' : ''}${_perkName(p)} ✅',
+                                  '• ${_perkName(p)} ✅',
                                 )),
                           if (badge.extraMessageLimit > 0)
                             Text(
@@ -126,21 +180,41 @@ class MyBadgesScreen extends StatelessWidget {
                     messageCount: counts[me.id] ?? 0,
                     joinedAt: me.joinedAt,
                   );
-                  return Card(
-                    child: ListTile(
-                      leading: Text(
-                        badge.icon,
-                        style: TextStyle(
-                          fontSize: 28,
-                          color: Colors.grey.withOpacity(0.6),
+                  return Opacity(
+                    opacity: 0.6,
+                    child: Card(
+                      color: Colors.grey.shade200,
+                      child: ListTile(
+                        leading: Text(
+                          badge.icon,
+                          style: TextStyle(
+                            fontSize: 28,
+                            color: Colors.grey.withOpacity(0.6),
+                          ),
                         ),
+                        title: Text('${badge.name} 🔒'),
+                        subtitle: Text(
+                          'الشرط: ${badge.conditionLabel}\n'
+                          '${eligible ? 'حققت الشرط — هتاخدها تلقائياً!' : 'لسه ما حققتش الشرط.'}',
+                        ),
+                        trailing: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade400,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Text(
+                            'لسه مخدتهاش',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        isThreeLine: true,
                       ),
-                      title: Text('${badge.name} 🔒'),
-                      subtitle: Text(
-                        'الشرط: ${badge.conditionLabel}\n'
-                        '${eligible ? 'حققت الشرط — هتاخدها تلقائياً!' : 'لسه ما حققتش الشرط.'}',
-                      ),
-                      isThreeLine: true,
                     ),
                   );
                 }),
@@ -157,8 +231,8 @@ class MyBadgesScreen extends StatelessWidget {
                 const SizedBox(height: 8),
                 ...awardNotes.map((n) => Card(
                       child: ListTile(
-                        leading: const Icon(Icons.celebration,
-                            color: Colors.amber),
+                        leading:
+                            const Icon(Icons.celebration, color: Colors.amber),
                         title: Text(n.title),
                         subtitle: Text(n.body),
                       ),

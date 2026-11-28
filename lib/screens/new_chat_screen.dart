@@ -77,7 +77,11 @@ class _NewChatScreenState extends State<NewChatScreen> {
                 final user = others[index];
                 final selected = _selected.contains(user.id);
                 return ListTile(
-                  leading: UserAvatar(user: user, showOnline: true),
+                  leading: UserAvatar(
+                    user: user,
+                    showOnline: true,
+                    messageCount: widget.store.messageCountByUser[user.id] ?? 0,
+                  ),
                   title: Text(user.name),
                   subtitle: Text(
                       '${user.role == UserRole.admin ? 'أدمن رئيسي' : user.role == UserRole.moderator ? 'مشرف' : 'مستخدم عادي'}'

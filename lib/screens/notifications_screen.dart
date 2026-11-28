@@ -1,18 +1,23 @@
-// notifications_screen.dart — مركز إشعارات كامل عند المستخدم:
-// جرس بعدّاد، إشعار غير مقروء مميز، الضغط عليه يودّي للمكان الصح
-// (محادثة / تذكرة / شارات / ميزة / طلب مراسلة).
-// أنواع الإشعارات: رسالة جديدة، "فلان قرأ رسالتك ✓✓"، رد الأدمن،
-// شارة جديدة، ميزة اتفتحت/اتقفلت، تنبيه أدمن إجباري، مستخدم جديد، بث.
-// لما الأدمن يرد على تذكرة: الرد يظهر فوراً كبانر بارز فوق + نافذة
-// منبثقة قصيرة (وإشعار). ملاحظة: الإشعارات الفورية الحقيقية (Push)
-// خارج التطبيق بتحتاج سيرفر/Firebase بعدين.
+// notifications_screen.dart — مركز إشعارات كامل عند المستخدم،
+// متقسم تبويبين:
+// 1) "إشعاراتي 🔔": إشعارات الكل + اللي ليا بس (رد دعم، شارة، ميزة،
+//    طلب، بلاغ اتراجع) — دي اللي بيشوفها المستخدم العادي.
+// 2) "إشعارات الإدارة 👑" (للمشرفين والمالك بس): البلاغات والتذاكر
+//    وطلبات المزايا الجديدة — قائمة شغل الطاقم.
+// الضغط على إشعار واحد بيعلّمه هو بس كمقروء وبيودّي لمكانه الصح
+// (محادثة / تذكرة / شارات / بلاغاتي)، وفي زر "قراءة الكل" واضح
+// في كل تبويب. لما الأدمن يرد على تذكرة: الرد يظهر فوراً كبانر
+// بارز فوق + نافذة منبثقة قصيرة (وإشعار). ملاحظة: الإشعارات
+// الفورية الحقيقية (Push) خارج التطبيق بتحتاج سيرفر/Firebase بعدين.
 import 'package:flutter/material.dart';
 
 import '../core/app_theme.dart';
 import '../data/chat_store.dart';
+import '../logic/chat_logic.dart';
 import '../models/models.dart';
 import 'chat_screen.dart';
 import 'my_badges_screen.dart';
+import 'my_reports_screen.dart';
 import 'ticket_details_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
@@ -44,10 +49,22 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   Future<void> _open(AppNotification n) async {
     final store = widget.store;
+    // الضغطة بتعلّم الإشعار ده بس كمقروء — مش الكل.
     await store.markNotificationRead(n.id);
     if (!mounted) return;
     final targetType = n.targetType;
     final targetId = n.targetId;
+    // إشعارات الشارات والمزايا (من غير هدف محدد): بتفتح "شاراتي".
+    if ((targetType == null || targetType == 'feature') &&
+        (n.kind == 'badge' || n.kind == 'feature')) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => MyBadgesScreen(store: store),
+        ),
+      );
+      if (mounted) setState(() {});
+      return;
+    }
     if (targetType == null || targetId == null) {
       setState(() {});
       return;
@@ -82,6 +99,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         await Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => MyBadgesScreen(store: store),
+          ),
+        );
+      case 'feature':
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => MyBadgesScreen(store: store),
+          ),
+        );
+      case 'report':
+        // إشعار مراجعة بلاغ: بيفتح "بلاغاتي" (القرار + رد الأدمن).
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => MyReportsScreen(store: store),
           ),
         );
       case 'request':
@@ -129,134 +159,190 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
-    // بانر رد الأدمن: آخر إشعار تذكرة فيه رد أدمن يظهر بارزاً فوق.
-    final adminReply = store.notificationsForMe.firstWhere(
-      (n) => n.kind == 'ticket' && n.title.contains('رد'),
-      orElse: () => store.notificationsForMe.firstWhere(
-        (n) => n.kind == 'ticket',
-        orElse: () => AppNotification(
-          id: '',
-          title: '',
-          body: '',
-          time: DateTime.now(),
-        ),
-      ),
-    );
-    final showBanner = adminReply.id.isNotEmpty && !adminReply.isRead;
-    return Scaffold(
-      body: AnimatedBuilder(
-        animation: store,
-        builder: (context, _) {
-          return Column(
-            children: [
-              if (showBanner)
-                Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.all(12),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.green.shade50,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.green),
+    final isStaff = isStaffUser(store.me);
+    return DefaultTabController(
+      length: isStaff ? 2 : 1,
+      child: Scaffold(
+        body: AnimatedBuilder(
+          animation: store,
+          builder: (context, _) {
+            return Column(
+              children: [
+                if (isStaff)
+                  TabBar(
+                    labelColor: AppTheme.primary,
+                    unselectedLabelColor: Colors.grey,
+                    tabs: [
+                      Tab(text: 'إشعاراتي 🔔 (${store.unreadNotifications})'),
+                      Tab(
+                          text:
+                              'إشعارات الإدارة 👑 (${store.unreadStaffNotifications})'),
+                    ],
                   ),
-                  child: Row(
+                Expanded(
+                  child: TabBarView(
                     children: [
-                      const Icon(Icons.support_agent, color: Colors.green),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              adminReply.title,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            Text(adminReply.body),
-                          ],
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () => _open(adminReply),
-                        child: const Text('شوف الرد'),
-                      ),
+                      _buildList(store.notificationsForMe, isStaffList: false),
+                      if (isStaff)
+                        _buildList(store.staffNotificationsForMe,
+                            isStaffList: true),
                     ],
                   ),
                 ),
-              Expanded(
-                child: store.notificationsForMe.isEmpty
-                    ? const Center(
-                        child: Text('مفيش إشعارات دلوقتي 🔕'),
-                      )
-                    : ListView.builder(
-                        itemCount: store.notificationsForMe.length,
-                        itemBuilder: (context, index) {
-                          final n = store.notificationsForMe[index];
-                          return Card(
-                            color: n.isRead ? null : AppTheme.primaryLight,
-                            margin: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 4),
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: n.isRead
-                                    ? AppTheme.primaryLight
-                                    : AppTheme.primary,
-                                child: Icon(
-                                  _iconFor(n),
-                                  color: n.isRead
-                                      ? AppTheme.primary
-                                      : Colors.white,
-                                ),
-                              ),
-                              title: Text(
-                                n.title,
-                                style: TextStyle(
-                                  fontWeight: n.isRead
-                                      ? FontWeight.normal
-                                      : FontWeight.bold,
-                                ),
-                              ),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(n.body),
-                                  if (n.isForced)
-                                    const Text(
-                                      '📢 إشعار إجباري — ظهر في نص الشاشة',
-                                      style: TextStyle(
-                                        color: Colors.red,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 11,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              trailing: Text(
-                                '${n.time.day}/${n.time.month} '
-                                '${n.time.hour}:${n.time.minute.toString().padLeft(2, '0')}',
-                                style: const TextStyle(
-                                    fontSize: 11, color: Colors.grey),
-                              ),
-                              onTap: () => _open(n),
-                            ),
-                          );
-                        },
-                      ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
-      floatingActionButton: store.notificationsForMe.isNotEmpty
-          ? FloatingActionButton.extended(
-              onPressed: () async {
-                await store.markAllNotificationsRead();
-                if (mounted) setState(() {});
-              },
-              icon: const Icon(Icons.done_all),
-              label: const Text('تعليم الكل كمقروء'),
-            )
-          : null,
+    );
+  }
+
+  /// قائمة إشعارات واحدة (شخصية أو إدارة): شريط علوي بعدّاد غير المقروء
+  /// + زر "قراءة الكل"، وبانر رد الأدمن في القائمة الشخصية بس.
+  Widget _buildList(List<AppNotification> list, {required bool isStaffList}) {
+    final store = widget.store;
+    final unread = list.where((n) => !n.isRead).length;
+    // بانر رد الأدمن: آخر إشعار تذكرة فيه رد أدمن يظهر بارزاً فوق.
+    AppNotification? adminReply;
+    if (!isStaffList) {
+      adminReply = store.notificationsForMe.firstWhere(
+        (n) => n.kind == 'ticket' && n.title.contains('رد'),
+        orElse: () => store.notificationsForMe.firstWhere(
+          (n) => n.kind == 'ticket',
+          orElse: () => AppNotification(
+            id: '',
+            title: '',
+            body: '',
+            time: DateTime.now(),
+          ),
+        ),
+      );
+      if (adminReply.id.isEmpty || adminReply.isRead) adminReply = null;
+    }
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isStaffList
+                      ? 'إشعارات الإدارة • غير مقروء: $unread'
+                      : 'الإشعارات • غير مقروء: $unread',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+              ),
+              if (list.isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    if (isStaffList) {
+                      await store.markAllStaffNotificationsRead();
+                    } else {
+                      await store.markAllNotificationsRead();
+                    }
+                    if (mounted) setState(() {});
+                  },
+                  icon: const Icon(Icons.done_all, size: 18),
+                  label: const Text('قراءة الكل ✅'),
+                ),
+            ],
+          ),
+        ),
+        if (adminReply != null)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.green.shade50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.green),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.support_agent, color: Colors.green),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        adminReply.title,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      Text(adminReply.body),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _open(adminReply!),
+                  child: const Text('شوف الرد'),
+                ),
+              ],
+            ),
+          ),
+        Expanded(
+          child: list.isEmpty
+              ? Center(
+                  child: Text(isStaffList
+                      ? 'مفيش إشعارات إدارة دلوقتي 👑'
+                      : 'مفيش إشعارات دلوقتي 🔕'),
+                )
+              : ListView.builder(
+                  itemCount: list.length,
+                  itemBuilder: (context, index) {
+                    final n = list[index];
+                    return Card(
+                      color: n.isRead ? null : AppTheme.primaryLight,
+                      margin: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 4),
+                      child: ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor: n.isRead
+                              ? AppTheme.primaryLight
+                              : AppTheme.primary,
+                          child: Icon(
+                            _iconFor(n),
+                            color: n.isRead ? AppTheme.primary : Colors.white,
+                          ),
+                        ),
+                        title: Text(
+                          n.title,
+                          style: TextStyle(
+                            fontWeight:
+                                n.isRead ? FontWeight.normal : FontWeight.bold,
+                          ),
+                        ),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(n.body),
+                            if (n.isForced)
+                              const Text(
+                                '📢 إشعار إجباري — ظهر في نص الشاشة',
+                                style: TextStyle(
+                                  color: Colors.red,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 11,
+                                ),
+                              ),
+                          ],
+                        ),
+                        trailing: Text(
+                          '${n.time.day}/${n.time.month} '
+                          '${n.time.hour}:${n.time.minute.toString().padLeft(2, '0')}',
+                          style:
+                              const TextStyle(fontSize: 11, color: Colors.grey),
+                        ),
+                        onTap: () => _open(n),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 }

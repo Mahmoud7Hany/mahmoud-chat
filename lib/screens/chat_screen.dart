@@ -14,6 +14,7 @@ import '../data/chat_store.dart';
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
 import '../widgets/message_bubble.dart';
+import '../widgets/report_dialog.dart';
 import '../widgets/user_avatar.dart';
 import 'media_gallery_screen.dart';
 import 'profile_screen.dart';
@@ -128,8 +129,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// إرسال صورة/صوتي — بس لو الميزة مفعّلة للمستخدم (المقفول بقفل).
   Future<void> _sendMedia(MessageType type) async {
-    final allowed =
-        type == MessageType.image ? store.canSendImages() : store.canSendVoice();
+    final allowed = type == MessageType.image
+        ? store.canSendImages()
+        : store.canSendVoice();
     if (!allowed) {
       final name =
           type == MessageType.image ? 'إرسال الصور' : 'الرسائل الصوتية';
@@ -177,8 +179,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final isMine = msg.senderId == store.currentUserId;
     final isStarred = msg.isStarred;
     // المجهول: محدش يقدر يفتح بروفايله غير الأدمن وصاحب الرسالة.
-    final canSeeProfile =
-        !msg.isAnonymous || isMine || store.isAdminViewer;
+    final canSeeProfile = !msg.isAnonymous || isMine || store.isAdminViewer;
     showModalBottomSheet<void>(
       context: context,
       builder: (ctx) {
@@ -227,8 +228,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   isStarred ? Icons.star : Icons.star_border,
                   color: Colors.amber,
                 ),
-                title: Text(
-                    isStarred ? 'إلغاء حفظ الرسالة' : 'حفظ الرسالة ⭐'),
+                title: Text(isStarred ? 'إلغاء حفظ الرسالة' : 'حفظ الرسالة ⭐'),
                 onTap: () async {
                   Navigator.of(ctx).pop();
                   await store.toggleStar(conv.id, msg.id);
@@ -239,8 +239,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 title: const Text('نسخ الرسالة'),
                 onTap: () async {
                   Navigator.of(ctx).pop();
-                  await Clipboard.setData(
-                      ClipboardData(text: msg.displayText));
+                  await Clipboard.setData(ClipboardData(text: msg.displayText));
                   _showSnack('تم النسخ ✅');
                 },
               ),
@@ -273,14 +272,21 @@ class _ChatScreenState extends State<ChatScreen> {
                       style: TextStyle(color: Colors.red)),
                   onTap: () async {
                     Navigator.of(ctx).pop();
+                    final form = await showReportForm(
+                      context,
+                      title: 'الإبلاغ عن الرسالة',
+                    );
+                    if (form == null) return;
                     await store.createReport(
                       targetType: 'message',
                       targetId: msg.id,
                       targetUserId: msg.senderId,
                       messageText: msg.displayText,
-                      reason: 'بلاغ من المستخدم داخل المحادثة',
+                      reason: form.reason,
+                      description: form.description,
                     );
-                    _showSnack('تم إرسال البلاغ للأدمن — شكراً 🙏');
+                    _showSnack(
+                        'تم إرسال البلاغ للدعم — هيرد عليك في الإشعارات 🙏');
                   },
                 ),
               if (isMine && !msg.isDeleted)
@@ -304,8 +310,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         Navigator.of(ctx).pop();
                         await store.toggleReaction(conv.id, msg.id, emoji);
                       },
-                      child: Text(emoji,
-                          style: const TextStyle(fontSize: 28)),
+                      child: Text(emoji, style: const TextStyle(fontSize: 28)),
                     );
                   }).toList(),
                 ),
@@ -319,8 +324,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _createPoll() async {
     final questionCtrl = TextEditingController();
-    final optionsCtrls =
-        List.generate(3, (_) => TextEditingController());
+    final optionsCtrls = List.generate(3, (_) => TextEditingController());
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -374,8 +378,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget _pollCard(ChatMessage msg) {
     final poll = store.pollByMessageId(msg.id);
     if (poll == null) return const SizedBox.shrink();
-    final total =
-        poll.options.fold<int>(0, (s, o) => s + o.voterIds.length);
+    final total = poll.options.fold<int>(0, (s, o) => s + o.voterIds.length);
     return Card(
       color: Colors.white,
       child: Padding(
@@ -394,7 +397,9 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
                 if (poll.isClosed)
-                  const Chip(label: Text('مغلق 🔒'), visualDensity: VisualDensity.compact)
+                  const Chip(
+                      label: Text('مغلق 🔒'),
+                      visualDensity: VisualDensity.compact)
                 else if (store.me.role != UserRole.user)
                   TextButton(
                     onPressed: () => store.closePoll(poll.id),
@@ -464,9 +469,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 (id) => id != store.currentUserId,
                 orElse: () => '',
               );
-        final other = otherId == null || otherId.isEmpty
-            ? null
-            : store.userById(otherId);
+        final other =
+            otherId == null || otherId.isEmpty ? null : store.userById(otherId);
         final pinned = conv.pinnedMessage;
         final canSendEphemeralNow = store.canSendEphemeral(conversation: conv);
         return Scaffold(
@@ -479,7 +483,11 @@ class _ChatScreenState extends State<ChatScreen> {
                     child: Icon(Icons.group, color: Colors.white),
                   )
                 else if (other != null)
-                  UserAvatar(user: other, radius: 18),
+                  UserAvatar(
+                    user: other,
+                    radius: 18,
+                    messageCount: store.messageCountByUser[other.id] ?? 0,
+                  ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(
@@ -543,8 +551,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => MediaGalleryScreen(
-                          store: store, conversation: conv),
+                      builder: (_) =>
+                          MediaGalleryScreen(store: store, conversation: conv),
                     ),
                   );
                 },
@@ -574,8 +582,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             TextButton(
                               onPressed: () => Navigator.of(ctx).pop(true),
                               child: const Text('حذف',
-                                  style:
-                                      TextStyle(color: Colors.red)),
+                                  style: TextStyle(color: Colors.red)),
                             ),
                           ],
                         ),
@@ -592,11 +599,14 @@ class _ChatScreenState extends State<ChatScreen> {
                       child: Text('📊 استطلاع جديد (أدمن/مشرف)')),
                   PopupMenuItem(
                     value: 'mute',
-                    child: Text(conv.isMuted ? '🔔 إلغاء الكتم' : '🔕 كتم المحادثة'),
+                    child: Text(
+                        conv.isMuted ? '🔔 إلغاء الكتم' : '🔕 كتم المحادثة'),
                   ),
                   PopupMenuItem(
                     value: 'archive',
-                    child: Text(conv.isArchived ? '📥 إلغاء الأرشفة' : '📥 أرشفة المحادثة'),
+                    child: Text(conv.isArchived
+                        ? '📥 إلغاء الأرشفة'
+                        : '📥 أرشفة المحادثة'),
                   ),
                   const PopupMenuItem(
                     value: 'delete',
@@ -610,8 +620,7 @@ class _ChatScreenState extends State<ChatScreen> {
           body: Column(
             children: [
               // محظور من الشات العالمي: بانر أحمر فوق المحادثة.
-              if (conv.isGlobal &&
-                  store.isGlobalBanned(store.currentUserId))
+              if (conv.isGlobal && store.isGlobalBanned(store.currentUserId))
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(8),
@@ -637,13 +646,12 @@ class _ChatScreenState extends State<ChatScreen> {
               if (pinned != null)
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   color: Colors.amber.shade100,
                   child: Row(
                     children: [
-                      const Icon(Icons.push_pin,
-                          size: 18, color: Colors.amber),
+                      const Icon(Icons.push_pin, size: 18, color: Colors.amber),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
@@ -663,8 +671,8 @@ class _ChatScreenState extends State<ChatScreen> {
               if (_searchQuery.isNotEmpty)
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 6),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   color: AppTheme.primaryLight,
                   child: Text(
                     '🔍 نتائج البحث عن "$_searchQuery": ${visible.length} رسالة',
@@ -704,8 +712,8 @@ class _ChatScreenState extends State<ChatScreen> {
               if (_replyTo != null)
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 6),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   color: AppTheme.primaryLight,
                   child: Row(
                     children: [
@@ -726,14 +734,13 @@ class _ChatScreenState extends State<ChatScreen> {
               if (_editing != null)
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 6),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   color: Colors.amber.shade100,
                   child: Row(
                     children: [
                       const Expanded(
-                          child:
-                              Text('✏️ وضع التعديل — عدّل واضغط إرسال')),
+                          child: Text('✏️ وضع التعديل — عدّل واضغط إرسال')),
                       IconButton(
                         icon: const Icon(Icons.close, size: 18),
                         onPressed: () => setState(() {
@@ -745,99 +752,93 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                 ),
               Container(
-                  padding: const EdgeInsets.all(8),
-                  color: Colors.white,
-                  child: Row(
-                    children: [
-                      IconButton(
-                        icon: Icon(Icons.image,
-                            color: store.canSendImages()
+                padding: const EdgeInsets.all(8),
+                color: Colors.white,
+                child: Row(
+                  children: [
+                    IconButton(
+                      icon: Icon(Icons.image,
+                          color: store.canSendImages()
+                              ? AppTheme.primary
+                              : Colors.grey),
+                      tooltip: store.canSendImages()
+                          ? 'إرسال صورة'
+                          : 'إرسال الصور 🔒 مقفولة',
+                      onPressed: () => _sendMedia(MessageType.image),
+                    ),
+                    IconButton(
+                      icon: Icon(Icons.mic,
+                          color: store.canSendVoice()
+                              ? AppTheme.primary
+                              : Colors.grey),
+                      tooltip: store.canSendVoice()
+                          ? 'رسالة صوتية'
+                          : 'الرسائل الصوتية 🔒 مقفولة',
+                      onPressed: () => _sendMedia(MessageType.voice),
+                    ),
+                    IconButton(
+                      icon: Icon(
+                        Icons.timer,
+                        color: _ephemeral
+                            ? Colors.red
+                            : (canSendEphemeralNow
                                 ? AppTheme.primary
                                 : Colors.grey),
-                        tooltip: store.canSendImages()
-                            ? 'إرسال صورة'
-                            : 'إرسال الصور 🔒 مقفولة',
-                        onPressed: () => _sendMedia(MessageType.image),
                       ),
-                      IconButton(
-                        icon: Icon(Icons.mic,
-                            color: store.canSendVoice()
-                                ? AppTheme.primary
-                                : Colors.grey),
-                        tooltip: store.canSendVoice()
-                            ? 'رسالة صوتية'
-                            : 'الرسائل الصوتية 🔒 مقفولة',
-                        onPressed: () => _sendMedia(MessageType.voice),
-                      ),
+                      tooltip: canSendEphemeralNow
+                          ? 'رسالة مؤقتة (تختفي بعد دقيقة)'
+                          : 'الرسائل المؤقتة 🔒 مقفولة',
+                      onPressed: canSendEphemeralNow
+                          ? () => setState(() => _ephemeral = !_ephemeral)
+                          : () => _showSnack(
+                              '🔒 الرسائل المؤقتة مقفولة عندك — اطلب التفعيل من الأدمن'),
+                    ),
+                    // وضع مجهول — في الشات العالمي بس: الرسالة تظهر
+                    // للباقيين باسم "مجهول"، والأدمن يشوف هويتك عادي.
+                    if (conv.isGlobal)
                       IconButton(
                         icon: Icon(
-                          Icons.timer,
-                          color: _ephemeral
-                              ? Colors.red
-                              : (canSendEphemeralNow
-                                  ? AppTheme.primary
-                                  : Colors.grey),
+                          _anonymous ? Icons.visibility_off : Icons.visibility,
+                          color: _anonymous ? Colors.purple : AppTheme.primary,
                         ),
-                        tooltip: canSendEphemeralNow
-                            ? 'رسالة مؤقتة (تختفي بعد دقيقة)'
-                            : 'الرسائل المؤقتة 🔒 مقفولة',
-                        onPressed: canSendEphemeralNow
-                            ? () => setState(
-                                () => _ephemeral = !_ephemeral)
-                            : () => _showSnack(
-                                '🔒 الرسائل المؤقتة مقفولة عندك — اطلب التفعيل من الأدمن'),
+                        tooltip: _anonymous
+                            ? 'مجهول 🕶️ مفعّل — رسالتك الجاية هتظهر باسم "مجهول" (الأدمن بيعرف إنت مين)'
+                            : 'انشر كمجهول 🕶️',
+                        onPressed: () =>
+                            setState(() => _anonymous = !_anonymous),
                       ),
-                      // وضع مجهول — في الشات العالمي بس: الرسالة تظهر
-                      // للباقيين باسم "مجهول"، والأدمن يشوف هويتك عادي.
-                      if (conv.isGlobal)
-                        IconButton(
-                          icon: Icon(
-                            _anonymous
-                                ? Icons.visibility_off
-                                : Icons.visibility,
-                            color: _anonymous
-                                ? Colors.purple
-                                : AppTheme.primary,
+                    Expanded(
+                      child: TextField(
+                        controller: _controller,
+                        decoration: InputDecoration(
+                          hintText: _anonymous
+                              ? 'رسالة كمجهول 🕶️...'
+                              : _ephemeral
+                                  ? 'رسالة مؤقتة ⏳ (تختفي بعد دقيقة)...'
+                                  : 'اكتب رسالتك...',
+                          filled: true,
+                          fillColor: AppTheme.background,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide: BorderSide.none,
                           ),
-                          tooltip: _anonymous
-                              ? 'مجهول 🕶️ مفعّل — رسالتك الجاية هتظهر باسم "مجهول" (الأدمن بيعرف إنت مين)'
-                              : 'انشر كمجهول 🕶️',
-                          onPressed: () => setState(
-                              () => _anonymous = !_anonymous),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 8),
                         ),
-                      Expanded(
-                        child: TextField(
-                          controller: _controller,
-                          decoration: InputDecoration(
-                            hintText: _anonymous
-                                ? 'رسالة كمجهول 🕶️...'
-                                : _ephemeral
-                                    ? 'رسالة مؤقتة ⏳ (تختفي بعد دقيقة)...'
-                                    : 'اكتب رسالتك...',
-                            filled: true,
-                            fillColor: AppTheme.background,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(24),
-                              borderSide: BorderSide.none,
-                            ),
-                            contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 16, vertical: 8),
-                          ),
-                          onSubmitted: (_) => _send(),
-                        ),
+                        onSubmitted: (_) => _send(),
                       ),
-                      const SizedBox(width: 6),
-                      CircleAvatar(
-                        backgroundColor: AppTheme.primary,
-                        child: IconButton(
-                          icon:
-                              const Icon(Icons.send, color: Colors.white),
-                          onPressed: _send,
-                        ),
+                    ),
+                    const SizedBox(width: 6),
+                    CircleAvatar(
+                      backgroundColor: AppTheme.primary,
+                      child: IconButton(
+                        icon: const Icon(Icons.send, color: Colors.white),
+                        onPressed: _send,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
+              ),
             ],
           ),
         );

@@ -46,6 +46,7 @@ class ChatStore extends ChangeNotifier {
   List<Conversation> conversations = [];
   List<SupportTicket> tickets = [];
   List<AppNotification> notifications = [];
+  int _notificationSeq = 0; // عدّاد يخلي معرّف كل إشعار فريد
   List<BanRecord> banRecords = [];
   List<PairBlock> pairBlocks = []; // حظر محادثة بين اتنين محددين
   // محظورين من الشات العالمي بس (يقدروا يستخدموا باقي التطبيق عادي).
@@ -112,6 +113,7 @@ class ChatStore extends ChangeNotifier {
   List<AdminNotice> notices = []; // تنبيهات بارزة من الأدمن
   List<AdminBroadcast> broadcasts = []; // بث/إعلانات الأدمن
   List<Report> reports = []; // طابور البلاغات
+  List<FeatureRequest> featureRequests = []; // طلبات تفعيل المزايا
   List<ActivityLogEntry> activityLog = []; // سجل نشاط الأدمن والمشرفين
   List<ScheduledMessage> scheduledMessages = []; // رسائل مجدولة
   List<InviteCode> inviteCodes = []; // أكواد الدعوة
@@ -138,6 +140,7 @@ class ChatStore extends ChangeNotifier {
   // ----- إعدادات حسابي (المستخدم العادي) -----
   bool darkMode = false; // الوضع الليلي
   bool notificationsEnabled = true; // الإشعارات داخل التطبيق
+  bool adminNotificationsOff = false; // الأدمن قافل الإشعارات عن الكل
   String accountPassword = '1234'; // كلمة سر حسابي (بتتغير من "حسابي")
 
   // ----- تخصيص التطبيق من الأدمن (من غير تعديل كود) -----
@@ -255,6 +258,9 @@ class ChatStore extends ChangeNotifier {
         reports = (data['reports'] as List? ?? [])
             .map((e) => Report.fromJson(e as Map<String, dynamic>))
             .toList();
+        featureRequests = (data['featureRequests'] as List? ?? [])
+            .map((e) => FeatureRequest.fromJson(e as Map<String, dynamic>))
+            .toList();
         activityLog = (data['activityLog'] as List? ?? [])
             .map((e) => ActivityLogEntry.fromJson(e as Map<String, dynamic>))
             .toList();
@@ -292,6 +298,7 @@ class ChatStore extends ChangeNotifier {
         inviteRequired = data['inviteRequired'] as bool? ?? true;
         darkMode = data['darkMode'] as bool? ?? false;
         notificationsEnabled = data['notificationsEnabled'] as bool? ?? true;
+        adminNotificationsOff = data['adminNotificationsOff'] as bool? ?? false;
         accountPassword = data['accountPassword'] as String? ?? '1234';
         appName = data['appName'] as String? ?? 'شات';
         welcomeMessage = data['welcomeMessage'] as String? ??
@@ -343,6 +350,12 @@ class ChatStore extends ChangeNotifier {
             users.any((u) => u.id == sessionUserId)) {
           currentUserId = sessionUserId!;
         }
+        // فتح التطبيق = نشاط: المستخدم اللي داخل يبان "متصل الآن"
+        // وآخر ظهوره بيتحدث لدلوقتي.
+        if (hasSession) {
+          _touchActivity();
+          await _save();
+        }
       } catch (_) {
         _seedDemo(); // لو البيانات المحفوظة باظت، نرجع للتجريبي
       }
@@ -373,6 +386,7 @@ class ChatStore extends ChangeNotifier {
     notices = [];
     broadcasts = demoBroadcasts();
     reports = [];
+    featureRequests = [];
     activityLog = [
       ActivityLogEntry(
         id: 'log0',
@@ -430,6 +444,7 @@ class ChatStore extends ChangeNotifier {
     inviteRequired = true;
     darkMode = false;
     notificationsEnabled = true;
+    adminNotificationsOff = false;
     accountPassword = '1234';
     appName = 'شات';
     welcomeMessage = 'أهلاً بيك في شات 👋 ابعت رسالة وابدأ المحادثة!';
@@ -469,6 +484,7 @@ class ChatStore extends ChangeNotifier {
       'notices': notices.map((n) => n.toJson()).toList(),
       'broadcasts': broadcasts.map((b) => b.toJson()).toList(),
       'reports': reports.map((r) => r.toJson()).toList(),
+      'featureRequests': featureRequests.map((r) => r.toJson()).toList(),
       'activityLog': activityLog.map((a) => a.toJson()).toList(),
       'scheduledMessages': scheduledMessages.map((s) => s.toJson()).toList(),
       'inviteCodes': inviteCodes.map((c) => c.toJson()).toList(),
@@ -483,6 +499,7 @@ class ChatStore extends ChangeNotifier {
       'inviteRequired': inviteRequired,
       'darkMode': darkMode,
       'notificationsEnabled': notificationsEnabled,
+      'adminNotificationsOff': adminNotificationsOff,
       'accountPassword': accountPassword,
       'appName': appName,
       'welcomeMessage': welcomeMessage,
@@ -534,9 +551,35 @@ class ChatStore extends ChangeNotifier {
 
   /// الإشعارات اللي تخص المستخدم الحالي: اللي للكل (targetUserId = null)
   /// أو اللي متبعتة ليه هو بس. إشعارات غيره مش بيشوفها إطلاقاً.
-  List<AppNotification> get notificationsForMe => notifications
-      .where((n) => n.targetUserId == null || n.targetUserId == currentUserId)
-      .toList();
+  /// لو الأدمن قافل الإشعارات عن الكل أو عن المستخدم ده بالذات،
+  /// مبيظهرش غير الإشعارات الإجبارية (دي بتعدّي أي قفل).
+  /// إشعاراتي (القائمة الشخصية): إشعارات الكل + اللي ليا بس —
+  /// من غير إشعارات الإدارة (ليها قائمة لوحدها للطاقم).
+  List<AppNotification> get notificationsForMe {
+    final muted = adminNotificationsOff || me.notificationsMuted;
+    return notifications.where((n) {
+      if (n.category == 'staff') return false;
+      if (n.targetUserId != null && n.targetUserId != currentUserId) {
+        return false;
+      }
+      if (muted && !n.isForced) return false;
+      return true;
+    }).toList();
+  }
+
+  /// إشعارات الإدارة (للمشرفين والمالك بس): البلاغات والتذاكر
+  /// وطلبات المزايا الجديدة — بتظهر في تبويب لوحده.
+  List<AppNotification> get staffNotificationsForMe {
+    if (!isStaffUser(me)) return const [];
+    return notifications
+        .where((n) =>
+            n.category == 'staff' &&
+            (n.targetUserId == null || n.targetUserId == currentUserId))
+        .toList();
+  }
+
+  int get unreadStaffNotifications =>
+      staffNotificationsForMe.where((n) => !n.isRead).length;
 
   /// أول إشعار إجباري لسه ما اتقراش عند المستخدم الحالي (لو فيه):
   /// بيظهر في نص الشاشة بملء الشاشة فوق أي حاجة.
@@ -565,15 +608,27 @@ class ChatStore extends ChangeNotifier {
     required String body,
     String? targetUserId,
     bool forced = false,
+    String category = 'personal', // 'personal' | 'staff' (للطاقم بس)
   }) async {
     if (me.role == UserRole.user) return false;
     if (title.trim().isEmpty || body.trim().isEmpty) return false;
+    // لو الإشعارات مقفولة (عن الكل أو عن الشخص ده) الإرسال مرفوض
+    // — عشان الأدمن يعرف إن الإشعار مش هيوصل — إلا الإجباري،
+    // وإلا إشعارات الطاقم (شغل الإدارة بيوصل دايماً).
+    if (!forced && category != 'staff') {
+      if (adminNotificationsOff) return false;
+      if (targetUserId != null) {
+        final target = users.where((u) => u.id == targetUserId).firstOrNull;
+        if (target != null && target.notificationsMuted) return false;
+      }
+    }
     _addNotification(
       title: title.trim(),
       body: body.trim(),
       kind: forced ? 'forced' : 'system',
       targetUserId: targetUserId,
       isForced: forced,
+      category: category,
     );
     _logActivity(
       forced ? 'إشعار إجباري' : 'إرسال إشعار',
@@ -587,9 +642,26 @@ class ChatStore extends ChangeNotifier {
 
   // ---------------- تبديل المستخدم الحالي (للتجربة) ----------------
 
+  /// تحديث "آخر ظهور": المستخدم ده نشط دلوقتي (فاتح التطبيق).
+  void _touchActivity() {
+    me.isOnline = true;
+    me.lastSeenAt = DateTime.now();
+  }
+
   Future<void> switchUser(String userId) async {
+    // اللي خارج: مش متصل، وآخر ظهوره = دلوقتي.
+    final leaving = users.where((u) => u.id == currentUserId).firstOrNull;
+    if (leaving != null) {
+      leaving.isOnline = false;
+      leaving.lastSeenAt = DateTime.now();
+    }
     currentUserId = userId;
     sessionUserId = userId;
+    final entering = users.where((u) => u.id == userId).firstOrNull;
+    if (entering != null) {
+      entering.isOnline = true;
+      entering.lastSeenAt = DateTime.now();
+    }
     await _saveAndNotify();
   }
 
@@ -614,6 +686,8 @@ class ChatStore extends ChangeNotifier {
         containsBlockedWord(trimmed, blockedWords)) {
       return SendResult.blockedWord;
     }
+    // بعت رسالة = نشاط: حدّث "آخر ظهور" عشان البروفايل يبان صح.
+    _touchActivity();
     final conv = conversations.firstWhere((c) => c.id == conversationId);
     // حظر من الشات العالمي: محظور من الغرفة دي بس، باقي التطبيق شغال.
     if (conv.isGlobal && isGlobalBanned(currentUserId)) {
@@ -852,6 +926,43 @@ class ChatStore extends ChangeNotifier {
     return conv;
   }
 
+  /// قفل مجموعة بكلمة مرور (أو فك القفل بكلمة فاضية) — أدمن/رئيسي بس.
+  Future<bool> setGroupPassword(String conversationId, String password) async {
+    if (!isAdminUser(me)) return false;
+    final conv = conversations.where((c) => c.id == conversationId).firstOrNull;
+    if (conv == null || !conv.isGroup) return false;
+    conv.groupPassword = password.trim().isEmpty ? null : password.trim();
+    _logActivity(
+      conv.groupPassword == null ? 'فك قفل مجموعة' : 'قفل مجموعة بكلمة مرور',
+      conv.title,
+    );
+    await _saveAndNotify();
+    return true;
+  }
+
+  /// هل المجموعة مقفولة بكلمة مرور بالنسبة للمستخدم الحالي؟
+  /// الأدمن بيدخل من غير كلمة مرور، واللي فتحها قبل كده بكلمة
+  /// المرور الصح مش هيطلبها منه تاني.
+  bool isGroupLockedForMe(Conversation conv) {
+    if (conv.groupPassword == null || conv.groupPassword!.isEmpty) {
+      return false;
+    }
+    if (isAdminUser(me)) return false;
+    return !me.unlockedGroupIds.contains(conv.id);
+  }
+
+  /// فتح مجموعة مقفولة بكلمة المرور الصح (بتتحفظ للمستخدم).
+  Future<bool> unlockGroup(String conversationId, String password) async {
+    final conv = conversations.where((c) => c.id == conversationId).firstOrNull;
+    if (conv == null || conv.groupPassword == null) return false;
+    if (conv.groupPassword != password.trim()) return false;
+    if (!me.unlockedGroupIds.contains(conv.id)) {
+      me.unlockedGroupIds.add(conv.id);
+    }
+    await _saveAndNotify();
+    return true;
+  }
+
   Future<void> deleteConversation(String conversationId) async {
     conversations.removeWhere((c) => c.id == conversationId);
     await _saveAndNotify();
@@ -886,6 +997,14 @@ class ChatStore extends ChangeNotifier {
       targetType: 'ticket',
       targetId: ticket.id,
       targetUserId: ticket.userId,
+    );
+    _addNotification(
+      title: '🎧 تذكرة دعم جديدة',
+      body: 'من ${me.name}: ${title.trim()}',
+      kind: 'ticket',
+      targetType: 'ticket',
+      targetId: ticket.id,
+      category: 'staff',
     );
     await _saveAndNotify();
     return ticket;
@@ -1166,15 +1285,31 @@ class ChatStore extends ChangeNotifier {
     String? targetId,
     String? targetUserId, // null = الإشعار للكل
     bool isForced = false, // إجباري: يظهر في نص الشاشة فوق أي حاجة
+    String category =
+        'personal', // 'personal' = إشعاراتي | 'staff' = إشعارات الإدارة
   }) {
     // الإشعار الإجباري بيوصل حتى لو المستخدم قافل الإشعارات.
     if (!notificationsEnabled && !isForced) {
       return; // المستخدم قافل الإشعارات من "حسابي"
     }
+    // قفل الأدمن: عن الكل، أو عن الشخص المستهدف بالذات —
+    // لكن إشعارات الإدارة (للبلاغات والتذاكر والطلبات) بتوصل
+    // للطاقم دايماً، لأنها شغلهم مش إشعارات عادية.
+    if (category != 'staff' && !isForced) {
+      if (adminNotificationsOff) return;
+      if (targetUserId != null) {
+        final target = users.where((u) => u.id == targetUserId).firstOrNull;
+        if (target != null && target.notificationsMuted) return;
+      }
+    }
     notifications.insert(
       0,
       AppNotification(
-        id: 'n_${DateTime.now().millisecondsSinceEpoch}',
+        // معرّف فريد حتى لو اتبعت كذا إشعار في نفس اللحظة:
+        // رقم متسلسل مع الوقت (قبل كده كان الوقت بس، فإشعارين
+        // في نفس الميلي ثانية كانوا بياخدوا نفس المعرّف،
+        // والضغطة على واحد منهم كانت بتعلّم التاني كمقروء).
+        id: 'n_${DateTime.now().millisecondsSinceEpoch}_$_notificationSeq',
         title: title,
         body: body,
         time: DateTime.now(),
@@ -1183,8 +1318,10 @@ class ChatStore extends ChangeNotifier {
         targetId: targetId,
         targetUserId: targetUserId,
         isForced: isForced,
+        category: category,
       ),
     );
+    _notificationSeq++;
   }
 
   /// تعليم إشعار واحد كمقروء (لما المستخدم يضغط عليه ويروح لمكانه).
@@ -1202,13 +1339,36 @@ class ChatStore extends ChangeNotifier {
     await _saveAndNotify();
   }
 
+  /// تعليم كل إشعارات الإدارة كمقروءة (تبويب الطاقم).
+  Future<void> markAllStaffNotificationsRead() async {
+    for (final n in staffNotificationsForMe) {
+      n.isRead = true;
+    }
+    await _saveAndNotify();
+  }
+
   Future<void> clearNotifications() async {
-    notifications.removeWhere(
-        (n) => n.targetUserId == null || n.targetUserId == currentUserId);
+    // مسح إشعاراتي الشخصية بس — إشعارات الإدارة ليها حذفها من لوحة الأدمن.
+    notifications.removeWhere((n) =>
+        n.category != 'staff' &&
+        (n.targetUserId == null || n.targetUserId == currentUserId));
     await _saveAndNotify();
   }
 
   // ---------------- إشعارات الأدمن (من لوحة التحكم) ----------------
+
+  /// المالك يخفي مظهره الفخم (أو يظهره تاني) — سوبر أدمن بس.
+  /// لما يتخفي: إطاره الذهبي والتاج والـ 👑 بيختفوا من كل مكان
+  /// (قوائم المستخدمين، المحادثات، البروفايل، رسايله) وبيبان مستخدم عادي.
+  Future<void> setHideLuxuryLook(bool value) async {
+    if (me.role != UserRole.superAdmin) return;
+    me.hideLuxuryLook = value;
+    _logActivity(
+      value ? 'خفى مظهره الفخم' : 'أظهر مظهره الفخم',
+      me.name,
+    );
+    await _saveAndNotify();
+  }
 
   /// الأدمن الرئيسي يخفي نفسه من قائمة المستخدمين (أو يظهر تاني).
   /// الإخفاء بيأثر على القوائم بس (كل المستخدمين/الاقتراحات/محادثة
@@ -1240,6 +1400,35 @@ class ChatStore extends ChangeNotifier {
     if (!isAdminUser(me)) return false;
     notifications.clear();
     _logActivity('حذف كل الإشعارات', 'مسح جماعي من لوحة الأدمن');
+    await _saveAndNotify();
+    return true;
+  }
+
+  /// قفل الإشعارات عن مستخدم معيّن (أو فتحها تاني) — أدمن/رئيسي بس.
+  /// المقفول عنه مبيوصلوش أي إشعار جديد (غير الإجباري) ومبيشوفش
+  /// اللي عنده غير الإجباري.
+  Future<bool> setUserNotificationsMuted(String userId, bool muted) async {
+    if (!isAdminUser(me)) return false;
+    final u = users.where((x) => x.id == userId).firstOrNull;
+    if (u == null) return false;
+    u.notificationsMuted = muted;
+    _logActivity(
+      muted ? 'قفل الإشعارات عن مستخدم' : 'فتح الإشعارات لمستخدم',
+      u.name,
+    );
+    await _saveAndNotify();
+    return true;
+  }
+
+  /// قفل الإشعارات عن كل المستخدمين (أو فتحها تاني) — أدمن/رئيسي بس.
+  /// الإشعار الإجباري بيعدّي القفل ده دايماً.
+  Future<bool> setAdminNotificationsOff(bool value) async {
+    if (!isAdminUser(me)) return false;
+    adminNotificationsOff = value;
+    _logActivity(
+      value ? 'قفل الإشعارات عن كل المستخدمين' : 'فتح الإشعارات لكل المستخدمين',
+      me.name,
+    );
     await _saveAndNotify();
     return true;
   }
@@ -1348,6 +1537,83 @@ class ChatStore extends ChangeNotifier {
       '${user.name}: ${AppConstants.featureNames[feature] ?? feature}',
     );
     await _saveAndNotify();
+  }
+
+  /// طلب تفعيل ميزة مقفولة — بيرجع:
+  /// 'ok' (اتبعت) | 'already' (فيه طلب معلّق لنفس الميزة) |
+  /// 'enabled' (الميزة مفعّلة عندك أصلاً).
+  Future<String> requestFeature(String feature) async {
+    if (hasFeature(me, feature)) return 'enabled';
+    if (pendingFeatureRequestFor(feature) != null) return 'already';
+    final req = FeatureRequest(
+      id: 'fr_${DateTime.now().millisecondsSinceEpoch}',
+      userId: currentUserId,
+      userName: me.name,
+      feature: feature,
+      createdAt: DateTime.now(),
+    );
+    featureRequests.insert(0, req);
+    // إشعار في قائمة إشعارات الإدارة (للطاقم كله) عشان يشوفوا الطلب
+    // ويردوا عليه من لوحة الأدمن ← المزايا.
+    _addNotification(
+      title:
+          '📥 طلب تفعيل ميزة: ${AppConstants.featureNames[feature] ?? feature}',
+      body:
+          '${me.name} طلب تفعيل ميزة "${AppConstants.featureNames[feature] ?? feature}" — رد عليه من لوحة الأدمن ← المزايا.',
+      kind: 'feature',
+      category: 'staff',
+    );
+    _logActivity(
+      'طلب تفعيل ميزة',
+      '${me.name}: ${AppConstants.featureNames[feature] ?? feature}',
+    );
+    await _saveAndNotify();
+    return 'ok';
+  }
+
+  /// طلب معلّق لنفس الميزة (لو فيه) — عشان نمنع الطلب المكرر
+  /// ونوضّح للمستخدم إنه مستني رد الأدمن على طلبه.
+  FeatureRequest? pendingFeatureRequestFor(String feature) {
+    for (final r in featureRequests) {
+      if (r.userId == currentUserId &&
+          r.feature == feature &&
+          r.status == 'pending') {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  /// رد الأدمن على طلب تفعيل ميزة (موافقة/رفض) — أدمن/رئيسي بس.
+  /// الموافقة بتفتح الميزة للشخص (وبيوصله إشعار "اتفتحت لك ميزة")،
+  /// والرفض بيبعت له إشعار بالرفض. الرد بيوصل في الإشعارات.
+  Future<bool> decideFeatureRequest(String id, bool approve) async {
+    if (!isAdminUser(me)) return false;
+    final idx = featureRequests.indexWhere((r) => r.id == id);
+    if (idx == -1) return false;
+    final req = featureRequests[idx];
+    if (req.status != 'pending') return false;
+    req.status = approve ? 'approved' : 'rejected';
+    req.decidedAt = DateTime.now();
+    if (approve) {
+      await setUserFeature(req.userId, req.feature, true);
+    } else {
+      _addNotification(
+        title:
+            '❌ الأدمن رفض طلب تفعيل ميزة: ${AppConstants.featureNames[req.feature] ?? req.feature}',
+        body:
+            'طلبك لتفعيل ميزة "${AppConstants.featureNames[req.feature] ?? req.feature}" اترفض — لو محتاجها ضروري كلّم الأدمن.',
+        kind: 'feature',
+        targetType: 'feature',
+        targetUserId: req.userId,
+      );
+    }
+    _logActivity(
+      approve ? 'وافق على طلب ميزة' : 'رفض طلب ميزة',
+      '${req.userName}: ${AppConstants.featureNames[req.feature] ?? req.feature}',
+    );
+    await _saveAndNotify();
+    return true;
   }
 
   Future<void> setGlobalFeature(String feature, bool value) async {
@@ -1751,8 +2017,19 @@ class ChatStore extends ChangeNotifier {
 
   /// البث اللي يخص المستخدم الحالي (للكل + الموجه ليه).
   List<AdminBroadcast> get broadcastsForMe => broadcasts
-      .where((b) => b.targetUserId == null || b.targetUserId == currentUserId)
+      .where((b) =>
+          (b.targetUserId == null || b.targetUserId == currentUserId) &&
+          !me.dismissedBroadcastIds.contains(b.id))
       .toList();
+
+  /// المستخدم شاف البث وقفله (أو ضغط عليه وراح للدعم) — البث
+  /// بيظهر مرة واحدة بس لكل مستخدم، مش في كل مرة يفتح التطبيق.
+  Future<void> dismissBroadcast(String id) async {
+    if (!me.dismissedBroadcastIds.contains(id)) {
+      me.dismissedBroadcastIds.add(id);
+      await _saveAndNotify();
+    }
+  }
 
   /// تنبيه بارز يظهر على شاشة مستخدم معيّن (أو الكل) لحد ما الأدمن يلغيه.
   Future<void> sendNotice(String text, {String? targetUserId}) async {
@@ -2181,11 +2458,12 @@ class ChatStore extends ChangeNotifier {
 
   /// المستخدم يبلّغ عن رسالة أو شخص (سبب + تفاصيل).
   Future<void> createReport({
-    required String targetType, // 'message' أو 'user'
+    required String targetType, // 'message' أو 'user' أو 'general' (مشكلة عامة)
     required String targetId,
     required String targetUserId,
     String? messageText,
-    required String reason,
+    required String reason, // السبب (فئة مختارة)
+    String? description, // إيه المشكلة؟ شرح المستخدم بالتفصيل
   }) async {
     reports.insert(
       0,
@@ -2196,16 +2474,30 @@ class ChatStore extends ChangeNotifier {
         targetType: targetType,
         targetId: targetId,
         targetUserId: targetUserId,
-        targetUserName: userName(targetUserId),
+        targetUserName:
+            targetType == 'general' ? 'مشكلة عامة' : userName(targetUserId),
         messageText: messageText,
         reason: reason.trim(),
+        description:
+            description?.trim().isEmpty == true ? null : description?.trim(),
         createdAt: DateTime.now(),
       ),
     );
+    // إيصال استلام للمُبلِّغ هو بس (مش للكل).
     _addNotification(
       title: 'تم استلام بلاغك',
       body: 'الأدمن هيراجع البلاغ وياخد قرار قريب.',
       kind: 'system',
+      targetUserId: currentUserId,
+    );
+    // البلاغ راح للدعم: تنبيه في إشعارات الإدارة (للطاقم بس).
+    _addNotification(
+      title: '🚩 بلاغ جديد: $reason',
+      body: targetType == 'general'
+          ? 'مشكلة عامة من ${me.name}: ${description?.trim().isNotEmpty == true ? description!.trim() : reason}'
+          : 'بلاغ من ${me.name} على ${userName(targetUserId)}: ${description?.trim().isNotEmpty == true ? description!.trim() : reason}',
+      kind: 'system',
+      category: 'staff',
     );
     await _saveAndNotify();
   }
@@ -2217,6 +2509,7 @@ class ChatStore extends ChangeNotifier {
     String reportId, {
     required String decision, // 'delete' | 'ban' | 'dismiss'
     String? banReason,
+    String? adminReply, // رد الأدمن للمُبلِّغ — بيظهر له هو بس
   }) async {
     final report = reports.firstWhere((r) => r.id == reportId);
     if (decision == 'delete' && report.targetType == 'message') {
@@ -2236,12 +2529,27 @@ class ChatStore extends ChangeNotifier {
       );
       report.actionTaken = 'تم حظر المستخدم';
     } else {
-      report.actionTaken = 'تم تجاهل البلاغ';
+      report.actionTaken = report.targetType == 'general'
+          ? 'تمت مراجعة المشكلة ✅'
+          : 'تم تجاهل البلاغ';
     }
+    report.adminReply =
+        adminReply?.trim().isEmpty == true ? null : adminReply?.trim();
     report.status = 'resolved';
     report.reviewedBy = me.name;
     _logActivity(
         'مراجعة بلاغ', '${report.targetUserName}: ${report.actionTaken}');
+    // إشعار بالقرار والرد للمُبلِّغ هو بس (مش للكل ولا لباقي المستخدمين).
+    final replyPart =
+        report.adminReply == null ? '' : '\nرد الأدمن: ${report.adminReply}';
+    _addNotification(
+      title: '✅ تمت مراجعة بلاغك',
+      body: '${report.actionTaken}$replyPart',
+      kind: 'system',
+      targetType: 'report',
+      targetId: report.id,
+      targetUserId: report.reporterId,
+    );
     await _saveAndNotify();
   }
 
@@ -2518,6 +2826,7 @@ class ChatStore extends ChangeNotifier {
       password: '1234',
       role: UserRole.user,
       isOnline: true,
+      lastSeenAt: DateTime.now(),
       bio: 'عضو جديد 👋',
       joinedAt: DateTime.now(),
       memberNumber: '#${1000 + users.length + 1}',
@@ -2663,6 +2972,7 @@ class ChatStore extends ChangeNotifier {
     String? name,
     String? bio,
     int? avatarColorValue,
+    String? avatarFrame,
   }) async {
     // تغيير الاسم يمر من changeMyName عشان يتسجل في سجل تغييرات الاسم.
     if (name != null && name.trim().isNotEmpty && name.trim() != me.name) {
@@ -2670,6 +2980,7 @@ class ChatStore extends ChangeNotifier {
     }
     if (bio != null) me.bio = bio;
     if (avatarColorValue != null) me.avatarColorValue = avatarColorValue;
+    if (avatarFrame != null) me.avatarFrame = avatarFrame;
     await _saveAndNotify();
   }
 
@@ -3157,6 +3468,7 @@ class ChatStore extends ChangeNotifier {
       'notices': notices.map((n) => n.toJson()).toList(),
       'broadcasts': broadcasts.map((b) => b.toJson()).toList(),
       'reports': reports.map((r) => r.toJson()).toList(),
+      'featureRequests': featureRequests.map((r) => r.toJson()).toList(),
       'activityLog': activityLog.map((a) => a.toJson()).toList(),
       'scheduledMessages': scheduledMessages.map((s) => s.toJson()).toList(),
       'inviteCodes': inviteCodes.map((c) => c.toJson()).toList(),
@@ -3215,6 +3527,9 @@ class ChatStore extends ChangeNotifier {
           .toList();
       reports = (data['reports'] as List? ?? [])
           .map((e) => Report.fromJson(e as Map<String, dynamic>))
+          .toList();
+      featureRequests = (data['featureRequests'] as List? ?? [])
+          .map((e) => FeatureRequest.fromJson(e as Map<String, dynamic>))
           .toList();
       activityLog = (data['activityLog'] as List? ?? [])
           .map((e) => ActivityLogEntry.fromJson(e as Map<String, dynamic>))
@@ -3416,6 +3731,7 @@ class ChatStore extends ChangeNotifier {
       password: password,
       role: UserRole.user,
       isOnline: true,
+      lastSeenAt: DateTime.now(),
       bio: 'عضو جديد 👋',
       joinedAt: DateTime.now(),
       memberNumber: '#${1000 + users.length + 1}',
@@ -3510,6 +3826,7 @@ class ChatStore extends ChangeNotifier {
     sessionUserId = found.id;
     rememberMe = remember;
     found.isOnline = true;
+    found.lastSeenAt = DateTime.now();
     lastLoginAt = DateTime.now();
     await _saveAndNotify();
     return 'ok';
@@ -3545,6 +3862,7 @@ class ChatStore extends ChangeNotifier {
     sessionUserId = found.id;
     rememberMe = true;
     found.isOnline = true;
+    found.lastSeenAt = DateTime.now();
     lastLoginAt = DateTime.now();
     await _saveAndNotify();
     return 'ok';
@@ -3682,6 +4000,12 @@ class ChatStore extends ChangeNotifier {
 
   /// تسجيل الخروج (بيمسح الجلسة المحفوظة).
   Future<void> logout() async {
+    // اللي خارج دلوقتي: مش متصل، وآخر ظهوره = دلوقتي.
+    final leaving = users.where((u) => u.id == currentUserId).firstOrNull;
+    if (leaving != null) {
+      leaving.isOnline = false;
+      leaving.lastSeenAt = DateTime.now();
+    }
     sessionUserId = null;
     currentUserId = '';
     await _save();

@@ -3,6 +3,7 @@
 // ويتطبق فوراً على كل الشاشات.
 import 'package:flutter/material.dart';
 
+import '../core/constants.dart';
 import '../data/chat_store.dart';
 
 class ThemeStoreScreen extends StatelessWidget {
@@ -26,11 +27,58 @@ class ThemeStoreScreen extends StatelessWidget {
     return AnimatedBuilder(
       animation: store,
       builder: (context, _) {
+        // المتجر مقفول؟ المستخدم يشوف ده بوضوح ويقدر يطلب التفعيل
+        // بدل ما يضغط على الألوان ومفيش حاجة تحصل.
+        final locked =
+            !store.hasFeature(store.me, AppConstants.featureCustomTheme);
         return Scaffold(
           appBar: AppBar(title: const Text('🎨 متجر الثيمات')),
           body: ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (locked)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 16),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.shade100,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.amber),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '🔒 متجر الثيمات مقفول',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                          'الأدمن قافل المتجر دلوقتي — اطلب التفعيل وهيرد عليك في الإشعارات.'),
+                      const SizedBox(height: 10),
+                      ElevatedButton.icon(
+                        onPressed: () async {
+                          final result = await store
+                              .requestFeature(AppConstants.featureCustomTheme);
+                          if (!context.mounted) return;
+                          final msg = switch (result) {
+                            'ok' =>
+                              '✅ الطلب اتبعت للأدمن — هيرد عليك في الإشعارات',
+                            'already' =>
+                              '⏳ طلبت المتجر قبل كده — مستني رد الأدمن على طلبك',
+                            'enabled' => 'المتجر مفتوح عندك أصلاً ✅',
+                            _ => 'حصلت مشكلة، جرّب تاني',
+                          };
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(SnackBar(content: Text(msg)));
+                        },
+                        icon: const Icon(Icons.lock_open),
+                        label: const Text('اطلب التفعيل 🙏'),
+                      ),
+                    ],
+                  ),
+                ),
               const Text(
                 'لون التطبيق',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
@@ -40,10 +88,17 @@ class ThemeStoreScreen extends StatelessWidget {
                 spacing: 12,
                 runSpacing: 12,
                 children: _colors.entries.map((entry) {
-                  final selected =
-                      store.userThemeColorValue == entry.key;
+                  final selected = store.userThemeColorValue == entry.key;
                   return GestureDetector(
                     onTap: () async {
+                      if (locked) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text(
+                                  '🔒 المتجر مقفول — اطلب التفعيل من الأدمن')),
+                        );
+                        return;
+                      }
                       await store.setUserThemeColor(entry.key);
                     },
                     child: Column(
@@ -55,13 +110,11 @@ class ThemeStoreScreen extends StatelessWidget {
                             color: Color(entry.key),
                             shape: BoxShape.circle,
                             border: selected
-                                ? Border.all(
-                                    color: Colors.black, width: 3)
+                                ? Border.all(color: Colors.black, width: 3)
                                 : null,
                           ),
                           child: selected
-                              ? const Icon(Icons.check,
-                                  color: Colors.white)
+                              ? const Icon(Icons.check, color: Colors.white)
                               : null,
                         ),
                         const SizedBox(height: 4),
@@ -103,8 +156,9 @@ class ThemeStoreScreen extends StatelessWidget {
               ),
               const SizedBox(height: 24),
               const Text(
-                '💡 ملاحظة: الثيمات دي مفعّلة لكل المستخدمين افتراضياً، '
-                'والأدمن يقدر يقفلها لو حب.',
+                '💡 ملاحظة: الأدمن بيتحكم في المتجر من لوحة التحكم '
+                '(تبويب المزايا) — يقدر يفتحه للكل أو لشخص معين، '
+                'ولو مقفول تقدر تطلب التفعيل من هنا.',
                 style: TextStyle(color: Colors.grey),
               ),
             ],

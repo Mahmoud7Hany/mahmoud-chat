@@ -12,9 +12,12 @@ import '../data/chat_store.dart';
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
 import '../widgets/badge_chip.dart';
+import '../widgets/report_dialog.dart';
 import '../widgets/user_avatar.dart';
 import 'chat_screen.dart';
+import 'locked_features_screen.dart';
 import 'my_badges_screen.dart';
+import 'my_reports_screen.dart';
 import 'support_screen.dart';
 import 'theme_store_screen.dart';
 
@@ -42,20 +45,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int get _messagesCount => store.messageCountByUser[user.id] ?? 0;
 
   String get _lastActivity {
-    DateTime? last;
+    // آخر رسالة بعتها (احتياطي لو مفيش "آخر ظهور" مسجّل).
+    DateTime? lastMsg;
     for (final conv in store.conversations) {
       for (final msg in conv.messages) {
         if (msg.senderId == user.id &&
-            (last == null || msg.time.isAfter(last))) {
-          last = msg.time;
+            (lastMsg == null || msg.time.isAfter(lastMsg))) {
+          lastMsg = msg.time;
         }
       }
     }
-    if (last == null) return 'لسه مفيش نشاط';
-    final diff = DateTime.now().difference(last);
-    if (diff.inMinutes < 60) return 'من ${diff.inMinutes} دقيقة';
-    if (diff.inHours < 24) return 'من ${diff.inHours} ساعة';
-    return 'من ${diff.inDays} يوم';
+    // لو فاتح دلوقتي بيبان "متصل الآن" مش آخر وقت قديم؛
+    // ولو قافل آخر ظهوره عن غيره بيبان "مخفي".
+    return lastActivityLabel(
+      isOnline: user.isOnline,
+      lastSeenAt: user.lastSeenAt,
+      lastMessageAt: lastMsg,
+      hidden: !_isMe && user.whoCanSeeLastSeen == 'nobody',
+    );
   }
 
   void _showBadgeInfo(String badgeKey) {
@@ -78,6 +85,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final nameCtrl = TextEditingController(text: user.name);
     final bioCtrl = TextEditingController(text: user.bio);
     var color = user.avatarColorValue;
+    var frame = user.avatarFrame; // شكل الإطار الفخم (للطاقم)
     const colors = [
       0xFF00796B,
       0xFF1565C0,
@@ -127,6 +135,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   );
                 }).toList(),
               ),
+              // شكل الإطار الفخم حوالين الصورة (للمالك وطاقم الإدارة).
+              if (user.role != UserRole.user) ...[
+                const SizedBox(height: 12),
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('شكل الإطار الفخم:'),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: avatarFrameOptions.map((opt) {
+                    final look = avatarFrameLook(
+                      ChatUser(id: 'preview', name: 'X', avatarFrame: opt.key),
+                    );
+                    final selected = frame == opt.key;
+                    return GestureDetector(
+                      onTap: () => setDialog(() => frame = opt.key),
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(
+                                colors: look.gradient,
+                                begin: Alignment.topRight,
+                                end: Alignment.bottomLeft,
+                              ),
+                              border: selected
+                                  ? Border.all(color: Colors.black, width: 3)
+                                  : null,
+                            ),
+                            child: const Icon(Icons.workspace_premium,
+                                size: 18, color: Colors.white),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(opt.label, style: const TextStyle(fontSize: 10)),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
             ],
           ),
           actions: [
@@ -147,6 +200,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         name: nameCtrl.text,
         bio: bioCtrl.text,
         avatarColorValue: color,
+        avatarFrame: frame,
       );
       if (mounted) setState(() {});
     }
@@ -204,40 +258,46 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _reportUser() async {
-    final reasonCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('الإبلاغ عن ${user.name}'),
-        content: TextField(
-          controller: reasonCtrl,
-          decoration: const InputDecoration(labelText: 'سبب البلاغ'),
-          maxLines: 3,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('إلغاء'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('إرسال البلاغ'),
-          ),
-        ],
-      ),
+    final form = await showReportForm(
+      context,
+      title: 'الإبلاغ عن ${user.name}',
     );
-    if (ok == true && reasonCtrl.text.trim().isNotEmpty && mounted) {
-      await store.createReport(
-        targetType: 'user',
-        targetId: user.id,
-        targetUserId: user.id,
-        reason: reasonCtrl.text,
+    if (form == null || !mounted) return;
+    await store.createReport(
+      targetType: 'user',
+      targetId: user.id,
+      targetUserId: user.id,
+      reason: form.reason,
+      description: form.description,
+    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('✅ البلاغ اتبعت للدعم — هيرد عليك في الإشعارات')),
       );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('✅ البلاغ اتبعت للأدمن')),
-        );
-      }
+    }
+  }
+
+  /// بلاغ عن مشكلة عامة (مش عن شخص أو رسالة): السبب + إيه المشكلة،
+  /// بيروح للدعم والرد بيظهر ليا أنا بس.
+  Future<void> _reportGeneralProblem() async {
+    final form = await showReportForm(
+      context,
+      title: 'الإبلاغ عن مشكلة عامة',
+    );
+    if (form == null || !mounted) return;
+    await store.createReport(
+      targetType: 'general',
+      targetId: 'general',
+      targetUserId: '',
+      reason: form.reason,
+      description: form.description,
+    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('✅ البلاغ اتبعت للدعم — هيرد عليك في الإشعارات')),
+      );
     }
   }
 
@@ -246,11 +306,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final level = userLevel(_messagesCount);
     final badges = store.userBadges(user);
     final topBadge = store.topBadge(user);
-    // إطار صورة البروفايل: المالك بإطار ذهبي فخم دايماً،
+    // إطار صورة البروفايل: الطاقم بإطار فخم حسب الشكل المختار
+    // (افتراضياً ذهبي للمالك والأدمن وبنفسجي للمشرف)،
     // وباقي المستخدمين بلون أعلى شارة عندهم.
     final isOwner = user.role == UserRole.superAdmin;
-    final frameColor = isOwner
-        ? const Color(0xFFFFA000)
+    final showLuxury =
+        user.role != UserRole.user && !(isOwner && user.hideLuxuryLook);
+    final frameLook = avatarFrameLook(user);
+    final frameColor = showLuxury
+        ? null
         : topBadge == null
             ? null
             : Color(topBadge.colorValue);
@@ -282,29 +346,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
+                        gradient: showLuxury
+                            ? LinearGradient(
+                                colors: frameLook.gradient,
+                                begin: Alignment.topRight,
+                                end: Alignment.bottomLeft,
+                              )
+                            : null,
                         border: frameColor == null
                             ? null
                             : Border.all(color: frameColor, width: 4),
-                        boxShadow: topBadge?.nameStyle == 'gold' || isOwner
+                        boxShadow: topBadge?.nameStyle == 'gold' || showLuxury
                             ? [
                                 BoxShadow(
-                                  color: Colors.amber.withOpacity(0.6),
+                                  color: (showLuxury
+                                          ? frameLook.glow
+                                          : Colors.amber)
+                                      .withOpacity(0.6),
                                   blurRadius: 16,
                                   spreadRadius: 2,
                                 ),
                               ]
                             : null,
                       ),
-                      child: UserAvatar(user: user, radius: 56),
+                      child: UserAvatar(
+                        user: user,
+                        radius: 56,
+                        messageCount: _messagesCount,
+                      ),
                     ),
-                    if (isOwner)
+                    if (ownerLuxuryVisible(user))
                       Positioned(
                         top: -10,
                         right: -6,
                         child: Container(
                           padding: const EdgeInsets.all(7),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFFFA000),
+                            color: frameLook.badge,
                             shape: BoxShape.circle,
                             border: Border.all(color: Colors.white, width: 2),
                           ),
@@ -353,8 +431,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const SizedBox(height: 8),
               Center(child: BadgeRow(badges: badges)),
               // بانر فخم لطاقم الإدارة: المشرف والأدمن بيظهروا
-              // باسم وشكل مميزين عن باقي المستخدمين.
-              if (isStaffUser(user)) ...[
+              // باسم وشكل مميزين عن باقي المستخدمين — والمالك
+              // بس لو مظهره الفخم مش مخفي.
+              if (isStaffUser(user) &&
+                  !(user.role == UserRole.superAdmin &&
+                      user.hideLuxuryLook)) ...[
                 const SizedBox(height: 10),
                 Container(
                   width: double.infinity,
@@ -431,12 +512,58 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               const SizedBox(height: 16),
               if (!_isMe) ...[
+                // بانر حالة الحظر — واضح للمستخدم لما يفتح بروفايل حد:
+                // أنا حظرته / هو حظرني / الأدمن منع المحادثة / محظور من التطبيق.
+                Builder(
+                  builder: (context) {
+                    final iBlockedHim =
+                        store.me.personalBlockedIds.contains(user.id);
+                    final heBlockedMe =
+                        user.personalBlockedIds.contains(store.me.id);
+                    final pairBlocked = isPairBlocked(store.me, user);
+                    final banned = isUserBanned(user);
+                    String? banner;
+                    Color bannerColor = Colors.red;
+                    if (banned) {
+                      banner = '⛔ ${user.name} محظور من التطبيق حالياً';
+                    } else if (iBlockedHim) {
+                      banner =
+                          '🚫 أنت حظرت ${user.name} — مش هيقدر يكلمك. فك الحظر من الزرار تحت عشان ترجع تكلمه.';
+                    } else if (heBlockedMe) {
+                      banner = '🚫 ${user.name} حظرك — مش هتقدر تبعتله رسايل.';
+                    } else if (pairBlocked) {
+                      banner = '⛔ الأدمن منع المحادثة بينكم.';
+                      bannerColor = Colors.amber;
+                    }
+                    if (banner == null) return const SizedBox.shrink();
+                    return Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: bannerColor.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: bannerColor),
+                      ),
+                      child: Text(
+                        banner,
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: bannerColor == Colors.amber
+                              ? Colors.brown
+                              : Colors.red,
+                        ),
+                      ),
+                    );
+                  },
+                ),
                 // أزرار التعامل مع المستخدم ده.
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(
                     onPressed: isPairBlocked(store.me, user) ||
-                            isUserBanned(user)
+                            isUserBanned(user) ||
+                            isPersonallyBlocked(store.me, user)
                         ? null
                         : () async {
                             // لو فيه شات خاص موجود: افتحه. لو مفيش:
@@ -471,7 +598,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ? 'المستخدم ده محظور'
                           : isPairBlocked(store.me, user)
                               ? 'الأدمن منع المحادثة بينكم'
-                              : 'ابعت رسالة 💬',
+                              : store.me.personalBlockedIds.contains(user.id)
+                                  ? 'أنت حظرت ${user.name} 🚫'
+                                  : user.personalBlockedIds
+                                          .contains(store.me.id)
+                                      ? '${user.name} حظرك 🚫'
+                                      : 'ابعت رسالة 💬',
                     ),
                   ),
                 ),
@@ -514,6 +646,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ],
               if (_isMe) ...[
+                if (user.role == UserRole.superAdmin) ...[
+                  _sectionTitle('مظهري كمالك 👑'),
+                  SwitchListTile(
+                    title: const Text('إظهار مظهري الفخم 👑'),
+                    subtitle: const Text(
+                        'إطاري الذهبي والتاج والـ 👑 في كل مكان — لو قفلتها هبان مستخدم عادي'),
+                    value: !user.hideLuxuryLook,
+                    activeColor: AppTheme.primary,
+                    onChanged: (v) async {
+                      await store.setHideLuxuryLook(!v);
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                ],
                 _sectionTitle('شاراتي'),
                 ListTile(
                   leading: const Icon(Icons.emoji_events, color: Colors.amber),
@@ -540,7 +686,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ListTile(
                   leading: const Icon(Icons.palette, color: AppTheme.primary),
                   title: const Text('متجر الثيمات 🎨'),
-                  subtitle: const Text('غيّر لون التطبيق وشكل الفقاعات'),
+                  subtitle: Text(store.hasFeature(
+                          store.me, AppConstants.featureCustomTheme)
+                      ? 'غيّر لون التطبيق وشكل الفقاعات'
+                      : 'مقفول 🔒 — اضغط عشان تطلب التفعيل'),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () async {
                     await Navigator.of(context).push(
@@ -654,47 +803,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     },
                   );
                 }),
-                _sectionTitle('المميزات المقفولة عندي 🔒'),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
-                  child: Text(
-                    'المزايا دي مقفولة افتراضياً لحد ما الأدمن يفتحها — '
-                    'اضغط "اطلب التفعيل" وهيتبعت طلب للأدمن.',
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
+                _sectionTitle('المزايا 🔓'),
+                ListTile(
+                  leading: const Icon(Icons.lock, color: Colors.amber),
+                  title: const Text('المزايا المقفولة عندي 🔒'),
+                  subtitle: Text(
+                      'عندك ${AppConstants.allFeatures.where((f) => !store.hasFeature(store.me, f)).length} ميزة مقفولة من ${AppConstants.allFeatures.length} — شوفهم كلهم منظمين واطلب التفعيل'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => LockedFeaturesScreen(store: store),
+                      ),
+                    );
+                    if (mounted) setState(() {});
+                  },
                 ),
-                ...AppConstants.allFeatures.map((feature) {
-                  final enabled = store.hasFeature(store.me, feature);
-                  return ListTile(
-                    leading: Icon(
-                      enabled ? Icons.lock_open : Icons.lock,
-                      color: enabled ? Colors.green : Colors.grey,
-                    ),
-                    title: Text(AppConstants.featureNames[feature] ?? feature),
-                    subtitle: Text(enabled
-                        ? 'مفعّلة ✅'
-                        : 'مقفولة 🔒 — اطلب التفعيل من الأدمن'),
-                    trailing: enabled
-                        ? null
-                        : TextButton(
-                            onPressed: () async {
-                              await store.createTicket(
-                                'طلب تفعيل ميزة: ${AppConstants.featureNames[feature]}',
-                                'لو سمحت فعّل لي ميزة "${AppConstants.featureNames[feature]}" عشان محتاجها.',
-                              );
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content:
-                                        Text('✅ الطلب اتبعت للأدمن كتذكرة'),
-                                  ),
-                                );
-                              }
-                            },
-                            child: const Text('اطلب التفعيل'),
-                          ),
-                  );
-                }),
                 _sectionTitle('قائمة المحظورين عندي 🚫'),
                 if (store.me.personalBlockedIds.isEmpty)
                   const Padding(
@@ -706,7 +830,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ...store.me.personalBlockedIds.map((id) {
                     final blocked = store.userById(id);
                     return ListTile(
-                      leading: UserAvatar(user: blocked, radius: 18),
+                      leading: UserAvatar(
+                        user: blocked,
+                        radius: 18,
+                        messageCount: store.messageCountByUser[blocked.id] ?? 0,
+                      ),
                       title: Text(blocked.name),
                       trailing: TextButton(
                         onPressed: () async {
@@ -761,19 +889,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ListTile(
                   leading: const Icon(Icons.flag, color: Colors.red),
                   title: const Text('الإبلاغ عن مشكلة عامة'),
+                  subtitle: const Text(
+                      'حدد السبب واشرح المشكلة — بيروح للدعم والرد بيظهر لك أنت بس'),
+                  trailing: const Icon(Icons.chevron_left),
+                  onTap: _reportGeneralProblem,
+                ),
+                ListTile(
+                  leading:
+                      const Icon(Icons.outgoing_mail, color: AppTheme.primary),
+                  title: const Text('بلاغاتي 🚩'),
+                  subtitle: Text(
+                      'بلاغاتك وحالتها ورد الأدمن عليها (${store.reports.where((r) => r.reporterId == store.currentUserId).length})'),
                   trailing: const Icon(Icons.chevron_left),
                   onTap: () async {
-                    await store.createReport(
-                      targetType: 'user',
-                      targetId: 'general',
-                      targetUserId: store.currentUserId,
-                      reason: 'بلاغ عام عن التطبيق',
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => MyReportsScreen(store: store),
+                      ),
                     );
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('✅ البلاغ اتبعت للأدمن')),
-                      );
-                    }
                   },
                 ),
               ],

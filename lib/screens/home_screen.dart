@@ -17,6 +17,7 @@ import 'new_chat_screen.dart';
 import 'notifications_screen.dart';
 import 'profile_screen.dart';
 import 'statuses_screen.dart';
+import 'support_screen.dart';
 import 'users_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -125,6 +126,79 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (mounted) setState(() {});
+  }
+
+  /// فتح محادثة — لو المجموعة مقفولة بكلمة مرور ولست فاتحها قبل كده،
+  /// بيطلب كلمة المرور الأول (نافذة فخمة)، ولو صح بتتفتح وبتتحفظ
+  /// إنها اتفتحت فمش هيطلبها تاني.
+  Future<void> _openChatWithLockCheck(Conversation conv) async {
+    if (!store.isGroupLockedForMe(conv)) {
+      await _openChat(conv);
+      return;
+    }
+    final ctrl = TextEditingController();
+    var wrong = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade100,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.lock, color: Colors.amber),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text('🔐 "${store.displayTitle(conv)}" مقفولة'),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                  'المجموعة دي مقفولة بكلمة مرور من الأدمن — اكتبها عشان تدخل.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                obscureText: true,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: 'كلمة المرور',
+                  errorText: wrong ? 'كلمة المرور غلط — جرّب تاني' : null,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                final unlocked = await store.unlockGroup(conv.id, ctrl.text);
+                if (!context.mounted) return;
+                if (unlocked) {
+                  Navigator.of(ctx).pop(true);
+                } else {
+                  setDialogState(() => wrong = true);
+                }
+              },
+              child: const Text('دخول 🔓'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await _openChat(conv);
   }
 
   @override
@@ -290,18 +364,52 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-                child: TextField(
-                  decoration: InputDecoration(
-                    hintText: 'ابحث في المحادثات والرسايل...',
-                    prefixIcon: const Icon(Icons.search),
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(24),
-                      borderSide: BorderSide.none,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        decoration: InputDecoration(
+                          hintText: 'ابحث في المحادثات والرسايل...',
+                          prefixIcon: const Icon(Icons.search),
+                          filled: true,
+                          fillColor: Colors.white,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                        onChanged: (v) => setState(() => _query = v),
+                      ),
                     ),
-                  ),
-                  onChanged: (v) => setState(() => _query = v),
+                    const SizedBox(width: 8),
+                    // زر الدعم 🎧 — خدمة العملاء بضغطة واحدة من الرئيسية
+                    // (المساعد الذكي + تذاكري)، بدل ما تبقى مستخبية في البروفايل.
+                    Container(
+                      decoration: BoxDecoration(
+                        color: AppTheme.primary,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppTheme.primary.withOpacity(0.3),
+                            blurRadius: 6,
+                          ),
+                        ],
+                      ),
+                      child: IconButton(
+                        tooltip: 'خدمة العملاء 🎧',
+                        icon: const Icon(Icons.support_agent,
+                            color: Colors.white),
+                        onPressed: () async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => SupportScreen(store: store),
+                            ),
+                          );
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                    ),
+                  ],
                 ),
               ),
               // ترحيب شخصي حسب الوقت + اقتراح أصدقاء جدد.
@@ -353,7 +461,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                   margin: const EdgeInsets.only(left: 8),
                                   child: Column(
                                     children: [
-                                      UserAvatar(user: u, radius: 24),
+                                      UserAvatar(
+                                        user: u,
+                                        radius: 24,
+                                        messageCount:
+                                            store.messageCountByUser[u.id] ?? 0,
+                                      ),
                                       const SizedBox(height: 2),
                                       Text(
                                         u.name.split(' ').first,
@@ -399,7 +512,13 @@ class _HomeScreenState extends State<HomeScreen> {
                               children: [
                                 Stack(
                                   children: [
-                                    UserAvatar(user: store.me, radius: 24),
+                                    UserAvatar(
+                                      user: store.me,
+                                      radius: 24,
+                                      messageCount: store.messageCountByUser[
+                                              store.me.id] ??
+                                          0,
+                                    ),
                                     Positioned(
                                       bottom: 0,
                                       left: 0,
@@ -571,28 +690,57 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
                   )),
-              // بث/إعلانات الأدمن (شكل مميز ذهبي).
+              // بث/إعلانات الأدمن (شكل مميز ذهبي) — بتظهر مرة واحدة بس:
+              // الضغط عليها بيفتح خدمة العملاء وبيقفلها، وزر ✕ بيقفلها
+              // من غير ما يفتح حاجة (زي رسالة "أي مشكلة كلّموا الدعم").
               ...broadcasts.map((b) => Container(
                     width: double.infinity,
                     margin:
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFFF3C4),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: const Color(0xFFFFA000)),
                     ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.campaign, color: Color(0xFFFFA000)),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '📢 ${b.text}',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () async {
+                        await store.dismissBroadcast(b.id);
+                        if (!mounted) return;
+                        await Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => SupportScreen(store: store),
                           ),
+                        );
+                        if (mounted) setState(() {});
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.campaign,
+                                color: Color(0xFFFFA000)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '📢 ${b.text}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'إخفاء الإعلان',
+                              icon: const Icon(Icons.close, size: 18),
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              onPressed: () async {
+                                await store.dismissBroadcast(b.id);
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   )),
               if (_tab == 0)
@@ -647,6 +795,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 final otherBadges =
                     other == null ? <BadgeDef>[] : store.userBadges(other);
                 final lastIsMine = last?.senderId == store.currentUserId;
+                // المجموعة المقفولة بكلمة مرور: معاينة الرسايل مخفية
+                // لحد ما يكتب كلمة المرور (الأدمن بيدخل من غيرها).
+                final groupLocked = store.isGroupLockedForMe(conv);
                 // بادئة آخر رسالة: 👑 قبل اسم المالك عشان رسايله
                 // تبان مميزة في قائمة المحادثات كمان.
                 final lastPrefix = last == null
@@ -657,14 +808,20 @@ class _HomeScreenState extends State<HomeScreen> {
                                 last.senderId != store.currentUserId &&
                                 !store.isAdminViewer)
                             ? 'مجهول: '
-                            : '${store.userById(last.senderId).role == UserRole.superAdmin ? '👑 ' : ''}${store.userName(last.senderId)}: ';
+                            : '${ownerLuxuryVisible(store.userById(last.senderId)) ? '👑 ' : ''}${store.userName(last.senderId)}: ';
                 return ListTile(
                   leading: conv.isGroup
                       ? const CircleAvatar(
                           backgroundColor: AppTheme.primary,
                           child: Icon(Icons.group, color: Colors.white),
                         )
-                      : UserAvatar(user: other ?? store.me, showOnline: true),
+                      : UserAvatar(
+                          user: other ?? store.me,
+                          showOnline: true,
+                          messageCount: store
+                                  .messageCountByUser[(other ?? store.me).id] ??
+                              0,
+                        ),
                   title: Row(
                     children: [
                       Expanded(
@@ -681,10 +838,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       if (conv.isGlobal)
                         const Text('🌍', style: TextStyle(fontSize: 14)),
+                      if (groupLocked)
+                        const Icon(Icons.lock, size: 14, color: Colors.amber),
                       if (other != null && other.isVerified)
                         const Icon(Icons.verified,
                             size: 16, color: Colors.blue),
-                      if (other != null && other.role == UserRole.superAdmin)
+                      if (other != null && ownerLuxuryVisible(other))
                         const Text('👑', style: TextStyle(fontSize: 14)),
                       if (otherBadges.isNotEmpty)
                         Text(
@@ -712,7 +871,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: Text(
                           last == null
                               ? 'ابدأ المحادثة...'
-                              : '$lastPrefix${last.displayText}',
+                              : groupLocked
+                                  ? '🔒 مجموعة مقفولة — اضغط واكتب كلمة المرور'
+                                  : '$lastPrefix${last.displayText}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -766,7 +927,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             size: 14, color: Colors.grey),
                     ],
                   ),
-                  onTap: () => _openChat(conv),
+                  onTap: () => _openChatWithLockCheck(conv),
                   onLongPress: () async {
                     // أرشفة/كتم سريع بالضغط المطوّل.
                     final action = await showDialog<String>(

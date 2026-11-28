@@ -70,7 +70,7 @@ class BadgeChip extends StatelessWidget {
               style: TextStyle(
                 fontSize: small ? 10 : 11,
                 fontWeight: FontWeight.bold,
-                color: color,
+                color: badgeTextColor(color),
               ),
             ),
           ],
@@ -103,6 +103,17 @@ class BadgeChip extends StatelessWidget {
         return key;
     }
   }
+}
+
+/// لون نص الشارة على خلفية فاتحة: الألوان الفاتحة (ذهبي فاتح
+/// 0xFFFFD600، فضي 0xFF90A4AE) كنص على أبيض مش بتتقرأ إطلاقاً —
+/// نغمّقها لحد ما تبقى واضحة ومظبوطة.
+Color badgeTextColor(Color color) {
+  if (color.computeLuminance() > 0.55) {
+    final hsl = HSLColor.fromColor(color);
+    return hsl.withLightness((hsl.lightness - 0.28).clamp(0.0, 1.0)).toColor();
+  }
+  return color;
 }
 
 /// لون الدور للعرض الفخم: ذهبي للأدمن، بنفسجي للمشرف.
@@ -196,4 +207,35 @@ void showLevelExplanation(BuildContext context, String tier) {
       ],
     ),
   );
+}
+
+/// ألوان إطار صورة البروفايل حسب مستوى المستخدم (من userLevel):
+/// ذهبي/فضي/برونزي بتدرّج فخم، و"جديد" من غير إطار (null).
+List<Color>? levelTierColors(String tier) {
+  switch (tier) {
+    case 'ذهبي':
+      return const [Color(0xFFFFD54F), Color(0xFFFFA000)];
+    case 'فضي':
+      return const [Color(0xFFECEFF1), Color(0xFF90A4AE)];
+    case 'برونزي':
+      return const [Color(0xFFD7A679), Color(0xFF8D5524)];
+    case 'جديد':
+    default:
+      return null;
+  }
+}
+
+/// ميدالية المستوى (بتتحط شارة صغيرة على صورة البروفايل).
+String? levelTierMedal(String tier) {
+  switch (tier) {
+    case 'ذهبي':
+      return '🥇';
+    case 'فضي':
+      return '🥈';
+    case 'برونزي':
+      return '🥉';
+    case 'جديد':
+    default:
+      return null;
+  }
 }

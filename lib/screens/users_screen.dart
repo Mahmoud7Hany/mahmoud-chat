@@ -86,8 +86,12 @@ class _UsersScreenState extends State<UsersScreen> {
                       final user = users[index];
                       final badges = store.userBadges(user);
                       final pairBlocked = isPairBlocked(store.me, user);
-                      // عضو الطاقم (مشرف/أدمن) بياخد بطاقة فخمة مميزة.
-                      final staff = isStaffUser(user);
+                      // عضو الطاقم (مشرف/أدمن) بياخد بطاقة فخمة مميزة —
+                      // والمالك بطاقة ذهبية أرقى من الكل (إلا لو خفى مظهره).
+                      final isOwner = user.role == UserRole.superAdmin;
+                      final luxuryOwner = ownerLuxuryVisible(user);
+                      final staff =
+                          isStaffUser(user) && (!isOwner || luxuryOwner);
                       final staffColor = roleAccent(user.role);
                       return Container(
                         margin: const EdgeInsets.symmetric(
@@ -100,18 +104,38 @@ class _UsersScreenState extends State<UsersScreen> {
                                           Color(0xFFF3E5F5),
                                           Color(0xFFE1BEE7),
                                         ]
-                                      : const [
-                                          Color(0xFFFFF8E1),
-                                          Color(0xFFFFECB3),
-                                        ],
+                                      : luxuryOwner
+                                          ? const [
+                                              Color(0xFFFFECB3),
+                                              Color(0xFFFFD54F),
+                                            ]
+                                          : const [
+                                              Color(0xFFFFF8E1),
+                                              Color(0xFFFFECB3),
+                                            ],
                                 ),
                                 borderRadius: BorderRadius.circular(14),
-                                border:
-                                    Border.all(color: staffColor, width: 1.5),
+                                border: Border.all(
+                                    color: staffColor,
+                                    width: luxuryOwner ? 2 : 1.5),
+                                boxShadow: luxuryOwner
+                                    ? [
+                                        BoxShadow(
+                                          color: Colors.amber.withOpacity(0.4),
+                                          blurRadius: 10,
+                                          spreadRadius: 1,
+                                        ),
+                                      ]
+                                    : null,
                               )
                             : null,
                         child: ListTile(
-                          leading: UserAvatar(user: user, showOnline: true),
+                          leading: UserAvatar(
+                              user: user,
+                              radius: luxuryOwner ? 30 : 24,
+                              showOnline: true,
+                              messageCount:
+                                  store.messageCountByUser[user.id] ?? 0),
                           title: Row(
                             children: [
                               Expanded(
@@ -146,6 +170,13 @@ class _UsersScreenState extends State<UsersScreen> {
                               if (user.role == UserRole.moderator)
                                 const Text(
                                   '🛡️ مشرف التطبيق — بيساعد الأدمن وبيرد على الدعم',
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold),
+                                ),
+                              if (luxuryOwner)
+                                const Text(
+                                  '👑 مالك التطبيق — صاحب التطبيق، بيتحكم في كل حاجة',
                                   style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.bold),

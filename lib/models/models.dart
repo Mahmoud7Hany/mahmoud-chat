@@ -45,6 +45,7 @@ class ChatUser {
     required this.name,
     this.role = UserRole.user,
     this.isOnline = false,
+    this.lastSeenAt, // آخر مرة كان فاتح فيها التطبيق (آخر ظهور)
     this.isBlocked = false,
     this.isMuted = false,
     this.username = '',
@@ -63,6 +64,12 @@ class ChatUser {
     // --- إخفاء الأدمن الرئيسي لنفسه من قائمة المستخدمين ---
     this.isHiddenFromUsers =
         false, // true = الأدمن الرئيسي مخفي نفسه من القوائم
+    this.notificationsMuted =
+        false, // true = الأدمن قافل الإشعارات عن المستخدم ده
+    this.hideLuxuryLook =
+        false, // true = المالك مخفي مظهره الفخم (بيبان مستخدم عادي)
+    this.avatarFrame =
+        'auto', // شكل الإطار الفخم: auto = حسب الدور، أو gold/royal/platinum/emerald/crimson/ocean
     List<String>?
         blockedChatWithIds, // أشخاص ممنوع يكلمهم (حظر محادثة بين اتنين)
     List<String>? hiddenSections, // أقسام مخفية عنه (مجموعات/دعم/...)
@@ -75,13 +82,18 @@ class ChatUser {
     this.whoCanSeeStatus = 'everyone',
     this.whoCanSeeLastSeen = 'everyone',
     List<String>? personalBlockedIds, // أشخاص حظرتهم بنفسي
+    List<String>? unlockedGroupIds, // مجموعات مقفولة بكلمة مرور فتحتها قبل كده
     List<String>? badgeIds, // الشارات اللي معايا
+    List<String>?
+        dismissedBroadcastIds, // معرّفات بث شافه وقفله (البث بيظهر مرة واحدة بس)
     this.joinedViaInvite = false,
     this.inviteCodeUsed,
     Map<String, bool>? features,
   })  : joinedAt = joinedAt ?? DateTime(2026, 1, 1),
         personalBlockedIds = personalBlockedIds ?? [],
+        unlockedGroupIds = unlockedGroupIds ?? [],
         badgeIds = badgeIds ?? [],
+        dismissedBroadcastIds = dismissedBroadcastIds ?? [],
         blockedChatWithIds = blockedChatWithIds ?? [],
         hiddenSections = hiddenSections ?? [],
         features = features ??
@@ -104,6 +116,7 @@ class ChatUser {
   String name;
   UserRole role;
   bool isOnline;
+  DateTime? lastSeenAt; // آخر ظهور — بيتحدث مع كل دخول وكل رسالة
   // --- حساب الدخول (نسخة تجريبية محلية — كلمة السر نص عادي) ---
   // ملاحظة أمان: في نسخة الإنتاج لازم التشفير والسيرفر؛ هنا محلي للتجربة بس.
   String username; // اسم مستخدم فريد للدخول
@@ -118,6 +131,9 @@ class ChatUser {
   bool supportBlocked; // الأدمن قفل عليه التواصل مع الدعم والاعتراض
   bool isVerified; // موثّق: علامة صح زرقاء جنب اسمه
   bool isHiddenFromUsers; // الأدمن الرئيسي مخفي نفسه من قائمة المستخدمين
+  bool notificationsMuted; // الأدمن قافل الإشعارات عن المستخدم ده
+  bool hideLuxuryLook; // المالك مخفي مظهره الفخم (بيبان مستخدم عادي)
+  String avatarFrame; // شكل الإطار الفخم حوالين الصورة
   List<String> blockedChatWithIds; // معرّفات أشخاص ممنوع يكلمهم
   List<String> hiddenSections; // مفاتيح أقسام مخفية عنه من لوحة الأدمن
   String bio; // نبذة/حالة قصيرة
@@ -128,7 +144,9 @@ class ChatUser {
   String whoCanSeeStatus;
   String whoCanSeeLastSeen;
   List<String> personalBlockedIds; // أشخاص حظرتهم بنفسي (قائمة المحظورين عندي)
+  List<String> unlockedGroupIds; // مجموعات مقفولة بكلمة مرور فتحتها قبل كده
   List<String> badgeIds; // الشارات اللي معايا (ممنوحة يدوياً أو بشروط)
+  List<String> dismissedBroadcastIds; // بث شافه المستخدم وقفله — مش هيظهر تاني
   bool joinedViaInvite; // دخل التطبيق بكود دعوة (بيظهر في بروفايله)
   String? inviteCodeUsed; // الكود اللي دخل بيه (لو فيه)
   Map<String, bool> features; // المزايا المفعّلة ليه (صور/مجموعات/صوتي)
@@ -149,6 +167,7 @@ class ChatUser {
         'name': name,
         'role': role.name,
         'isOnline': isOnline,
+        'lastSeenAt': lastSeenAt?.toIso8601String(),
         'isBlocked': isBlocked,
         'isMuted': isMuted,
         'username': username,
@@ -161,6 +180,9 @@ class ChatUser {
         'supportBlocked': supportBlocked,
         'isVerified': isVerified,
         'isHiddenFromUsers': isHiddenFromUsers,
+        'notificationsMuted': notificationsMuted,
+        'hideLuxuryLook': hideLuxuryLook,
+        'avatarFrame': avatarFrame,
         'blockedChatWithIds': blockedChatWithIds,
         'hiddenSections': hiddenSections,
         'bio': bio,
@@ -171,7 +193,9 @@ class ChatUser {
         'whoCanSeeStatus': whoCanSeeStatus,
         'whoCanSeeLastSeen': whoCanSeeLastSeen,
         'personalBlockedIds': personalBlockedIds,
+        'unlockedGroupIds': unlockedGroupIds,
         'badgeIds': badgeIds,
+        'dismissedBroadcastIds': dismissedBroadcastIds,
         'joinedViaInvite': joinedViaInvite,
         'inviteCodeUsed': inviteCodeUsed,
         'features': features,
@@ -186,6 +210,9 @@ class ChatUser {
         orElse: () => UserRole.user,
       ),
       isOnline: json['isOnline'] as bool? ?? false,
+      lastSeenAt: json['lastSeenAt'] == null
+          ? null
+          : DateTime.parse(json['lastSeenAt'] as String),
       isBlocked: json['isBlocked'] as bool? ?? false,
       isMuted: json['isMuted'] as bool? ?? false,
       username: json['username'] as String? ?? '',
@@ -201,9 +228,14 @@ class ChatUser {
           : null,
       isVerified: json['isVerified'] as bool? ?? false,
       isHiddenFromUsers: json['isHiddenFromUsers'] as bool? ?? false,
+      notificationsMuted: json['notificationsMuted'] as bool? ?? false,
+      hideLuxuryLook: json['hideLuxuryLook'] as bool? ?? false,
+      avatarFrame: json['avatarFrame'] as String? ?? 'auto',
       blockedChatWithIds:
           (json['blockedChatWithIds'] as List? ?? []).cast<String>(),
       hiddenSections: (json['hiddenSections'] as List? ?? []).cast<String>(),
+      dismissedBroadcastIds:
+          (json['dismissedBroadcastIds'] as List? ?? []).cast<String>(),
       bio: json['bio'] as String? ?? '',
       joinedAt: json['joinedAt'] != null
           ? DateTime.parse(json['joinedAt'] as String)
@@ -215,6 +247,8 @@ class ChatUser {
       whoCanSeeLastSeen: json['whoCanSeeLastSeen'] as String? ?? 'everyone',
       personalBlockedIds:
           (json['personalBlockedIds'] as List? ?? []).cast<String>(),
+      unlockedGroupIds:
+          (json['unlockedGroupIds'] as List? ?? []).cast<String>(),
       badgeIds: (json['badgeIds'] as List? ?? []).cast<String>(),
       joinedViaInvite: json['joinedViaInvite'] as bool? ?? false,
       inviteCodeUsed: json['inviteCodeUsed'] as String?,
@@ -400,6 +434,7 @@ class Conversation {
     this.isArchived = false,
     Map<String, bool>? featureOverrides,
     this.isGlobal = false, // الشات العالمي: غرفة عامة واحدة لكل المستخدمين
+    this.groupPassword, // كلمة مرور قفل المجموعة (null = مش مقفولة)
   })  : featureOverrides = featureOverrides ?? {},
         messages = messages ?? [];
 
@@ -414,6 +449,7 @@ class Conversation {
   bool isArchived; // في الأرشيف (مخفية من القائمة الرئيسية)
   Map<String, bool> featureOverrides; // مزايا خاصة بالمجموعة دي
   // (مثال: صور مفتوحة في المجموعة دي بس حتى لو مقفولة للشخص)
+  String? groupPassword; // كلمة مرور قفل المجموعة (الأدمن بيحطها)
 
   /// مؤشر "يكتب الآن..." — محاكاة محلية، بيتشغّل لما يوصل رد تلقائي.
   bool isTyping;
@@ -445,6 +481,7 @@ class Conversation {
         'pinnedMessageId': pinnedMessageId,
         'isMuted': isMuted,
         'isArchived': isArchived,
+        'groupPassword': groupPassword,
         'featureOverrides': featureOverrides,
       };
 
@@ -461,6 +498,7 @@ class Conversation {
       pinnedMessageId: json['pinnedMessageId'] as String?,
       isMuted: json['isMuted'] as bool? ?? false,
       isArchived: json['isArchived'] as bool? ?? false,
+      groupPassword: json['groupPassword'] as String?,
       featureOverrides:
           (json['featureOverrides'] as Map<String, dynamic>? ?? {}).map(
         (k, v) => MapEntry(k, v as bool),
@@ -605,6 +643,8 @@ class AppNotification {
     this.targetId, // معرّف المحادثة/التذكرة اللي الإشعار يودّي ليها
     this.targetUserId, // null = للكل
     this.isForced = false,
+    this.category =
+        'personal', // 'personal' = إشعاراتي (للكل أو ليا بس) | 'staff' = إشعارات الإدارة (المشرفين والمالك بس)
   });
 
   final String id;
@@ -617,6 +657,7 @@ class AppNotification {
   final String? targetId;
   final String? targetUserId;
   final bool isForced;
+  final String category; // 'personal' | 'staff'
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -629,6 +670,7 @@ class AppNotification {
         'targetId': targetId,
         'targetUserId': targetUserId,
         'isForced': isForced,
+        'category': category,
       };
 
   factory AppNotification.fromJson(Map<String, dynamic> json) {
@@ -643,6 +685,7 @@ class AppNotification {
       targetId: json['targetId'] as String?,
       targetUserId: json['targetUserId'] as String?,
       isForced: json['isForced'] as bool? ?? false,
+      category: json['category'] as String? ?? 'personal',
     );
   }
 }
@@ -781,15 +824,17 @@ class Report {
     required this.id,
     required this.reporterId,
     required this.reporterName,
-    required this.targetType, // 'message' أو 'user'
+    required this.targetType, // 'message' أو 'user' أو 'general' (مشكلة عامة)
     required this.targetId,
     required this.targetUserId,
     required this.targetUserName,
     this.messageText,
-    required this.reason,
+    required this.reason, // السبب (فئة مختارة: إساءة/محتوى/احتيال/...)
+    this.description, // إيه المشكلة؟ شرح المستخدم بالتفصيل
     required this.createdAt,
     this.status = 'pending', // pending | resolved | dismissed
     this.actionTaken,
+    this.adminReply, // رد الأدمن للمُبلِّغ — بيظهر للمُبلِّغ هو بس
     this.reviewedBy,
   });
 
@@ -802,9 +847,11 @@ class Report {
   final String targetUserName;
   final String? messageText;
   final String reason;
+  final String? description;
   final DateTime createdAt;
   String status;
   String? actionTaken;
+  String? adminReply;
   String? reviewedBy;
 
   Map<String, dynamic> toJson() => {
@@ -817,9 +864,11 @@ class Report {
         'targetUserName': targetUserName,
         'messageText': messageText,
         'reason': reason,
+        'description': description,
         'createdAt': createdAt.toIso8601String(),
         'status': status,
         'actionTaken': actionTaken,
+        'adminReply': adminReply,
         'reviewedBy': reviewedBy,
       };
 
@@ -834,9 +883,11 @@ class Report {
       targetUserName: json['targetUserName'] as String,
       messageText: json['messageText'] as String?,
       reason: json['reason'] as String,
+      description: json['description'] as String?,
       createdAt: DateTime.parse(json['createdAt'] as String),
       status: json['status'] as String? ?? 'pending',
       actionTaken: json['actionTaken'] as String?,
+      adminReply: json['adminReply'] as String?,
       reviewedBy: json['reviewedBy'] as String?,
     );
   }
@@ -1352,6 +1403,53 @@ class NameChangeRecord {
       oldName: json['oldName'] as String,
       newName: json['newName'] as String,
       changedAt: DateTime.parse(json['changedAt'] as String),
+    );
+  }
+}
+
+/// طلب تفعيل ميزة مقفولة: المستخدم بيطلبه من "حسابي"،
+/// والأدمن بيوافق أو بيرفض، والرد بيوصل للمستخدم في الإشعارات.
+/// (status: pending | approved | rejected)
+class FeatureRequest {
+  FeatureRequest({
+    required this.id,
+    required this.userId,
+    required this.userName,
+    required this.feature,
+    this.status = 'pending',
+    required this.createdAt,
+    this.decidedAt,
+  });
+
+  final String id;
+  final String userId;
+  final String userName;
+  final String feature; // مفتاح الميزة (مثال: createGroups)
+  String status;
+  final DateTime createdAt;
+  DateTime? decidedAt;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'userId': userId,
+        'userName': userName,
+        'feature': feature,
+        'status': status,
+        'createdAt': createdAt.toIso8601String(),
+        'decidedAt': decidedAt?.toIso8601String(),
+      };
+
+  factory FeatureRequest.fromJson(Map<String, dynamic> json) {
+    return FeatureRequest(
+      id: json['id'] as String,
+      userId: json['userId'] as String,
+      userName: json['userName'] as String,
+      feature: json['feature'] as String,
+      status: json['status'] as String? ?? 'pending',
+      createdAt: DateTime.parse(json['createdAt'] as String),
+      decidedAt: json['decidedAt'] == null
+          ? null
+          : DateTime.parse(json['decidedAt'] as String),
     );
   }
 }
