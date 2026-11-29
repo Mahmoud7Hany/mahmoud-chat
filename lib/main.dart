@@ -21,6 +21,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/app_theme.dart';
 import 'data/chat_store.dart';
+import 'services/firebase_backend.dart';
 import 'models/models.dart';
 import 'screens/auth_screen.dart';
 import 'screens/banned_screen.dart';
@@ -36,8 +37,11 @@ import 'screens/maintenance_screen.dart';
 /// وبعدين بيفتح واجهة التطبيق.
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // تهيئة Firebase أولاً (لو فشلت — مفيش نت أو إعدادات — التطبيق
+  // بيكمّل محلي عادي من الكاش، وCloudSync.enabled بيبقى false).
+  await FirebaseBackend.init();
   final store = ChatStore();
-  await store.load(); // تحميل البيانات المحفوظة محلياً (أو التجريبية)
+  await store.load(); // تحميل البيانات: السحابة أولاً، وبعدين الكاش
   store.startScheduler(); // المؤقت الدوري (مجدولة/مؤقتة/حظر/صيانة)
   runApp(ChatApp(store: store));
 }

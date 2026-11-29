@@ -1,9 +1,10 @@
 // chat_store.dart — المخزن المركزي للتطبيق (ChangeNotifier).
-// مسؤول عن: تحميل وحفظ كل البيانات محلياً (SharedPreferences)،
+// مسؤول عن: تحميل وحفظ كل البيانات — Firestore هو المصدر الحقيقي
+// (عبر cloud_sync.dart) وSharedPreferences كاش أوفلاين،
 // إرسال/تعديل/حذف الرسايل، الردود التلقائية (محاكاة)، الإشعارات،
 // التذاكر، الأدوار والمزايا، والحظر الكامل والمؤقت.
-// ملاحظة: دي محاكاة محلية — لما يتوصل سيرفر (Firebase) بعدين،
-// الدوال دي هي اللي هتتبدل بمكالمات السيرفر من غير تغيير في الواجهة.
+// ملاحظة: من v1.4.0 السيرفر حقيقي (Firebase) — الحفظ بيروح
+// للسحابة عبر cloud_sync.dart من غير تغيير في الواجهة.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -16,6 +17,8 @@ import '../logic/chat_logic.dart';
 import '../models/models.dart';
 import '../services/web_notifications.dart';
 import 'demo_data.dart';
+import '../services/firebase_backend.dart';
+import 'cloud_sync.dart';
 
 /// نتيجة محاولة إرسال رسالة (عشان الواجهة تعرض سبب المنع بوضوح).
 enum SendResult {
@@ -34,9 +37,21 @@ enum SendResult {
 }
 
 class ChatStore extends ChangeNotifier {
+  /// للاختبارات بس: لو true، load() بيزرع البيانات التجريبية
+  /// (المستخدمين والمحادثات الوهمية) بدل الحالة الحقيقية.
+  /// التطبيق الحقيقي بيشتغل دايماً بـ false.
+  final bool demoSeed;
+  ChatStore({this.demoSeed = false});
 /// لسه بيحمّل البيانات من التخزين؟ الواجهة بتستنى دي
 /// قبل ما تعرض الشاشات — true لحد ما load() تخلص.
   bool isLoading = true;
+
+  /// آخر نسخة متزامنة مع السحابة (الأساس للـ diff والـ merge) —
+  /// من غير المفاتيح المحلية. null = لسه ما اتزامناش.
+  Map<String, dynamic>? _lastCloudJson;
+
+  /// مؤقّت debounce لرفع الفرق للسحابة بعد الحفظ.
+  Timer? _cloudPushTimer;
 
   /// المستخدم الحالي اللي فاتح التطبيق — مفيش مستخدم افتراضي:
   /// لازم كل واحد يدخل بحسابه هو من شاشة الدخول، والقيمة الفاضية
@@ -152,7 +167,11 @@ class ChatStore extends ChangeNotifier {
 
   // ================= الدخول بكود دعوة =================
   bool hasJoined = true; // الجهاز ده دخل قبل كده (تخطّي بوابة الدعوة)
-  bool inviteRequired = true; // لازم كود دعوة للدخول لأول مرة
+  // الافتراضي: التسجيل مفتوح من غير كود — الأدمن يقدر يشترط كود
+  // دعوة من اللوحة. لازم يفضل false هنا: لو تحميل السحابة وصل
+  // ناقص (مستند الإعدادات لسه ما اتكتبش) والافتراضي true،
+  // التسجيل بيتقفل تماماً قدام أي مستخدم جديد.
+  bool inviteRequired = false;
 
   // ================= إعدادات حسابي (المستخدم العادي) =================
   bool darkMode = false; // الوضع الليلي
@@ -274,193 +293,269 @@ class ChatStore extends ChangeNotifier {
 /// لو أول مرة ومفيش بيانات محفوظة، بيزرع بيانات تجريبية
 /// (_seedDemo) وبعدها بيفك الحظر المؤقت المنتهي ويفعّل
 /// مكافأة الدخول اليومي ويشغّل المؤقت الدوري.
-  Future<void> load() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(AppConstants.storageKey);
-    if (raw == null) {
-      _seedDemo();
-    } else {
-      try {
-        final data = jsonDecode(raw) as Map<String, dynamic>;
-        users = (data['users'] as List)
-            .map((e) => ChatUser.fromJson(e as Map<String, dynamic>))
-            .toList();
-        conversations = (data['conversations'] as List)
-            .map((e) => Conversation.fromJson(e as Map<String, dynamic>))
-            .toList();
-        tickets = (data['tickets'] as List)
-            .map((e) => SupportTicket.fromJson(e as Map<String, dynamic>))
-            .toList();
-        notifications = (data['notifications'] as List)
-            .map((e) => AppNotification.fromJson(e as Map<String, dynamic>))
-            .toList();
-        banRecords = (data['banRecords'] as List? ?? [])
-            .map((e) => BanRecord.fromJson(e as Map<String, dynamic>))
-            .toList();
-        pairBlocks = (data['pairBlocks'] as List? ?? [])
-            .map((e) => PairBlock.fromJson(e as Map<String, dynamic>))
-            .toList();
-        globalBannedIds =
-            (data['globalBannedIds'] as List? ?? []).cast<String>();
-        chatRequests = (data['chatRequests'] as List? ?? [])
-            .map((e) => ChatRequest.fromJson(e as Map<String, dynamic>))
-            .toList();
-        nameChangeHistory = (data['nameChangeHistory'] as List? ?? [])
-            .map((e) => NameChangeRecord.fromJson(e as Map<String, dynamic>))
-            .toList();
-        notices = (data['notices'] as List? ?? [])
-            .map((e) => AdminNotice.fromJson(e as Map<String, dynamic>))
-            .toList();
-        broadcasts = (data['broadcasts'] as List? ?? [])
-            .map((e) => AdminBroadcast.fromJson(e as Map<String, dynamic>))
-            .toList();
-        reports = (data['reports'] as List? ?? [])
-            .map((e) => Report.fromJson(e as Map<String, dynamic>))
-            .toList();
-        featureRequests = (data['featureRequests'] as List? ?? [])
-            .map((e) => FeatureRequest.fromJson(e as Map<String, dynamic>))
-            .toList();
-        activityLog = (data['activityLog'] as List? ?? [])
-            .map((e) => ActivityLogEntry.fromJson(e as Map<String, dynamic>))
-            .toList();
-        scheduledMessages = (data['scheduledMessages'] as List? ?? [])
-            .map((e) => ScheduledMessage.fromJson(e as Map<String, dynamic>))
-            .toList();
-        inviteCodes = (data['inviteCodes'] as List? ?? [])
-            .map((e) => InviteCode.fromJson(e as Map<String, dynamic>))
-            .toList();
-        polls = (data['polls'] as List? ?? [])
-            .map((e) => Poll.fromJson(e as Map<String, dynamic>))
-            .toList();
-        badgeDefs = (data['badgeDefs'] as List? ?? [])
-            .map((e) => BadgeDef.fromJson(e as Map<String, dynamic>))
-            .toList();
-        forcedMessages = (data['forcedMessages'] as List? ?? [])
-            .map((e) => ForcedMessage.fromJson(e as Map<String, dynamic>))
-            .toList();
-        statuses = (data['statuses'] as List? ?? [])
-            .map((e) => StatusPost.fromJson(e as Map<String, dynamic>))
-            .toList();
-        rewards = (data['rewards'] as List? ?? [])
-            .map((e) => Reward.fromJson(e as Map<String, dynamic>))
-            .toList();
-        pointsLog = (data['pointsLog'] as List? ?? [])
-            .map((e) => PointsEntry.fromJson(e as Map<String, dynamic>))
-            .toList();
-        pointsPerMessage = data['pointsPerMessage'] as int? ?? 1;
-        pointsDailyLogin = data['pointsDailyLogin'] as int? ?? 5;
-        pointsPerGroup = data['pointsPerGroup'] as int? ?? 10;
-        pointsPerBadge = data['pointsPerBadge'] as int? ?? 20;
-        pointsMessageDailyCap = data['pointsMessageDailyCap'] as int? ?? 50;
-        userThemeColorValue = data['userThemeColorValue'] as int?;
-        bubbleRounded = data['bubbleRounded'] as bool? ?? true;
-        rolePermissions =
-            (data['rolePermissions'] as Map<String, dynamic>? ?? {})
-                .map((role, perms) => MapEntry(
-                      role,
-                      (perms as Map<String, dynamic>)
-                          .map((k, v) => MapEntry(k, v as bool)),
-                    ));
-        if (rolePermissions.isEmpty) {
-          rolePermissions = Permissions.defaults();
-        }
-        // دمج أي صلاحيات جديدة من الافتراضي (نسخ محفوظة قديمة
-        // ممكن تكون ناقصة صلاحية اتضافت بعدين) — من غير ما
-        // نغيّر قيمة متعمدة (putIfAbsent بس للناقص).
-        final freshPerms = Permissions.defaults();
-        for (final role in freshPerms.keys) {
-          rolePermissions.putIfAbsent(role, () => {});
-          for (final entry in freshPerms[role]!.entries) {
-            rolePermissions[role]!.putIfAbsent(entry.key, () => entry.value);
-          }
-        }
-        hasJoined = data['hasJoined'] as bool? ?? true;
-        inviteRequired = data['inviteRequired'] as bool? ?? true;
-        darkMode = data['darkMode'] as bool? ?? false;
-        notificationsEnabled = data['notificationsEnabled'] as bool? ?? true;
-        notificationPermissionAsked =
-            data['notificationPermissionAsked'] as bool? ?? false;
-        browserNotificationsEnabled =
-            data['browserNotificationsEnabled'] as bool? ?? false;
-        adminNotificationsOff = data['adminNotificationsOff'] as bool? ?? false;
-        accountPassword = data['accountPassword'] as String? ?? '1234';
-        appName = data['appName'] as String? ?? 'شات';
-        welcomeMessage = data['welcomeMessage'] as String? ??
-            'أهلاً بيك في شات 👋 ابعت رسالة وابدأ المحادثة!';
-        primaryColorValue = data['primaryColorValue'] as int? ?? 0xFF00796B;
-        appLogoBase64 = data['appLogoBase64'] as String?;
-        maintenanceMode = data['maintenanceMode'] as bool? ?? false;
-        maintenanceMessage = data['maintenanceMessage'] as String? ??
-            'التطبيق تحت الصيانة حالياً — هنرجع قريب إن شاء الله.';
-        maintenanceReturnAt = data['maintenanceReturnAt'] == null
-            ? null
-            : DateTime.parse(data['maintenanceReturnAt'] as String);
-        scheduledMaintenanceStart = data['scheduledMaintenanceStart'] == null
-            ? null
-            : DateTime.parse(data['scheduledMaintenanceStart'] as String);
-        scheduledMaintenanceEnd = data['scheduledMaintenanceEnd'] == null
-            ? null
-            : DateTime.parse(data['scheduledMaintenanceEnd'] as String);
-        deviceId = data['deviceId'] as String? ?? '';
-        if (deviceId.isEmpty) {
-          // أول مرة: توليد معرّف جهاز محلي ويتحفظ (للحظر الشامل).
-          deviceId = 'dev_${DateTime.now().millisecondsSinceEpoch}';
-        }
-        deviceBans = (data['deviceBans'] as List? ?? [])
-            .map((e) => DeviceBan.fromJson(e as Map<String, dynamic>))
-            .toList();
-        // ترحيل من النظام القديم (علامة واحدة): لو كان الجهاز محظور
-        // بالنظام القديم، حوّله لقيد في قائمة الأجهزة المحظورة.
-        if (data['deviceBanned'] == true && deviceBans.isEmpty) {
-          final oldUntil = data['deviceBanUntil'] == null
-              ? null
-              : DateTime.parse(data['deviceBanUntil'] as String);
-          deviceBans.add(DeviceBan(
-            id: 'db_legacy',
-            deviceId: deviceId,
-            reason: data['deviceBanReason'] as String? ??
-                'حظر جهاز من إدارة التطبيق',
-            bannedUntil: oldUntil,
-          ));
-        }
-        maxMessagesPerMinute = data['maxMessagesPerMinute'] as int? ?? 10;
-        blockLinks = data['blockLinks'] as bool? ?? true;
-        blockDuplicates = data['blockDuplicates'] as bool? ?? true;
-        blockedWords = (data['blockedWords'] as List? ?? []).cast<String>();
-        adminPassword = data['adminPassword'] as String? ??
-            AppConstants.defaultAdminPassword;
-        globalFeatures =
-            (data['globalFeatures'] as Map<String, dynamic>? ?? {}).map(
-          (k, v) => MapEntry(k, v as bool),
-        );
-        currentUserId = data['currentUserId'] as String? ?? '';
-        sessionUserId = data['sessionUserId'] as String?;
-        lastLoginAt = data['lastLoginAt'] == null
-            ? null
-            : DateTime.parse(data['lastLoginAt'] as String);
-        oneTimeAdminCodes =
-            (data['oneTimeAdminCodes'] as List? ?? []).cast<String>();
-        accessGrants = (data['accessGrants'] as List? ?? [])
-            .map((e) => AdminAccessGrant.fromJson(e as Map<String, dynamic>))
-            .toList();
-        activeGrantId = data['activeGrantId'] as String?;
-        rememberMe = data['rememberMe'] as bool? ?? true;
-        // الجلسة المحفوظة: لو "تذكرني" مفعّلة وفيه جلسة، نرجّع المستخدم ليها.
-        if (rememberMe &&
-            sessionUserId != null &&
-            users.any((u) => u.id == sessionUserId)) {
-          currentUserId = sessionUserId!;
-        }
-        // فتح التطبيق = نشاط: المستخدم اللي داخل يبان "متصل الآن"
-        // وآخر ظهوره بيتحدث لدلوقتي.
-        if (hasSession) {
-          _touchActivity();
-          await _save();
-        }
-      } catch (_) {
-        _seedDemo(); // لو البيانات المحفوظة باظت، نرجع للتجريبي
+  /// تعبئة كل حقول المخزن من خريطة JSON (نفس شكل _save) — مستخدمة
+  /// من التحميل المحلي ومن التحميل السحابي ومن الدمج، فالمصدرين
+  /// متطابقين. touch=false بتمنع لمس النشاط والحفظ (لما الدمج
+  /// السحابي يعيد التعبئة — الكاش بيتحدث صراحة بعدها).
+  Future<void> _loadFromMap(
+    Map<String, dynamic> data, {
+    bool touch = true,
+  }) async {
+    users = (data['users'] as List)
+        .map((e) => ChatUser.fromJson(e as Map<String, dynamic>))
+        .toList();
+    conversations = (data['conversations'] as List)
+        .map((e) => Conversation.fromJson(e as Map<String, dynamic>))
+        .toList();
+
+    tickets = (data['tickets'] as List)
+        .map((e) => SupportTicket.fromJson(e as Map<String, dynamic>))
+        .toList();
+    notifications = (data['notifications'] as List)
+        .map((e) => AppNotification.fromJson(e as Map<String, dynamic>))
+        .toList();
+    banRecords = (data['banRecords'] as List? ?? [])
+        .map((e) => BanRecord.fromJson(e as Map<String, dynamic>))
+        .toList();
+    pairBlocks = (data['pairBlocks'] as List? ?? [])
+        .map((e) => PairBlock.fromJson(e as Map<String, dynamic>))
+        .toList();
+    globalBannedIds =
+        (data['globalBannedIds'] as List? ?? []).cast<String>();
+    chatRequests = (data['chatRequests'] as List? ?? [])
+        .map((e) => ChatRequest.fromJson(e as Map<String, dynamic>))
+        .toList();
+    nameChangeHistory = (data['nameChangeHistory'] as List? ?? [])
+        .map((e) => NameChangeRecord.fromJson(e as Map<String, dynamic>))
+        .toList();
+    notices = (data['notices'] as List? ?? [])
+        .map((e) => AdminNotice.fromJson(e as Map<String, dynamic>))
+        .toList();
+    broadcasts = (data['broadcasts'] as List? ?? [])
+        .map((e) => AdminBroadcast.fromJson(e as Map<String, dynamic>))
+        .toList();
+    reports = (data['reports'] as List? ?? [])
+        .map((e) => Report.fromJson(e as Map<String, dynamic>))
+        .toList();
+    featureRequests = (data['featureRequests'] as List? ?? [])
+        .map((e) => FeatureRequest.fromJson(e as Map<String, dynamic>))
+        .toList();
+    activityLog = (data['activityLog'] as List? ?? [])
+        .map((e) => ActivityLogEntry.fromJson(e as Map<String, dynamic>))
+        .toList();
+    scheduledMessages = (data['scheduledMessages'] as List? ?? [])
+        .map((e) => ScheduledMessage.fromJson(e as Map<String, dynamic>))
+        .toList();
+    inviteCodes = (data['inviteCodes'] as List? ?? [])
+        .map((e) => InviteCode.fromJson(e as Map<String, dynamic>))
+        .toList();
+    polls = (data['polls'] as List? ?? [])
+        .map((e) => Poll.fromJson(e as Map<String, dynamic>))
+        .toList();
+    badgeDefs = (data['badgeDefs'] as List? ?? [])
+        .map((e) => BadgeDef.fromJson(e as Map<String, dynamic>))
+        .toList();
+    forcedMessages = (data['forcedMessages'] as List? ?? [])
+        .map((e) => ForcedMessage.fromJson(e as Map<String, dynamic>))
+        .toList();
+    statuses = (data['statuses'] as List? ?? [])
+        .map((e) => StatusPost.fromJson(e as Map<String, dynamic>))
+        .toList();
+    rewards = (data['rewards'] as List? ?? [])
+        .map((e) => Reward.fromJson(e as Map<String, dynamic>))
+        .toList();
+    pointsLog = (data['pointsLog'] as List? ?? [])
+        .map((e) => PointsEntry.fromJson(e as Map<String, dynamic>))
+        .toList();
+    pointsPerMessage = data['pointsPerMessage'] as int? ?? 1;
+    pointsDailyLogin = data['pointsDailyLogin'] as int? ?? 5;
+    pointsPerGroup = data['pointsPerGroup'] as int? ?? 10;
+    pointsPerBadge = data['pointsPerBadge'] as int? ?? 20;
+    pointsMessageDailyCap = data['pointsMessageDailyCap'] as int? ?? 50;
+    userThemeColorValue = data['userThemeColorValue'] as int?;
+    bubbleRounded = data['bubbleRounded'] as bool? ?? true;
+    rolePermissions =
+        (data['rolePermissions'] as Map<String, dynamic>? ?? {})
+            .map((role, perms) => MapEntry(
+                  role,
+                  (perms as Map<String, dynamic>)
+                      .map((k, v) => MapEntry(k, v as bool)),
+                ));
+    if (rolePermissions.isEmpty) {
+      rolePermissions = Permissions.defaults();
+    }
+    // دمج أي صلاحيات جديدة من الافتراضي (نسخ محفوظة قديمة
+    // ممكن تكون ناقصة صلاحية اتضافت بعدين) — من غير ما
+    // نغيّر قيمة متعمدة (putIfAbsent بس للناقص).
+    final freshPerms = Permissions.defaults();
+    for (final role in freshPerms.keys) {
+      rolePermissions.putIfAbsent(role, () => {});
+      for (final entry in freshPerms[role]!.entries) {
+        rolePermissions[role]!.putIfAbsent(entry.key, () => entry.value);
       }
     }
+    hasJoined = data['hasJoined'] as bool? ?? true;
+    // الافتراضي false لنفس السبب: تحميل ناقص مايقفلش التسجيل.
+    inviteRequired = data['inviteRequired'] as bool? ?? false;
+    darkMode = data['darkMode'] as bool? ?? false;
+    notificationsEnabled = data['notificationsEnabled'] as bool? ?? true;
+    notificationPermissionAsked =
+        data['notificationPermissionAsked'] as bool? ?? false;
+    browserNotificationsEnabled =
+        data['browserNotificationsEnabled'] as bool? ?? false;
+    adminNotificationsOff = data['adminNotificationsOff'] as bool? ?? false;
+    accountPassword = data['accountPassword'] as String? ?? '1234';
+    appName = data['appName'] as String? ?? 'شات';
+    welcomeMessage = data['welcomeMessage'] as String? ??
+        'أهلاً بيك في شات 👋 ابعت رسالة وابدأ المحادثة!';
+    primaryColorValue = data['primaryColorValue'] as int? ?? 0xFF00796B;
+    appLogoBase64 = data['appLogoBase64'] as String?;
+    maintenanceMode = data['maintenanceMode'] as bool? ?? false;
+    maintenanceMessage = data['maintenanceMessage'] as String? ??
+        'التطبيق تحت الصيانة حالياً — هنرجع قريب إن شاء الله.';
+    maintenanceReturnAt = data['maintenanceReturnAt'] == null
+        ? null
+        : DateTime.parse(data['maintenanceReturnAt'] as String);
+    scheduledMaintenanceStart = data['scheduledMaintenanceStart'] == null
+        ? null
+        : DateTime.parse(data['scheduledMaintenanceStart'] as String);
+    scheduledMaintenanceEnd = data['scheduledMaintenanceEnd'] == null
+        ? null
+        : DateTime.parse(data['scheduledMaintenanceEnd'] as String);
+    deviceId = data['deviceId'] as String? ?? '';
+    if (deviceId.isEmpty) {
+      // أول مرة: توليد معرّف جهاز محلي ويتحفظ (للحظر الشامل).
+      deviceId = 'dev_${DateTime.now().millisecondsSinceEpoch}';
+    }
+    deviceBans = (data['deviceBans'] as List? ?? [])
+        .map((e) => DeviceBan.fromJson(e as Map<String, dynamic>))
+        .toList();
+    // ترحيل من النظام القديم (علامة واحدة): لو كان الجهاز محظور
+    // بالنظام القديم، حوّله لقيد في قائمة الأجهزة المحظورة.
+    if (data['deviceBanned'] == true && deviceBans.isEmpty) {
+      final oldUntil = data['deviceBanUntil'] == null
+          ? null
+          : DateTime.parse(data['deviceBanUntil'] as String);
+      deviceBans.add(DeviceBan(
+        id: 'db_legacy',
+        deviceId: deviceId,
+        reason: data['deviceBanReason'] as String? ??
+            'حظر جهاز من إدارة التطبيق',
+        bannedUntil: oldUntil,
+      ));
+    }
+    maxMessagesPerMinute = data['maxMessagesPerMinute'] as int? ?? 10;
+    blockLinks = data['blockLinks'] as bool? ?? true;
+    blockDuplicates = data['blockDuplicates'] as bool? ?? true;
+    blockedWords = (data['blockedWords'] as List? ?? []).cast<String>();
+    adminPassword = data['adminPassword'] as String? ??
+        AppConstants.defaultAdminPassword;
+    globalFeatures =
+        (data['globalFeatures'] as Map<String, dynamic>? ?? {}).map(
+      (k, v) => MapEntry(k, v as bool),
+    );
+    currentUserId = data['currentUserId'] as String? ?? '';
+    sessionUserId = data['sessionUserId'] as String?;
+    lastLoginAt = data['lastLoginAt'] == null
+        ? null
+        : DateTime.parse(data['lastLoginAt'] as String);
+    oneTimeAdminCodes =
+        (data['oneTimeAdminCodes'] as List? ?? []).cast<String>();
+    accessGrants = (data['accessGrants'] as List? ?? [])
+        .map((e) => AdminAccessGrant.fromJson(e as Map<String, dynamic>))
+        .toList();
+    activeGrantId = data['activeGrantId'] as String?;
+    rememberMe = data['rememberMe'] as bool? ?? true;
+    // الجلسة المحفوظة: لو "تذكرني" مفعّلة وفيه جلسة، نرجّع المستخدم ليها.
+    if (rememberMe &&
+        sessionUserId != null &&
+        users.any((u) => u.id == sessionUserId)) {
+      currentUserId = sessionUserId!;
+    }
+    // فتح التطبيق = نشاط: المستخدم اللي داخل يبان "متصل الآن"
+    // وآخر ظهوره بيتحدث لدلوقتي.
+    if (touch && hasSession) {
+      _touchActivity();
+      await _save();
+    }
+  }
+
+
+  /// تحميل كل بيانات التطبيق عند التشغيل — السحابة أولاً (Firestore)
+  /// لو متاحة، وبعدين الكاش المحلي، ولو أول مرة خالص بيانات تجريبية
+  /// بتترفع للسحابة فوراً. بعد التحميل: بصمة جهاز حقيقية، واستماع
+  /// لحظي للتغييرات من الأجهزة التانية، وبعدين فك الحظر المنتهي
+  /// ومكافأة الدخول اليومي والمؤقت الدوري.
+  Future<void> load() async {
+    // الكاش المحلي بيتقري الأول عشان مفاتيحه المحلية (الجلسة
+    // والتفضيلات) تتحفظ وتتركّب فوق نسخة السحابة بعدين.
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(AppConstants.storageKey);
+    Map<String, dynamic>? localCache;
+    if (raw != null) {
+      try {
+        localCache = jsonDecode(raw) as Map<String, dynamic>;
+      } catch (_) {
+        localCache = null;
+      }
+    }
+    Map<String, dynamic>? cloudData;
+    var skipCloudPush = false;
+    if (CloudSync.enabled) {
+      cloudData = await CloudSync.loadSnapshot();
+    }
+    if (cloudData != null) {
+      try {
+        // الأساس للـ diff والـ merge لازم يتسجّل قبل التعبئة،
+        // لأن التعبئة نفسها ممكن تحفظ (لمس النشاط).
+        _lastCloudJson = _stripLocalKeys(cloudData);
+        await _loadFromMap(_withLocalKeys(cloudData, localCache));
+        // حدّث الكاش المحلي بالنسخة السحابية (للأوفلاين).
+        await _saveLocal();
+      } catch (_) {
+        // نسخة سحابية بايظة: كمّل محلي من غير ما ترفع فوقها.
+        cloudData = null;
+        skipCloudPush = true;
+      }
+    }
+    if (cloudData == null) {
+      if (localCache == null) {
+        if (demoSeed) {
+          _seedDemo();
+        } else {
+          _seedInitial();
+        }
+      } else {
+        try {
+          await _loadFromMap(localCache);
+        } catch (_) {
+          // لو البيانات المحفوظة باظت، نرجع للحالة الأولية.
+          if (demoSeed) {
+            _seedDemo();
+          } else {
+            _seedInitial();
+          }
+        }
+      }
+      // ارفع الحالة المحلية للسحابة (أول مزامنة / بذرة) — بس لما
+      // يكون فيه مستخدم حقيقي (مش مجهول): البذرة المجهولة
+      // بتتكتب من غير أدوار فبتترفض مجموعات الطاقم، والنسخة
+      // الناقصة دي بتمنع دخول الأجهزة التانية (مفيش باسوردات).
+      // الرفع بيتأجل لأول دخول حقيقي (الـ save اللي بعده بيرفعه كاملاً).
+      final currentUser = FirebaseBackend.currentUserOrNull;
+      final isRealUser =
+          currentUser != null && !currentUser.isAnonymous;
+      if (CloudSync.enabled && !skipCloudPush && isRealUser) {
+        await _pushToCloud();
+      }
+    }
+    // بصمة جهاز حقيقية (بدل المولّدة محلياً) لما السحابة شغالة،
+    // مع استماع لحظي للتغييرات من الأجهزة التانية.
+    if (CloudSync.enabled) {
+      deviceId = await FirebaseBackend.deviceFingerprint();
+      _restartListeners();
+    }
+
     _expireBans(); // فك الحظر المؤقت اللي مدته خلصت
     _expireDeviceBan(); // فك حظر الجهاز المؤقت اللي مدته خلصت
     _purgeExpiredMessages(DateTime.now()); // مسح الرسائل المؤقتة المنتهية
@@ -583,11 +678,99 @@ class ChatStore extends ChangeNotifier {
     rememberMe = true;
   }
 
+  /// البذرة الحقيقية: الحالة الأولية للتطبيق من غير أي بيانات وهمية.
+  /// المالك (محمود) بس هو المستخدم الموجود، والشات العالمي فاضي،
+  /// وأي حساب تاني بيتعمل من شاشة التسجيل. كتالوج الشارات والمكافآت
+  /// وقواعد النقاط والأذونات إعدادات حقيقية فبتتزرع عادي.
+  void _seedInitial() {
+    if (deviceId.isEmpty) {
+      deviceId = 'dev_${DateTime.now().millisecondsSinceEpoch}';
+    }
+    users = [ownerUser()];
+    conversations = [
+      Conversation(
+        id: 'c_global',
+        title: 'الشات العالمي 🌍',
+        memberIds: [AppConstants.meId],
+        isGroup: true,
+        isGlobal: true,
+        messages: [],
+      ),
+    ];
+    tickets = [];
+    notifications = [];
+    banRecords = [];
+    pairBlocks = [];
+    globalBannedIds = [];
+    chatRequests = [];
+    nameChangeHistory = [];
+    oneTimeAdminCodes = [];
+    accessGrants = [];
+    activeGrantId = null;
+    notices = [];
+    broadcasts = [];
+    reports = [];
+    featureRequests = [];
+    activityLog = [
+      ActivityLogEntry(
+        id: 'log0',
+        actorId: AppConstants.meId,
+        actorName: 'محمود',
+        action: 'إنشاء التطبيق',
+        details: 'تم إنشاء التطبيق — أهلاً بيك يا محمود 👋',
+        time: DateTime.now(),
+      ),
+    ];
+    scheduledMessages = [];
+    inviteCodes = [];
+    polls = [];
+    badgeDefs = demoBadgeDefs();
+    forcedMessages = [];
+    deviceBans = [];
+    rewards = demoRewards();
+    pointsLog = [];
+    pointsPerMessage = 1;
+    pointsDailyLogin = 5;
+    pointsPerGroup = 10;
+    pointsPerBadge = 20;
+    pointsMessageDailyCap = 50;
+    statuses = [];
+    userThemeColorValue = null;
+    bubbleRounded = true;
+    rolePermissions = Permissions.defaults();
+    hasJoined = true;
+    // التسجيل مفتوح لأي حد — الأدمن يقدر يشترط كود دعوة من اللوحة.
+    inviteRequired = false;
+    darkMode = false;
+    notificationsEnabled = true;
+    adminNotificationsOff = false;
+    accountPassword = 'admin123';
+    appName = 'شات';
+    welcomeMessage = 'أهلاً بيك في شات 👋 ابعت رسالة وابدأ المحادثة!';
+    primaryColorValue = 0xFF00796B;
+    appLogoBase64 = null;
+    maintenanceMode = false;
+    maintenanceMessage = 'التطبيق تحت الصيانة حالياً — هنرجع قريب إن شاء الله.';
+    maxMessagesPerMinute = 10;
+    blockLinks = true;
+    blockDuplicates = true;
+    blockedWords = ['كلمة-سيئة'];
+    adminPassword = AppConstants.defaultAdminPassword;
+    globalFeatures = {
+      AppConstants.featureImages: true,
+      AppConstants.featureGroups: true,
+      AppConstants.featureVoice: true,
+    };
+    currentUserId = '';
+    sessionUserId = null;
+    rememberMe = true;
+  }
+
 /// حفظ كل الحالة في SharedPreferences — JSON واحد كبير
 /// تحت مفتاح التخزين (chat_app_data_v1).
-  Future<void> _save() async {
-    final prefs = await SharedPreferences.getInstance();
-    final data = {
+  /// بناء خريطة JSON الكاملة للحالة (نفس اللي بتتحفظ محلياً).
+  Map<String, dynamic> _buildSaveJson() {
+    return {
       'users': users.map((u) => u.toJson()).toList(),
       'conversations': conversations.map((c) => c.toJson()).toList(),
       'tickets': tickets.map((t) => t.toJson()).toList(),
@@ -651,8 +834,184 @@ class ChatStore extends ChangeNotifier {
       'activeGrantId': activeGrantId,
       'rememberMe': rememberMe,
     };
-    await prefs.setString(AppConstants.storageKey, jsonEncode(data));
   }
+
+  /// حفظ نسخة الكاش المحلي بس (من غير سحابة).
+  Future<void> _saveLocal() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      AppConstants.storageKey,
+      jsonEncode(_buildSaveJson()),
+    );
+  }
+
+  /// خريطة الحالة من غير المفاتيح المحلية — دي اللي بتتقارن مع السحابة.
+  Map<String, dynamic> _toCloudJson() {
+    final data = _buildSaveJson();
+    for (final key in CloudSync.localOnlyKeys) {
+      data.remove(key);
+    }
+    // باسوردات المستخدمين عمرها ما تطلع السحابة (عند Firebase Auth).
+    final usersJson = (data['users'] as List?) ?? [];
+    data['users'] = usersJson.map((u) {
+      final m = Map<String, dynamic>.from(u as Map<String, dynamic>);
+      m.remove('password');
+      return m;
+    }).toList();
+    return data;
+  }
+
+  /// نسخة من خريطة من غير المفاتيح المحلية (لأساس الـ diff والـ merge).
+  Map<String, dynamic> _stripLocalKeys(Map<String, dynamic> data) {
+    final copy = Map<String, dynamic>.from(data);
+    for (final key in CloudSync.localOnlyKeys) {
+      copy.remove(key);
+    }
+    return copy;
+  }
+
+  /// تركيب المفاتيح المحلية (الجلسة والتفضيلات) من الكاش المحلي
+  /// فوق نسخة سحابية — السحابة مفيهاش المفاتيح دي أصلاً.
+  Map<String, dynamic> _withLocalKeys(
+    Map<String, dynamic> cloud,
+    Map<String, dynamic>? localCache,
+  ) {
+    if (localCache == null) return cloud;
+    final merged = Map<String, dynamic>.from(cloud);
+    for (final key in CloudSync.localOnlyKeys) {
+      if (localCache.containsKey(key)) merged[key] = localCache[key];
+    }
+    return merged;
+  }
+
+  /// حفظ كل الحالة في SharedPreferences — JSON واحد كبير
+  /// تحت مفتاح التخزين (chat_app_data_v1) — وبعدها مزامنة
+  /// الفرق للسحابة (debounced) لو Firebase شغال.
+  Future<void> _save() async {
+    await _saveLocal();
+    _scheduleCloudPush();
+  }
+
+  /// جدولة رفع الفرق للسحابة (debounce نص ثانية) — الحفظات المتتالية
+  /// بتتجمع في رفع واحد.
+  void _scheduleCloudPush() {
+    if (!CloudSync.enabled) return;
+    _cloudPushTimer?.cancel();
+    _cloudPushTimer = Timer(const Duration(milliseconds: 500), () {
+      unawaited(_pushToCloud());
+    });
+  }
+
+  /// رفع الفرق الحالي للسحابة وتحديث الأساس.
+  Future<void> _pushToCloud() async {
+    if (!CloudSync.enabled) return;
+    // هوية الكاتب (الدور الحقيقي مش دور جلسة التصريح) — عشان
+    // الرفع يتخطى الكتابات الممنوعة عليه بدل ما تبوّظ الدفعة.
+    ChatUser? current;
+    for (final u in users) {
+      if (u.id == currentUserId) {
+        current = u;
+        break;
+      }
+    }
+    CloudSync.writerUserId = current?.id;
+    final role = current?.role ?? UserRole.user;
+    CloudSync.writerIsStaff = role != UserRole.user;
+    CloudSync.writerIsAdmin =
+        role == UserRole.admin || role == UserRole.superAdmin;
+    CloudSync.writerIsSuperAdmin = role == UserRole.superAdmin;
+    final data = _toCloudJson();
+    // الأساس بيتحدّث بس لو الرفع نجح — لو فشل، الفرق هيترفع
+    // تاني في أقرب حفظ (من غير ما يضيع).
+    final ok = await CloudSync.pushDiff(_lastCloudJson, data);
+    if (ok) _lastCloudJson = data;
+  }
+
+  /// تغيير وصل من جهاز تاني: إعادة قراءة السحابة ودمجها.
+  Future<void> _onRemoteChange() async {
+    if (!CloudSync.enabled) return;
+    // القاعدة لازم تتاخد لحظة بدء القراءة — مش لحظة الدمج:
+    // push محلي ممكن يحدّث _lastCloudJson أثناء القراءة،
+    // ولو الدمج قارن بالقاعدة الجديدة هيفتكر إن مفيش تغيير
+    // محلي وياخد نسخة سحابية قديمة (لسه من غير الرسالة اللي
+    // اتبعتت) فيمسحها من الشاشة.
+    final baseAtRead = _lastCloudJson ?? {};
+    final remote = await CloudSync.loadSnapshot();
+    if (remote == null) return;
+    await _mergeRemote(remote, baseAtRead);
+    notifyListeners();
+  }
+
+  /// دمج نسخة سحابية جديدة (three-way): كل كيان اتعدّل محلياً
+  /// من آخر مزامنة بيفضل محلي (وهيترفع في أقرب حفظ)، والباقي
+  /// بياخد النسخة السحابية — فالحذف من جهاز تاني بيوصل،
+  /// والتعديل المحلي مش بيضيع.
+  Future<void> _mergeRemote(
+    Map<String, dynamic> remote, [
+    Map<String, dynamic>? baseOverride,
+  ]) async {
+    final base = baseOverride ?? _lastCloudJson ?? {};
+    final local = _toCloudJson();
+    final merged = Map<String, dynamic>.from(remote);
+    for (final key in CloudSync.listCollections.keys) {
+      final baseList = (base[key] as List?) ?? [];
+      final localList = (local[key] as List?) ?? [];
+      final remoteList = (remote[key] as List?) ?? [];
+      final baseById = {for (final e in baseList) _cloudEntityId(e): e};
+      final localById = {for (final e in localList) _cloudEntityId(e): e};
+      final remoteById = {for (final e in remoteList) _cloudEntityId(e): e};
+      final out = <dynamic>[];
+      for (final e in remoteList) {
+        final id = _cloudEntityId(e);
+        final b = baseById[id];
+        final l = localById[id];
+        if (l != null && b != null && jsonEncode(l) != jsonEncode(b)) {
+          out.add(l); // اتعدّل محلياً — يفضل محلي
+        } else {
+          out.add(e); // نسخة السحابة (أو جديد من السحابة)
+        }
+      }
+      for (final e in localList) {
+        final id = _cloudEntityId(e);
+        if (!remoteById.containsKey(id)) out.add(e); // جديد محلي لسه ما اترفعش
+      }
+      merged[key] = out;
+    }
+    for (final key in CloudSync.settingsKeys) {
+      final b = base[key];
+      final l = local[key];
+      if (l != null && b != null && jsonEncode(l) != jsonEncode(b)) {
+        merged[key] = l; // إعداد اتعدّل محلياً — يفضل محلي
+      }
+      // غير كده: قيمة السحابة (موجودة في remote أصلاً).
+    }
+    if (remote.containsKey('oneTimeAdminCodes')) {
+      final b = base['oneTimeAdminCodes'];
+      final l = local['oneTimeAdminCodes'];
+      if (l != null && b != null && jsonEncode(l) != jsonEncode(b)) {
+        merged['oneTimeAdminCodes'] = l;
+      }
+    }
+    // المفاتيح المحلية (الجلسة والتفضيلات) مش موجودة في السحابة
+    // أصلاً — لازم تتركّب من الحالة الحالية قبل التعبئة،
+    // وإلا الدمج بيمسح الجلسة ويرجّع التطبيق لشاشة الترحيب
+    // بعد كل تغيير يوصل من جهاز تاني.
+    final current = _buildSaveJson();
+    for (final key in CloudSync.localOnlyKeys) {
+      if (current.containsKey(key)) merged[key] = current[key];
+    }
+    await _loadFromMap(merged, touch: false);
+    await _saveLocal();
+    // لو محادثة جديدة وصلت من جهاز تاني، اشترك في رسايلها.
+    _restartListeners();
+  }
+
+  /// معرّف الكيان من الـ JSON (id ← code ← deviceId).
+  String _cloudEntityId(dynamic entity) {
+    final map = entity as Map<String, dynamic>;
+    return (map['id'] ?? map['code'] ?? map['deviceId'] ?? '').toString();
+  }
+
 
 /// حفظ + إشعار الواجهة إن الحالة اتغيرت (notifyListeners)
 /// عشان كل الشاشات تعيد الرسم — دي اللي بتتنده بعد أي تعديل.
@@ -1092,6 +1451,7 @@ class ChatStore extends ChangeNotifier {
     // إنشاء مجموعة = نقاط.
     _awardPoints(currentUserId, pointsPerGroup, 'إنشاء مجموعة 👥');
     await _saveAndNotify();
+    _restartListeners();
     return conv;
   }
 
@@ -3648,7 +4008,7 @@ class ChatStore extends ChangeNotifier {
       id: 'u_${DateTime.now().millisecondsSinceEpoch}',
       name: name.trim(),
       username: 'user_${DateTime.now().millisecondsSinceEpoch % 100000}',
-      password: '1234',
+      password: CloudSync.enabled ? '123456' : '1234',
       role: UserRole.user,
       isOnline: true,
       lastSeenAt: DateTime.now(),
@@ -4160,8 +4520,17 @@ class ChatStore extends ChangeNotifier {
   Future<bool> changeAccountPassword(
       String oldPassword, String newPassword) async {
     if (oldPassword != accountPassword) return false;
-    if (newPassword.trim().length < 4) return false;
+    final minLength = CloudSync.enabled ? 6 : 4;
+    if (newPassword.trim().length < minLength) return false;
+    if (CloudSync.enabled) {
+      // الباسورد الحقيقي عند Firebase Auth — لازم يتغيّر هناك
+      // كمان، ولو رفض (محتاج دخول حديث) بنرجع false.
+      final ok = await FirebaseBackend.changePassword(newPassword.trim());
+      if (!ok) return false;
+    }
     accountPassword = newPassword.trim();
+    // مزامنة الباسورد المحلي للمستخدم (كان بيتساب قديم — خلل قديم).
+    if (hasSession) me.password = newPassword.trim();
     await _saveAndNotify();
     return true;
   }
@@ -4268,11 +4637,11 @@ class ChatStore extends ChangeNotifier {
     await _saveAndNotify();
   }
 
-  /// مسح كل البيانات والرجوع للبيانات التجريبية (الأدمن الرئيسي بس).
+  /// مسح كل البيانات والرجوع للحالة الأولية (الأدمن الرئيسي بس).
   Future<void> clearAllData() async {
     if (me.role != UserRole.superAdmin) return;
-    _seedDemo();
-    _logActivity('مسح كل البيانات', 'رجوع للبيانات التجريبية');
+    _seedInitial();
+    _logActivity('مسح كل البيانات', 'رجوع للحالة الأولية');
     await _saveAndNotify();
   }
 
@@ -4744,12 +5113,16 @@ class ChatStore extends ChangeNotifier {
     if (usernameTaken(username)) {
       return 'اسم المستخدم ده مستخدم قبل كده، اختار اسم تاني';
     }
-    if (password.length < 4) {
-      return 'كلمة السر لازم 4 حروف على الأقل';
+    // Firebase Auth بيشترط 6 حروف على الأقل — والوضع المحلي 4.
+    final minPasswordLength = CloudSync.enabled ? 6 : 4;
+    if (password.length < minPasswordLength) {
+      return 'كلمة السر لازم $minPasswordLength حروف على الأقل';
     }
     if (password != confirmPassword) {
       return 'كلمتا السر مش متطابقين';
     }
+    // كود الدعوة بيتفحص قبل إنشاء حساب Auth — لو اتعمل الحساب
+    // الأول والتحقق فشل، الاسم بيتسجّل يتيم في Auth وبيتقفل للأبد.
     InviteCode? code;
     if (inviteRequired) {
       final clean = inviteCode.trim().toUpperCase();
@@ -4758,6 +5131,15 @@ class ChatStore extends ChangeNotifier {
       }
       if (code == null || !code.isUsable) {
         return 'كود الدعوة غلط أو ملغي — اطلب كود من الأدمن';
+      }
+    }
+    // السحابة: إنشاء حساب Auth الحقيقي (الباسورد بيتشفّر
+    // عند جوجل) — لو رجع null يبقى الاسم مستخدم في Auth أصلاً.
+    String? authUid;
+    if (CloudSync.enabled) {
+      authUid = await FirebaseBackend.register(username, password);
+      if (authUid == null) {
+        return 'اسم المستخدم ده مستخدم قبل كده، اختار اسم تاني';
       }
     }
     final user = ChatUser(
@@ -4787,6 +5169,11 @@ class ChatStore extends ChangeNotifier {
       ],
     );
     users.add(user);
+    // ربط حساب Auth بالمستخدم المحلي (عشان قواعد Firestore تعرف دوره).
+    if (authUid != null) {
+      await _linkAuthUid(authUid, user.id);
+      unawaited(FirebaseBackend.initMessaging(user.id));
+    }
     // أي مستخدم جديد بيتضاف للشات العالمي تلقائياً.
     for (final conv in conversations) {
       if (conv.isGlobal && !conv.memberIds.contains(user.id)) {
@@ -4830,6 +5217,7 @@ class ChatStore extends ChangeNotifier {
     );
     _logActivity('تسجيل مستخدم جديد', '${user.name} (@${user.username})');
     await _saveAndNotify();
+    await _refreshAfterAuth();
     return null;
   }
 
@@ -4847,7 +5235,14 @@ class ChatStore extends ChangeNotifier {
     for (final u in users) {
       if (u.username.toLowerCase() == clean) found = u;
     }
-    if (found == null || found.password != password) return 'wrong';
+    if (found == null) return 'wrong';
+    // السحابة: التحقق من Firebase Auth (أو ترحيل فوري، أو فحص
+    // محلي لو الشبكة واقعة) — والمحلي: الباسورد المخزّن.
+    if (CloudSync.enabled) {
+      if (!await _authCheck(username, password, found)) return 'wrong';
+    } else if (found.password != password) {
+      return 'wrong';
+    }
     if (isUserBanned(found)) {
       // المحظور يشوف شاشة "تم حظرك" بالسبب والمدة بعد محاولة الدخول.
       currentUserId = found.id;
@@ -4869,10 +5264,157 @@ class ChatStore extends ChangeNotifier {
     // سجّل بصمة الجهاز اللي دخل منه — عشان الأدمن يقدر يحظر جهازه.
     found.lastDeviceId = deviceId;
     lastLoginAt = DateTime.now();
+    if (CloudSync.enabled) {
+      await _linkAuthUid(FirebaseBackend.currentUid, found.id);
+      unawaited(FirebaseBackend.initMessaging(found.id));
+    }
     // مكافأة الدخول اليومي: مرة واحدة في اليوم.
     _claimDailyLoginBonus();
     await _saveAndNotify();
+    await _refreshAfterAuth();
     return 'ok';
+  }
+
+  /// التحقق من الباسورد عبر Firebase Auth: دخول عادي، أو ترحيل
+  /// فوري للحسابات القديمة اللي لسه ملهاش حساب Auth (لو الباسورد
+  /// المحلي مطابق بيتعمل حساب Auth دلوقتي)، أو فحص محلي لو
+  /// الشبكة واقعة والباسورد متخزّن في الكاش.
+  Future<bool> _authCheck(
+    String username,
+    String password,
+    ChatUser user,
+  ) async {
+    try {
+      final uid = await FirebaseBackend.signIn(username, password);
+      if (uid != null) return true;
+    } catch (_) {
+      // مشكلة شبكة: ارجع للفحص المحلي لو الباسورد متخزّن.
+      return user.password.isNotEmpty && user.password == password;
+    }
+    // مفيش حساب Auth لسه — ترحيل فوري لو الباسورد المحلي مطابق.
+    if (user.password.isNotEmpty && user.password == password) {
+      final created = await FirebaseBackend.register(username, password);
+      return created != null;
+    }
+    return false;
+  }
+
+  /// ربط حساب Auth (uid) بالمستخدم المحلي — عشان قواعد Firestore
+  /// تعرف دوره من الـ uid. best-effort (بيتعاد في كل دخول).
+  Future<void> _linkAuthUid(String? uid, String userId) async {
+    if (uid == null || uid.isEmpty) return;
+    try {
+      final user = users.firstWhere(
+        (u) => u.id == userId,
+        orElse: () => users.first,
+      );
+      await FirebaseBackend.setDoc('authUsers', uid, {
+        'userId': userId,
+        'username': user.username,
+        'linkedAt': DateTime.now().toIso8601String(),
+      });
+    } catch (_) {}
+  }
+
+  /// آخر مجموعة محادثات اتعمل لها اشتراك للرسايل — إعادة
+  /// الاشتراك بتتم بس لما تتغير المجموعة (محادثة جديدة اتعملت
+  /// من جهاز تاني أو من هنا)، مش مع كل تغيير واصل.
+  List<String> _listenedConversationIds = [];
+
+  /// إعادة اشتراك الاستماع الحي بمعرّفات المحادثات الحالية —
+  /// بس لو المجموعة اتغيّرت فعلاً.
+  void _restartListeners({bool force = false}) {
+    if (!CloudSync.enabled) return;
+    final ids = conversations.map((c) => c.id).toList();
+    if (!force &&
+        ids.length == _listenedConversationIds.length &&
+        ids.toSet().containsAll(_listenedConversationIds)) {
+      return;
+    }
+    _listenedConversationIds = ids;
+    CloudSync.startListeners(
+      _onRemoteChange,
+      ids,
+      _onMessageDoc,
+      _onMessageRemoved,
+    );
+    _startMessagePoll();
+  }
+
+  Timer? _messagePollTimer;
+
+  /// فحص دوري (شبكة أمان): كل 15 ثانية بيسأل السحابة عن رسايل
+  /// أجدد من آخر رسالة محلية في كل محادثة مستمع ليها — لو
+  /// الستريم الحي مات صامتاً (شبكة متقطعة مثلاً) الرسالة
+  /// توصل بالفحص. الاستعلام بوقت فمبيرجعش غير الجديد.
+  void _startMessagePoll() {
+    _messagePollTimer?.cancel();
+    _messagePollTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => unawaited(_pollNewMessages()),
+    );
+  }
+
+  Future<void> _pollNewMessages() async {
+    if (!CloudSync.enabled) return;
+    for (final convId in _listenedConversationIds) {
+      final conv =
+          conversations.where((c) => c.id == convId).firstOrNull;
+      if (conv == null || conv.messages.isEmpty) continue;
+      var last = conv.messages.first.time.toIso8601String();
+      for (final m in conv.messages) {
+        final t = m.time.toIso8601String();
+        if (t.compareTo(last) > 0) last = t;
+      }
+      final fresh = await CloudSync.pollNewMessages(convId, last);
+      for (final data in fresh) {
+        _onMessageDoc(convId, data);
+      }
+    }
+  }
+
+  /// رسالة وصلت لحظياً من السحابة (إضافة/تعديل) — بتتطبّق فوراً
+  /// على المحادثة من غير ما نستنى إعادة القراءة الكاملة.
+  /// الـ upsert بالمعرّف بيمنع التكرار (أول snapshot بيبعت
+  /// الرسايل الموجودة كلها كـ added).
+  void _onMessageDoc(String convId, Map<String, dynamic> data) {
+    final conv =
+        conversations.where((c) => c.id == convId).firstOrNull;
+    if (conv == null) return;
+    final msg = ChatMessage.fromJson(data);
+    final idx = conv.messages.indexWhere((m) => m.id == msg.id);
+    if (idx >= 0) {
+      conv.messages[idx] = msg;
+    } else {
+      conv.messages.add(msg);
+      conv.messages.sort((a, b) => a.time.compareTo(b.time));
+    }
+    _saveLocal();
+    notifyListeners();
+  }
+
+  /// رسالة اتمسحت من السحابة — بتتشال من الشاشة فوراً.
+  void _onMessageRemoved(String convId, String msgId) {
+    final conv =
+        conversations.where((c) => c.id == convId).firstOrNull;
+    if (conv == null) return;
+    conv.messages.removeWhere((m) => m.id == msgId);
+    _saveLocal();
+    notifyListeners();
+  }
+
+  /// بعد دخول ناجح: إعادة الاشتراك بالهوية الحقيقية (بدل المجهول)
+  /// وإعادة قراءة السحابة كاملة — المجموعات المقفولة للطاقم
+  /// (تذاكر/بلاغات/سجل نشاط) ما كانتش بتتقرا قبل الدخول.
+  Future<void> _refreshAfterAuth() async {
+    if (!CloudSync.enabled) return;
+    // قسري: ستريم جديد بهوية المستخدم الحقيقي — الستريم
+    // اللي اتفتح مجهولاً قبل الدخول ممكن يموت في تبديل الهوية.
+    _restartListeners(force: true);
+    // إعادة القراءة الكاملة بتتم في الخلفية من غير await —
+    // الـ snapshot (٢٤ مجموعة) بطيء، ولو الدخول استناه
+    // الواجهة بتفضل معلّقة على شاشة الدخول.
+    unawaited(_onRemoteChange());
   }
 
   /// دخول الأدمن من نفس شاشة الدخول — بحساب مسجّل مسبقاً فقط:
@@ -4890,7 +5432,12 @@ class ChatStore extends ChangeNotifier {
     for (final u in users) {
       if (u.username.toLowerCase() == clean) found = u;
     }
-    if (found == null || found.password != password) return 'wrong';
+    if (found == null) return 'wrong';
+    if (CloudSync.enabled) {
+      if (!await _authCheck(username, password, found)) return 'wrong';
+    } else if (found.password != password) {
+      return 'wrong';
+    }
     if (found.role == UserRole.user) return 'notAdmin';
     if (isUserBanned(found)) {
       currentUserId = found.id;
@@ -4908,7 +5455,12 @@ class ChatStore extends ChangeNotifier {
     found.lastSeenAt = DateTime.now();
     found.lastDeviceId = deviceId;
     lastLoginAt = DateTime.now();
+    if (CloudSync.enabled) {
+      await _linkAuthUid(FirebaseBackend.currentUid, found.id);
+      unawaited(FirebaseBackend.initMessaging(found.id));
+    }
     await _saveAndNotify();
+    await _refreshAfterAuth();
     return 'ok';
   }
 
@@ -5104,8 +5656,9 @@ class ChatStore extends ChangeNotifier {
     if (usernameTaken(username)) {
       return 'اسم المستخدم ده مستخدم قبل كده، اختار اسم تاني';
     }
-    if (password.length < 4) {
-      return 'كلمة السر لازم 4 حروف على الأقل';
+    final minPasswordLength = CloudSync.enabled ? 6 : 4;
+    if (password.length < minPasswordLength) {
+      return 'كلمة السر لازم $minPasswordLength حروف على الأقل';
     }
     final user = ChatUser(
       id: 'u_${DateTime.now().millisecondsSinceEpoch}',
@@ -5153,8 +5706,9 @@ class ChatStore extends ChangeNotifier {
     if (usernameTaken(username)) {
       return 'اسم المستخدم ده مستخدم قبل كده، اختار اسم تاني';
     }
-    if (password.length < 4) {
-      return 'كلمة السر لازم 4 حروف على الأقل';
+    final minPasswordLength = CloudSync.enabled ? 6 : 4;
+    if (password.length < minPasswordLength) {
+      return 'كلمة السر لازم $minPasswordLength حروف على الأقل';
     }
     oneTimeAdminCodes.remove(clean);
     final user = ChatUser(
@@ -5181,6 +5735,7 @@ class ChatStore extends ChangeNotifier {
     rememberMe = true;
     lastLoginAt = DateTime.now();
     await _saveAndNotify();
+    await _refreshAfterAuth();
     return null;
   }
 
@@ -5195,6 +5750,9 @@ class ChatStore extends ChangeNotifier {
     sessionUserId = null;
     activeGrantId = null;
     currentUserId = '';
+    if (CloudSync.enabled) {
+      await FirebaseBackend.signOut();
+    }
     await _save();
     notifyListeners();
   }

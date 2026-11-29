@@ -1,0 +1,54 @@
+// storage.rules — قواعد أمان Firebase Storage لتطبيق الشات.
+//  - الصور والرسائل الصوتية: أي مسجّل يقدر يرفع ويقرأ (الروابط بتتشارك
+//    جوه الشات بس، والمحادثات نفسها محكومة بقواعد Firestore).
+//  - اللوجو: الكتابة للمالك والأدمن بس، والقراءة للكل.
+//  - صور البروفايل: كل مستخدم يكتب صورته هو بس.
+// حدود الحجم: صورة 10MB، صوت 10MB، لوجو 5MB.
+
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isStaff() {
+      return signedIn() && firestore.get(
+        /databases/(default)/documents/users/$(request.auth.uid)
+      ).data.role in ['superAdmin', 'admin', 'moderator'];
+    }
+
+    function isAdmin() {
+      return signedIn() && firestore.get(
+        /databases/(default)/documents/users/$(request.auth.uid)
+      ).data.role in ['superAdmin', 'admin'];
+    }
+
+    // صور ورسائل صوتية جوه الشات.
+    match /chat/{chatId}/{fileName} {
+      allow read: if signedIn();
+      allow write: if signedIn()
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*|audio/.*');
+    }
+
+    // لوجو التطبيق — الكتابة للأدمن بس.
+    match /branding/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin()
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    // صور البروفايل — كل مستخدم صورته هو بس.
+    // صور البروفايل: كل واحد يرفع صورته بس (الربط من authUsers)
+    match /avatars/{userId}/{fileName} {
+      allow read: if signedIn();
+      allow write: if signedIn() &&
+        firestore.get(/databases/(default)/documents/authUsers/$(request.auth.uid)).data.userId == userId
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+  }
+}

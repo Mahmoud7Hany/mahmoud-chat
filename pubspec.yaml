@@ -1,11 +1,11 @@
 # pubspec.yaml — تطبيق «شات»
 # تطبيق محادثات عربي (فردي وجماعي) مع لوحة تحكم، يعمل على الويب
 # كـ PWA ويتثبّت على التليفون من قائمة المتصفح، ويشتغل على الموبايل
-# بنفس كود Flutter. كل البيانات محلية (محاكاة بدون سيرفر).
+# بنفس كود Flutter. البيانات الحقيقية على Firebase (Firestore + Auth + Storage) مع كاش محلي للأوفلاين.
 name: chat_app
-description: "تطبيق شات عربي - محادثات فردية وجماعية، خدمة عملاء، أدوار وصلاحيات، مع لوحة تحكم. يعمل دون إنترنت."
+description: "تطبيق شات عربي - محادثات فردية وجماعية، خدمة عملاء، أدوار وصلاحيات، مع لوحة تحكم. باك-إند حقيقي على Firebase."
 publish_to: 'none'
-version: 1.3.2+16
+version: 1.4.0+17
 
 environment:
   sdk: ^3.5.4
@@ -16,8 +16,22 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   cupertino_icons: ^1.0.8
-  # shared_preferences: حفظ كل بيانات الشات والإعدادات محلياً.
+  # shared_preferences: حفظ كل بيانات الشات والإعدادات محلياً
+  # (كاش أوفلاين — المصدر الحقيقي بقى Firestore).
   shared_preferences: ^2.3.2
+  # Firebase — الباك-إند الحقيقي للتطبيق:
+  # firebase_core: تهيئة Firebase.
+  # firebase_auth: تسجيل دخول حقيقي (باسورد مشفّر بدل النص العادي).
+  # cloud_firestore: قاعدة البيانات الحية (رسائل/مستخدمين/تذاكر/إشعارات).
+  # firebase_storage: رفع الصور والرسائل الصوتية واللوجو.
+  # firebase_messaging: إشعارات Push خارج التطبيق.
+  firebase_core: ^3.6.0
+  firebase_auth: ^5.3.1
+  cloud_firestore: ^5.4.4
+  firebase_storage: ^12.3.4
+  firebase_messaging: ^15.1.3
+  # device_info_plus: بصمة جهاز حقيقية للحظر الشامل (بتعيش بعد المسح).
+  device_info_plus: ^11.1.0
   # ملاحظة: لا نستخدم google_fonts إطلاقاً. الخط مضمّن محلياً
   # (assets/fonts/Cairo) حتى يعمل التطبيق دون إنترنت تماماً.
 

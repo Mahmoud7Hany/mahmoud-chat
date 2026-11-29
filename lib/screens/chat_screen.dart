@@ -49,9 +49,20 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _ephemeral = false; // الرسالة الجاية مؤقتة (تختفي بعد دقيقة)
   bool _anonymous = false; // انشر كمجهول (في الشات العالمي بس)
   String _searchQuery = ''; // بحث داخل المحادثة
+  int _lastMessageCount = 0; // عدد رسايل المحادثة المفتوحة آخر مرة اتبنت
 
   ChatStore get store => widget.store;
-  Conversation get conv => widget.conversation;
+  // المحادثة لازم تتقرأ من المتجر في كل build مش من الـ widget بس:
+  // الدمج السحابي (_loadFromMap) بيستبدل كائنات conversations بكائنات
+  // جديدة، فلو الشاشة فضلت على الكائن القديم الرسايل الحية اللي بتوصل
+  // للكائن الجديد مش هتظهر أبداً. بنرجع للكائن الأصلي بس لو المحادثة
+  // اتحذفت من المتجر.
+  Conversation get conv {
+    final fresh = store.conversations
+        .where((c) => c.id == widget.conversation.id)
+        .firstOrNull;
+    return fresh ?? widget.conversation;
+  }
 
   @override
   void initState() {
@@ -506,6 +517,20 @@ class _ChatScreenState extends State<ChatScreen> {
           if (_searchQuery.isEmpty) return true;
           return m.displayText.contains(_searchQuery);
         }).toList();
+        // رسالة جديدة وصلت للمحادثة المفتوحة (من جهاز تاني) —
+        // انزل لقاع المحادثة عشان تبان فوراً. بس لو المستخدم
+        // قريب من القاع أصلاً — اللي بيقرا رسايل قديمة فوق
+        // متتشدّش من إيده. البحث مستثنى (العدد بيتغير مع الكتابة).
+        if (_searchQuery.isEmpty && visible.length > _lastMessageCount) {
+          final nearBottom = !_scroll.hasClients ||
+              _scroll.position.pixels >=
+                  _scroll.position.maxScrollExtent - 200;
+          if (nearBottom) {
+            WidgetsBinding.instance
+                .addPostFrameCallback((_) => _scrollToBottom());
+          }
+        }
+        _lastMessageCount = visible.length;
         final otherId = conv.isGroup
             ? null
             : conv.memberIds.firstWhere(

@@ -184,12 +184,6 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
               // ملهاش أي زر قبل الدخول؛ الزرار بيظهر في الرئيسية بس
               // بعد الدخول، وللمالك والمشرف (والأدمن المعيّن) بس.
               const SizedBox(height: 4),
-              const Text(
-                'حسابات تجريبية: ahmed / 1234 — sara / 1234\n'
-                'الأدمن الرئيسي: mahmoud / admin123',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
             ],
           ),
         ),

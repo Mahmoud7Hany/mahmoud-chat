@@ -1,0 +1,234 @@
+// firestore.rules — قواعد أمان Firestore لتطبيق الشات.
+// القاعدة العامة: مفيش أي قراءة أو كتابة من غير تسجيل دخول (Auth).
+// الهوية: معرّف المستخدم المحلي (مثلاً 'ahmed') مش هو الـ uid بتاع
+// Firebase Auth — الربط بينهم في مستند authUsers/{uid} اللي التطبيق
+// بيكتبه عند كل دخول. الأدوار بتتقرا من مستند المستخدم (users/{userId} → role):
+//   - superAdmin: المالك (محمود) — كل الصلاحيات.
+//   - admin: أدمن معيّن — صلاحيات الإدارة.
+//   - moderator: مشرف — صلاحيات محدودة (رد على التذاكر والبلاغات).
+// ملاحظات:
+//  - المنطق الدقيق (مين يقدر يعمل إيه) بيتنفّذ في كود التطبيق؛
+//    القواعد دي هي خط الدفاع الأخير ضد الكتابة المباشرة على الداتا.
+//  - كلمات السر مش موجودة في Firestore أصلاً (عند Firebase Auth).
+//  - البانر الذهبي والتصاريح المؤقتة (accessGrants) محكومة من التطبيق.
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function myUid() {
+      return request.auth.uid;
+    }
+
+    // معرّف المستخدم المحلي من مستند الربط authUsers/{uid}.
+    function myUserId() {
+      return get(/databases/$(database)/documents/authUsers/$(myUid()))
+          .data.userId;
+    }
+
+    function isMe(userId) {
+      return signedIn() && myUserId() == userId;
+    }
+
+    function myRole() {
+      return get(/databases/$(database)/documents/users/$(myUserId()))
+          .data.role;
+    }
+
+    function isStaff() {
+      return signedIn() && myRole() in ['superAdmin', 'admin', 'moderator'];
+    }
+
+    function isAdmin() {
+      return signedIn() && myRole() in ['superAdmin', 'admin'];
+    }
+
+    function isSuperAdmin() {
+      return signedIn() && myRole() == 'superAdmin';
+    }
+
+    // ---------- ربط Auth بالمستخدم (uid ← userId) ----------
+    match /authUsers/{uid} {
+      allow read: if signedIn() && myUid() == uid;
+      allow create, update: if signedIn() && myUid() == uid;
+      allow delete: if isAdmin();
+    }
+
+    // ---------- المستخدمون ----------
+    match /users/{userId} {
+      // أي مسجّل يقدر يشوف المستخدمين (قايمة المستخدمين + البروفايلات).
+      allow read: if signedIn();
+      // المستخدم يعدّل بروفايله هو بس، ومن غير ما يغيّر الدور أو الحظر.
+      allow update: if isMe(userId)
+        && !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['role', 'isBanned', 'banReason', 'banUntil', 'isHiddenFromUsers']);
+      // الإنشاء لأي مسجّل — البذرة الأولية بتتكتب مرة واحدة
+      // بأول دخول (وفيها مستندات مستخدمين تانيين)، والتطبيق
+      // هو اللي بيحدد مين ينشئ إيه؛ التعديل والحذف مقفولين.
+      allow create: if signedIn();
+      // الحذف والتعديل الكامل للطاقم بس.
+      allow delete, update: if isStaff();
+    }
+
+    // ---------- المحادثات والرسائل ----------
+    match /conversations/{convId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn();
+      allow delete: if isAdmin();
+      // الرسائل: مستند لكل رسالة — مفيش كتابة فوق رسالة حد تاني.
+      match /messages/{messageId} {
+        allow read: if signedIn();
+        // الإنشاء لأي مسجّل — البذرة الأولية فيها رسايل
+        // مستخدمين تانيين؛ التعديل/الحذف لصاحبها أو الطاقم.
+        allow create: if signedIn();
+        allow update, delete: if isStaff()
+          || resource.data.senderId == myUserId();
+      }
+    }
+
+    // ---------- تذاكر الدعم ----------
+    match /tickets/{ticketId} {
+      allow read: if signedIn()
+        && (resource.data.userId == myUserId() || isStaff());
+      // الإنشاء لأي مسجّل — البذرة الأولية فيها عناصر
+      // مستخدمين تانيين؛ القراءة/التعديل لصاحبها أو الطاقم.
+      allow create: if signedIn();
+      allow update: if isStaff()
+        || resource.data.userId == myUserId();
+      allow delete: if isAdmin();
+    }
+
+    // ---------- الإشعارات ----------
+    match /notifications/{notifId} {
+      allow read: if signedIn()
+        && (resource.data.targetUserId == myUserId()
+            || resource.data.targetUserId == null
+            || resource.data.category == 'staff' && isStaff()
+            || isAdmin());
+      allow create: if signedIn();
+      allow update: if signedIn() && resource.data.targetUserId == myUserId();
+      allow delete: if isAdmin();
+    }
+
+    // ---------- البلاغات وطلبات المزايا ----------
+    match /reports/{reportId} {
+      allow read: if isStaff();
+      allow create: if signedIn();
+      allow update: if isStaff();
+      allow delete: if isAdmin();
+    }
+    match /featureRequests/{reqId} {
+      allow read: if signedIn();
+      allow create: if signedIn();
+      allow update: if isStaff();
+      allow delete: if isAdmin();
+    }
+
+    // ---------- الدعوات والشارات والمكافآت ----------
+    match /inviteCodes/{code} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+    match /badgeDefs/{badgeId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+    match /rewards/{rewardId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ---------- سجل النشاط والإعدادات العامة ----------
+    match /activityLog/{logId} {
+      allow read: if isStaff();
+      allow create: if signedIn();
+      allow delete: if isAdmin();
+    }
+    match /settings/app {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+    // أكواد الأدمن لمرة واحدة — للطاقم بس (مش أي مسجّل).
+    match /settings/admin {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+    match /settings/{docId} {
+      allow read: if signedIn() && docId != 'admin';
+      allow write: if isAdmin();
+    }
+
+    // ---------- باقي المجموعات (حظر/طلبات/جدولة/استطلاعات/حالات) ----------
+    match /banRecords/{id} {
+      allow read: if isStaff();
+      allow write: if isStaff();
+    }
+    match /pairBlocks/{id} {
+      allow read: if signedIn();
+      allow write: if signedIn();
+    }
+    match /chatRequests/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn();
+      allow update: if signedIn();
+      allow delete: if isStaff();
+    }
+    match /scheduledMessages/{id} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+    match /polls/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn();
+      allow update: if signedIn();
+      allow delete: if isAdmin();
+    }
+    match /statuses/{id} {
+      allow read: if signedIn();
+      // الإنشاء لأي مسجّل — البذرة الأولية فيها عناصر
+      // مستخدمين تانيين؛ القراءة/التعديل لصاحبها أو الطاقم.
+      allow create: if signedIn();
+      allow update, delete: if signedIn()
+        && resource.data.userId == myUserId();
+    }
+    match /forcedMessages/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+    match /notices/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+    match /broadcasts/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // ---------- الحظر الشامل وتصاريح الدخول المؤقتة ----------
+    match /deviceBans/{deviceId} {
+      // أي مسجّل يقدر يقرأ (عشان فحص الحظر عند الدخول).
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+    match /accessGrants/{grantId} {
+      allow read: if isStaff();
+      allow write: if isSuperAdmin();
+    }
+
+    // ---------- نقاط المستخدمين ----------
+    match /pointsLog/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn();
+      allow delete: if isAdmin();
+    }
+    match /nameChangeHistory/{id} {
+      allow read: if isStaff();
+      allow create: if signedIn();
+      allow delete: if isAdmin();
+    }
+  }
+}

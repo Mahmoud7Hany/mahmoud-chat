@@ -11,9 +11,9 @@ import 'package:chat_app/widgets/message_bubble.dart';
 void main() {
   testWidgets('تقرير من قايمة الرسالة: النموذج بيفتح', (tester) async {
     SharedPreferences.setMockInitialValues({});
-    final store = ChatStore();
+    final store = ChatStore(demoSeed: true);
     await store.load();
-    expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+    expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
     final conv = store.conversations.firstWhere((c) => c.isGlobal);
     await tester.pumpWidget(
       MaterialApp(home: ChatScreen(store: store, conversation: conv)),

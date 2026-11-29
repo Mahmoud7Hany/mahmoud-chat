@@ -197,7 +197,7 @@ void main() {
     test('الأدمن الرئيسي بس يقدر يخفي نفسه، والمشرف ما يقدرش يحذف إشعارات',
         () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       // جهاز جديد: مفيش جلسة تلقائية — لازم الدخول بحساب.
       expect(store.hasSession, isFalse);
@@ -222,7 +222,7 @@ void main() {
   group('التحديث الفوري في المخزن', () {
     test('تغيير إعداد يعمل notifyListeners فوراً', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       var notified = 0;
       store.addListener(() => notified++);
@@ -235,7 +235,7 @@ void main() {
   group('الدعم المقفول والإشعارات المستهدفة والإجبارية', () {
     test('رسالة واحدة في التذكرة لحد ما الدعم يرد', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       // أحمد ينشئ تذكرة برسالة واحدة.
       store.currentUserId = 'ahmed';
@@ -261,7 +261,7 @@ void main() {
 
     test('تذكرة الـ AI المحوّلة مقفولة لحد ما الدعم يرد', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       store.currentUserId = 'ahmed';
       final ticket = await store.createTicketFromAi(
@@ -280,7 +280,7 @@ void main() {
     test('إشعار لشخص واحد بس مش بيظهر لغيره، والإجباري بيطلع في نص الشاشة',
         () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -349,9 +349,9 @@ void main() {
 
     test('الدخول بيسجّل آخر ظهور، والخروج بيطفي "متصل"', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
       expect(store.me.isOnline, isTrue);
       expect(store.me.lastSeenAt, isNotNull);
       expect(DateTime.now().difference(store.me.lastSeenAt!).inSeconds,
@@ -422,7 +422,7 @@ void main() {
   group('لوحة التحكم الفخمة (الدخلة)', () {
     Future<ChatStore> loggedInStore(String username, String password) async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(await store.login(username: username, password: password), 'ok');
       return store;
@@ -450,7 +450,7 @@ void main() {
 
     testWidgets('المشرف بيشوف لقبه ومجموعاته بس — من غير المستخدمون والشارات',
         (tester) async {
-      final store = await loggedInStore('sara', '1234');
+      final store = await loggedInStore('sara', '123456');
       await tester.pumpWidget(MaterialApp(home: AdminScreen(store: store)));
       await tester.pumpAndSettle();
       expect(find.text('⭐ مشرف'), findsOneWidget);
@@ -463,7 +463,7 @@ void main() {
   group('البلاغات: سبب + وصف + رد خاص للمُبلِّغ بس', () {
     test('بلاغ مشكلة عامة: إيصال للمُبلِّغ بس + تنبيه للطاقم بس', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       store.currentUserId = 'ahmed';
       await store.createReport(
@@ -496,7 +496,7 @@ void main() {
 
     test('حل البلاغ: القرار والرد بيوصلوا للمُبلِّغ هو بس', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       store.currentUserId = 'ahmed';
       await store.createReport(
@@ -532,7 +532,7 @@ void main() {
   group('الحظر من البلاغ: كل إمكانيات الحظر', () {
     Future<ChatStore> storeWithReportOnOmar() async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(await store.login(username: 'mahmoud', password: 'admin123'),
           'ok');
@@ -647,7 +647,7 @@ void main() {
   group('إصلاحات مراجعة الأدمن: حماية وحفظ وصلاحيات', () {
     Future<ChatStore> ownerStore() async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(await store.login(username: 'mahmoud', password: 'admin123'),
           'ok');
@@ -673,9 +673,9 @@ void main() {
     test('أ4: المشرف مينفعش يبعت بث ولا إجباري — والموجَّه لشخص مسموح',
         () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'sara', password: '1234'), 'ok');
+      expect(await store.login(username: 'sara', password: '123456'), 'ok');
       expect(
           await store.sendNotification(
               title: 'تنبيه', body: 'للكل', forced: true),
@@ -715,7 +715,7 @@ void main() {
           isTrue);
       final json = store.exportBackupJson();
       SharedPreferences.setMockInitialValues({});
-      final store2 = ChatStore();
+      final store2 = ChatStore(demoSeed: true);
       await store2.load();
       expect(await store2.restoreFromBackup(json), isTrue);
       expect(store2.userDeviceBan(store2.userById('omar'))?.isActive, isTrue);
@@ -760,10 +760,10 @@ void main() {
           await store.createStaffAccount(
               name: 'أدمن اختبار',
               username: 'admin1',
-              password: '1234',
+              password: '123456',
               role: UserRole.admin),
           isNull);
-      expect(await store.login(username: 'admin1', password: '1234'), 'ok');
+      expect(await store.login(username: 'admin1', password: '123456'), 'ok');
       final adminId = store.currentUserId;
       expect(await store.banDeviceForUser(userId: 'omar', reason: 'اختبار'),
           'ok');
@@ -793,7 +793,7 @@ void main() {
   group('تقسيم الإشعارات: إشعاراتي وإشعارات الإدارة', () {
     test('إشعار الطاقم بيظهر للمشرف والمالك بس، مش للمستخدم العادي', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -829,7 +829,7 @@ void main() {
 
     test('قفل الإشعارات عن الكل بيمنع الشخصي بس، مش إشعارات الإدارة', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -848,7 +848,7 @@ void main() {
     testWidgets('الضغط على تبويب إشعارات الإدارة بيبدّل القائمة فعلاً',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -880,7 +880,7 @@ void main() {
   group('البث بيظهر مرة واحدة بس لكل مستخدم', () {
     test('قفل البث بيخفيه عني بس، مش عن باقي المستخدمين', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       store.currentUserId = 'ahmed';
       expect(store.broadcastsForMe, isNotEmpty);
@@ -896,7 +896,7 @@ void main() {
   group('متجر الثيمات: تحكم الأدمن + طلب التفعيل', () {
     test('قفل المتجر بيمنع تغيير اللون، والطلب والموافقة بيفتحوه', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -930,7 +930,7 @@ void main() {
 
     test('رفض طلب الميزة بيبعت إشعار رفض لصاحب الطلب بس', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -950,7 +950,7 @@ void main() {
   group('قفل المجموعات بكلمة مرور', () {
     test('مقفولة للي مش فاتحها، والأدمن بيدخل من غيرها', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1013,7 +1013,7 @@ void main() {
 
     test('المستخدم العادي (أحمد) عنده 4 مزايا مقفولة', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       store.currentUserId = 'ahmed';
       final locked = AppConstants.allFeatures
@@ -1034,12 +1034,12 @@ void main() {
   group('النقاط والمكافآت', () {
     test('الرسايل بتدي نقاط بسقف يومي', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
       expect(await store.setPointsSettings(dailyCap: 2), isTrue);
-      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
       // مكافأة الدخول اليومي +5 (مش من السقف)، وبعدها رسالتين بس.
       expect(store.me.points, 5);
       expect(store.me.pointsToday, 0);
@@ -1053,18 +1053,18 @@ void main() {
 
     test('مكافأة الدخول اليومي مرة واحدة في اليوم', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
       expect(store.me.points, 5);
       await store.logout();
-      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
       expect(store.me.points, 5);
     });
 
     test('استبدال مكافأة: خصم + منح الميزة، والتكرار مرفوض', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1084,7 +1084,7 @@ void main() {
 
     test('استبدال شارة برونزية لعمر بتمنح الشارة', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1097,7 +1097,7 @@ void main() {
 
     test('المتصدرون مترتبين حسب النقاط', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1122,7 +1122,7 @@ void main() {
 
     test('تعديل النقاط والإعدادات والمكافآت للأدمن بس', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1144,13 +1144,13 @@ void main() {
 
     test('إنشاء مجموعة بيدي نقاط', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
       await store.setUserFeature(
           'ahmed', AppConstants.featureGroups, true);
-      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
       expect(store.me.points, 5);
       final conv = await store.createGroup('مجموعة اختبار', ['sara']);
       expect(conv, isNotNull);
@@ -1161,9 +1161,9 @@ void main() {
   group('الحظر الشامل للجهاز (بصمة)', () {
     test('حظر جهاز مستخدم بيمنعه يفتح التطبيق أو يسجل حساب جديد', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
       expect(
@@ -1173,25 +1173,25 @@ void main() {
       expect(store.isDeviceCurrentlyBanned, isTrue);
       expect(store.deviceBanReason, 'إساءة متكررة');
       expect(store.deviceBanUserName, 'أحمد محمد');
-      expect(await store.login(username: 'ahmed', password: '1234'),
+      expect(await store.login(username: 'ahmed', password: '123456'),
           'deviceBanned');
       expect(
           await store.register(
             name: 'حساب جديد',
             username: 'newuser1',
-            password: '1234',
-            confirmPassword: '1234',
+            password: '123456',
+            confirmPassword: '123456',
           ),
           'الجهاز ده محظور من استخدام التطبيق');
       final ban = store.deviceBans.first;
       expect(await store.unbanDeviceById(ban.id), isTrue);
       expect(store.isDeviceCurrentlyBanned, isFalse);
-      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
     });
 
     test('حظر النفس وتكرار الحظر مرفوضان، والمنتهي بيفك لوحده', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1222,7 +1222,7 @@ void main() {
   group('طلب الميزة: تذكرة دعم + قرار الأدمن', () {
     test('الطلب بيعمل تذكرة دعم مرتبطة + إشعار للطاقم بيفتحها', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1253,7 +1253,7 @@ void main() {
     test('الموافقة بتمنح الميزة + إشعار + بتقفل التذكرة بالقرار والسبب',
         () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1289,7 +1289,7 @@ void main() {
     test('الرفض مع سبب: الإشعار فيه السبب + يظهر في «المزايا» + إعادة الطلب مسموحة',
         () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1320,7 +1320,7 @@ void main() {
 
     test('التجاهل بيسجّل الحالة + إشعار للمستخدم', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1344,7 +1344,7 @@ void main() {
 
     test('المستخدم العادي والمشرف ما يقدروش يقرروا طلب ميزة', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1385,7 +1385,7 @@ void main() {
 
     test('updateMyProfile كأدمن معيّن ما يغيّرش الإطار لذهبي', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1397,7 +1397,7 @@ void main() {
 
     test('شارة المؤسس للمالك وحده', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1423,7 +1423,7 @@ void main() {
   group('ظهور المالك في القوائم + إخفاؤه (مالك بس)', () {
     test('المستخدم العادي ما يقدرش يغيّر علامة إخفاء المالك', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1438,7 +1438,7 @@ void main() {
 
     test('المالك المخفي بيختفي عند العادي وبيظهر لنفسه', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1458,7 +1458,7 @@ void main() {
     testWidgets('قائمة كل المستخدمين فيها المالك نفسه (أنت)',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1470,7 +1470,7 @@ void main() {
     testWidgets('محادثة جديدة فيها المالك نفسه، والمستخدم العادي مش شايف نفسه',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1489,9 +1489,9 @@ void main() {
   group('الإشعارات: عدّادات + إذن المتصفح', () {
     test('عدّاد الرسائل غير المقروءة للمحادثات والمجموعات', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
       final dm = store.conversations.firstWhere(
           (c) => !c.isGroup && !c.isGlobal && c.memberIds.contains('ahmed'));
       final before = store.totalUnreadMessages;
@@ -1521,7 +1521,7 @@ void main() {
     test('طلب إذن المتصفح: على غير الويب بيرجع false وبيسجّل إنه اتسأل',
         () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(store.notificationPermissionAsked, isFalse);
       expect(await store.requestBrowserNotifications(), isFalse);
@@ -1537,7 +1537,7 @@ void main() {
     testWidgets('سويتش الدعوة الإجباري في صفحة دخول الأدمن',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1553,7 +1553,7 @@ void main() {
 
     testWidgets('شاشة نقاطي بتعرض الرصيد والمكافآت', (tester) async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1570,7 +1570,7 @@ void main() {
     testWidgets('حوار إذن الإشعارات يظهر أول مرة أدخل الرئيسية',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1585,7 +1585,7 @@ void main() {
     testWidgets('سويتش الوضع الليلي في البروفايل بيغيّر الثيم',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1602,7 +1602,7 @@ void main() {
 
     testWidgets('أقسام لوحة التحكم بتفتح من الداشبورد', (tester) async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
@@ -1640,7 +1640,7 @@ void main() {
   group('إصلاحات واجهة لوحة الأدمن (المراجعة)', () {
     Future<ChatStore> loggedInStore(String username, String password) async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(await store.login(username: username, password: password), 'ok');
       return store;
@@ -1734,7 +1734,7 @@ void main() {
 
     testWidgets('أ4: المشرف مش شايف خيار البث ولا الإجباري في نموذج الإشعارات',
         (tester) async {
-      final store = await loggedInStore('sara', '1234');
+      final store = await loggedInStore('sara', '123456');
       await openAdminSection(tester, store, 'الإشعارات');
       expect(find.text('📣 إرسال إشعار جديد'), findsOneWidget);
       expect(find.text('إشعار إجباري 📢'), findsNothing);
@@ -1764,7 +1764,7 @@ void main() {
 
     Future<ChatStore> ownerStore() async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(await store.login(username: 'mahmoud', password: 'admin123'),
           'ok');
@@ -1787,9 +1787,9 @@ void main() {
 
     test('المشرف مينفعش يرفع لوجو (المالك بس)', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'sara', password: '1234'), 'ok');
+      expect(await store.login(username: 'sara', password: '123456'), 'ok');
       expect(await store.setAppLogo(tinyLogo), 'forbidden');
       expect(store.appLogoBase64, isNull);
     });
@@ -1799,7 +1799,7 @@ void main() {
       expect(await store.setAppLogo(tinyLogo), 'ok');
       final backup = store.exportBackupJson();
       SharedPreferences.setMockInitialValues({});
-      final fresh = ChatStore();
+      final fresh = ChatStore(demoSeed: true);
       await fresh.load();
       expect(await fresh.restoreFromBackup(backup), isTrue);
       expect(fresh.appLogoBase64, tinyLogo);
@@ -1820,7 +1820,7 @@ void main() {
 
     testWidgets('زرار رفع اللوجو ظاهر في بطاقة التخصيص', (tester) async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(await store.login(username: 'mahmoud', password: 'admin123'),
           'ok');
@@ -1845,7 +1845,7 @@ void main() {
   group('تصاريح الدخول المؤقتة للوحة 🔑', () {
     Future<ChatStore> ownerStore() async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       expect(await store.login(username: 'mahmoud', password: 'admin123'),
           'ok');
@@ -1868,7 +1868,7 @@ void main() {
       );
       expect(code, isNotNull);
       expect(code, startsWith('GRANT-'));
-      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
       expect(await store.redeemAccessGrant(code!), 'ok');
       return store;
     }
@@ -1880,7 +1880,7 @@ void main() {
       );
       expect(code, isNotNull);
       expect(store.accessGrants.length, 1);
-      expect(await store.login(username: 'sara', password: '1234'), 'ok');
+      expect(await store.login(username: 'sara', password: '123456'), 'ok');
       expect(
           await store.createAccessGrant(
               permissions: {Permissions.replyTickets: true}),
@@ -1915,7 +1915,7 @@ void main() {
         permissions: {Permissions.replyTickets: true},
         maxUses: 1,
       );
-      expect(await store.login(username: 'ahmed', password: '1234'), 'ok');
+      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
       expect(await store.redeemAccessGrant(code!), 'ok');
       expect(await store.redeemAccessGrant(code), 'exhausted');
       final openCode = await store.createAccessGrant(
@@ -2009,7 +2009,7 @@ void main() {
       );
       final backup = store.exportBackupJson();
       SharedPreferences.setMockInitialValues({});
-      final fresh = ChatStore();
+      final fresh = ChatStore(demoSeed: true);
       await fresh.load();
       expect(await fresh.restoreFromBackup(backup), isTrue);
       expect(fresh.accessGrants.length, 1);
@@ -2111,7 +2111,7 @@ void main() {
 
     test('التحويل للمالك: رسالة تحويل + بانر بالاسم + إشعارات', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       // أحمد ينشئ تذكرة.
       store.currentUserId = 'ahmed';
@@ -2144,7 +2144,7 @@ void main() {
 
     test('قفل التذكرة بسبب بيوصل للمستخدم مع السبب', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       store.currentUserId = 'ahmed';
       final ticket = await store.createTicket('مشكلة', 'التطبيق بيهنج');
@@ -2162,7 +2162,7 @@ void main() {
 
     test('قفل محادثة التذكرة بيمنع المستخدم والفتح بيرجّعها', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       store.currentUserId = 'ahmed';
       final ticket = await store.createTicket('مشكلة', 'التطبيق بيهنج');
@@ -2182,7 +2182,7 @@ void main() {
 
     test('رد المستخدم على التذكرة بيوصل للطاقم كإشعار', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       store.currentUserId = 'ahmed';
       final ticket = await store.createTicket('مشكلة', 'التطبيق بيهنج');
@@ -2199,7 +2199,7 @@ void main() {
 
     test('تحويل المساعد الذكي بيوصّل إشعار للطاقم كمان', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       store.currentUserId = 'ahmed';
       final ticket = await store.createTicketFromAi(
@@ -2219,7 +2219,7 @@ void main() {
 
     test('الشارة بتفتح مزاياها حتى لو الميزة مقفولة عامة', () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       store.currentUserId = 'me';
       await store.grantBadge('ahmed', 'b_gold');
@@ -2237,7 +2237,7 @@ void main() {
     test('إشعار الشارة بيوصل للمستهدف حتى لو الحالي قافل الإشعارات',
         () async {
       SharedPreferences.setMockInitialValues({});
-      final store = ChatStore();
+      final store = ChatStore(demoSeed: true);
       await store.load();
       store.currentUserId = 'me';
       await store.setNotificationsEnabled(false);

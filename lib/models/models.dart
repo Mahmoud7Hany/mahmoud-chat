@@ -55,7 +55,7 @@ class ChatUser {
     this.isBlocked = false,
     this.isMuted = false,
     this.username = '',
-    this.password = '1234',
+    this.password = '',
     this.securityQuestion = 'ما اسم أول مدرسة التحقت بها؟',
     this.securityAnswer = 'النيل',
     // --- الحظر الكامل من الوصول للتطبيق (يمنع الدخول أصلاً) ---
@@ -104,11 +104,14 @@ class ChatUser {
     this.pointsToday = 0, // نقاط الرسايل اللي اتجمعت النهاردة (للسقف اليومي)
     this.pointsTodayDate, // تاريخ يوم pointsToday بصيغة yyyy-mm-dd
     this.lastDailyBonusDate, // آخر يوم خد فيه مكافأة الدخول اليومي
+    List<String>? fcmTokens, // توكنات إشعارات Push لأجهزة المستخدم
+    this.fcmTokenUpdatedAt, // آخر تحديث لتوكن الإشعارات
   })  : joinedAt = joinedAt ?? DateTime(2026, 1, 1),
         personalBlockedIds = personalBlockedIds ?? [],
         unlockedGroupIds = unlockedGroupIds ?? [],
         badgeIds = badgeIds ?? [],
         dismissedBroadcastIds = dismissedBroadcastIds ?? [],
+        fcmTokens = fcmTokens ?? [],
         blockedChatWithIds = blockedChatWithIds ?? [],
         hiddenSections = hiddenSections ?? [],
         features = features ??
@@ -171,6 +174,8 @@ class ChatUser {
   int pointsToday; // نقاط الرسايل اللي اتجمعت النهاردة (للسقف اليومي)
   String? pointsTodayDate; // تاريخ يوم pointsToday بصيغة yyyy-mm-dd
   String? lastDailyBonusDate; // آخر يوم خد فيه مكافأة الدخول اليومي
+  List<String> fcmTokens; // توكنات FCM — برّه الموديل كانت بتتمسح مع كل رفع
+  String? fcmTokenUpdatedAt; // آخر تحديث لتوكن الإشعارات (ISO string)
 
   /// أول حرف من الاسم (للأفاتار).
   String get initial =>
@@ -225,6 +230,8 @@ class ChatUser {
         'pointsToday': pointsToday,
         'pointsTodayDate': pointsTodayDate,
         'lastDailyBonusDate': lastDailyBonusDate,
+        'fcmTokens': fcmTokens,
+        'fcmTokenUpdatedAt': fcmTokenUpdatedAt,
       };
 
   factory ChatUser.fromJson(Map<String, dynamic> json) {
@@ -242,7 +249,7 @@ class ChatUser {
       isBlocked: json['isBlocked'] as bool? ?? false,
       isMuted: json['isMuted'] as bool? ?? false,
       username: json['username'] as String? ?? '',
-      password: json['password'] as String? ?? '1234',
+      password: json['password'] as String? ?? '',
       securityQuestion:
           json['securityQuestion'] as String? ?? 'ما اسم أول مدرسة التحقت بها؟',
       securityAnswer: json['securityAnswer'] as String? ?? 'النيل',
@@ -283,6 +290,8 @@ class ChatUser {
       pointsToday: json['pointsToday'] as int? ?? 0,
       pointsTodayDate: json['pointsTodayDate'] as String?,
       lastDailyBonusDate: json['lastDailyBonusDate'] as String?,
+      fcmTokens: (json['fcmTokens'] as List? ?? []).cast<String>(),
+      fcmTokenUpdatedAt: json['fcmTokenUpdatedAt'] as String?,
       features: (json['features'] as Map<String, dynamic>? ?? {}).map(
         (k, v) => MapEntry(k, v as bool),
       ),

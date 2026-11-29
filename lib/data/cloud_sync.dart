@@ -1,0 +1,689 @@
+// cloud_sync.dart — مزامنة مخزن الشات مع Firestore (المصدر الحقيقي).
+// الفكرة: المخزن (ChatStore) بيفضل زي ما هو — نفس القوائم ونفس الـ API
+// اللي كل الشاشات والاختبارات معتمدة عليه — بس الحفظ والتحميل
+// بيعدّوا من هنا بدل SharedPreferences لوحدها:
+//  - التحميل: Firestore أولاً (المصدر الحقيقي) → كاش محلي → بيانات تجريبية.
+//  - الحفظ: الكاش المحلي فوراً + فرق (diff) للسحابة: كل كيان مستند
+//    مستقل (مستخدم/محادثة/رسالة/تذكرة/إشعار...) فكتابات جهازين
+//    مختلفين مش بتمسح بعض — عكس حفظ JSON واحد كبير.
+//  - الاستماع اللحظي: أي تغيير من أي جهاز بيوصل كإشعار، والمخزن
+//    بيعيد القراءة ويدمج (three-way merge على أساس آخر نسخة متزامنة)
+//    فالتعديل المحلي اللي لسه ما اترفعش مش بيضيع.
+// مفاتيح بتفضل محلية بس وعمرها ما تطلع السحابة:
+//  - الباسوردات (accountPassword / adminPassword) — عند Firebase Auth.
+//  - الجلسة والجهاز (currentUserId / sessionUserId / deviceId / ...).
+//  - أكواد الأدمن لمرة واحدة — بتروح مستند settings/admin المقفول
+//    (مش settings/app المقروء للكل).
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import '../logic/chat_logic.dart';
+import '../services/firebase_backend.dart';
+
+/// طبقة المزامنة مع Firestore — كلها static عشان المخزن يستخدمها مباشرة.
+class CloudSync {
+  CloudSync._();
+
+  /// هل السحابة متاحة؟ (Firebase اتهيّأ صح)
+  static bool get enabled => FirebaseBackend.isReady;
+
+  // ---------- مفاتيح محلية فقط (مش بتتزامن) ----------
+  static const Set<String> localOnlyKeys = {
+    'accountPassword', // باسوردات نص عادي — عند Auth بس
+    'adminPassword', // باسورد لوحة الأدمن — بوابة محلية
+    'currentUserId',
+    'sessionUserId',
+    'lastLoginAt',
+    'hasJoined',
+    'rememberMe',
+    'activeGrantId',
+    'deviceId',
+    'notificationsEnabled',
+    'notificationPermissionAsked',
+    'browserNotificationsEnabled',
+    'adminNotificationsOff',
+    // تفضيلات شخصية (لكل جهاز) — مش إعدادات مشتركة.
+    'darkMode',
+    'userThemeColorValue',
+    'bubbleRounded',
+  };
+
+  // ---------- خريطة القوائم ← مجموعات Firestore ----------
+  // كل مفتاح JSON هنا مجموعة مستقلة، والمستند فيها = الكيان نفسه.
+  static const Map<String, String> listCollections = {
+    'users': 'users',
+    'conversations': 'conversations',
+    'tickets': 'tickets',
+    'notifications': 'notifications',
+    'banRecords': 'banRecords',
+    'pairBlocks': 'pairBlocks',
+    'chatRequests': 'chatRequests',
+    'nameChangeHistory': 'nameChangeHistory',
+    'notices': 'notices',
+    'broadcasts': 'broadcasts',
+    'reports': 'reports',
+    'featureRequests': 'featureRequests',
+    'activityLog': 'activityLog',
+    'scheduledMessages': 'scheduledMessages',
+    'inviteCodes': 'inviteCodes',
+    'polls': 'polls',
+    'badgeDefs': 'badgeDefs',
+    'forcedMessages': 'forcedMessages',
+    'statuses': 'statuses',
+    'rewards': 'rewards',
+    'pointsLog': 'pointsLog',
+    'deviceBans': 'deviceBans',
+    'accessGrants': 'accessGrants',
+  };
+
+  // ---------- مفاتيح الإعدادات المفردة ← مستند settings/app ----------
+  static const Set<String> settingsKeys = {
+    'pointsPerMessage',
+    'pointsDailyLogin',
+    'pointsPerGroup',
+    'pointsPerBadge',
+    'pointsMessageDailyCap',
+    'rolePermissions',
+    'inviteRequired',
+    'appName',
+    'welcomeMessage',
+    'primaryColorValue',
+    'appLogoBase64',
+    'maintenanceMode',
+    'maintenanceMessage',
+    'maintenanceReturnAt',
+    'scheduledMaintenanceStart',
+    'scheduledMaintenanceEnd',
+    'maxMessagesPerMinute',
+    'blockLinks',
+    'blockDuplicates',
+    'blockedWords',
+    'globalFeatures',
+    'globalBannedIds',
+  };
+
+  // القيم الافتراضية لمفاتيح الإعدادات (نفس افتراضيات _loadFromMap).
+  // لو الأساس (آخر مزامنة ناجحة) مفيهوش المفتاح أصلاً والقيمة
+  // المحلية هي الافتراضي، الكتابة بتتخطى — عشان تحميل ناقص
+  // (مستند الإعدادات لسه ما اتكتبش أو اتقرأ قبل ما يكتمل الرفع)
+  // ما يرجّعش قيمة افتراضية فوق قيمة حقيقية اتظبطت من جهاز
+  // تاني (زي inviteRequired=true اللي الأدمن فعّله من اللوحة).
+  static final Map<String, dynamic> _settingsDefaults = {
+    'pointsPerMessage': 1,
+    'pointsDailyLogin': 5,
+    'pointsPerGroup': 10,
+    'pointsPerBadge': 20,
+    'pointsMessageDailyCap': 50,
+    'rolePermissions': jsonDecode(jsonEncode(Permissions.defaults())),
+    'inviteRequired': false,
+    'appName': 'شات',
+    'welcomeMessage': 'أهلاً بيك في شات 👋 ابعت رسالة وابدأ المحادثة!',
+    'primaryColorValue': 0xFF00796B,
+    'appLogoBase64': null,
+    'maintenanceMode': false,
+    'maintenanceMessage': 'التطبيق تحت الصيانة حالياً — هنرجع قريب إن شاء الله.',
+    'maintenanceReturnAt': null,
+    'scheduledMaintenanceStart': null,
+    'scheduledMaintenanceEnd': null,
+    'maxMessagesPerMinute': 10,
+    'blockLinks': true,
+    'blockDuplicates': true,
+    'blockedWords': <String>[],
+    'globalFeatures': <String, bool>{},
+    'globalBannedIds': <String>[],
+  };
+
+  static const String _settingsCollection = 'settings';
+  static const String _settingsDoc = 'app';
+  static const String _adminSettingsDoc = 'admin';
+
+  static final List<StreamSubscription> _subscriptions = [];
+  static Timer? _debounceTimer;
+
+  // ================= القراءة الكاملة =================
+
+  /// قراءة كل حالة التطبيق من Firestore، بنفس شكل JSON اللي _save
+  /// بيطلّعه (من غير المفاتيح المحلية). بترجع null لو المشروع فاضي
+  /// (مفيش مستخدمين — أول تشغيل) أو لو القراءة فشلت.
+  static Future<Map<String, dynamic>?> loadSnapshot() async {
+    if (!enabled) return null;
+    try {
+      final db = FirebaseBackend.firestore;
+      final data = <String, dynamic>{};
+
+      // كل القوائم — قراءة واحدة لكل مجموعة. كل مجموعة بتتقرا
+      // لوحدها: مجموعة مقفولة للطاقم (بلاغات/سجل نشاط) ممكن
+      // تترفض قبل الدخول — بتتخطى بدل ما تبوّظ كل القراءة.
+      for (final entry in listCollections.entries) {
+        List<Map<String, dynamic>> docs;
+        try {
+          final snap = await db.collection(entry.value).get();
+          docs = snap.docs.map((d) => _sanitizeMap(d.data())).toList();
+        } catch (_) {
+          docs = [];
+        }
+        if (entry.key == 'conversations') {
+          // الرسائل في subcollection مستقلة — بتتجمع هنا.
+          // ملحوظة: collectionGroup('messages') كان مرفوض من
+          // القواعد (permission-denied) فالرسايل كانت بتوصل صفر
+          // دايماً — القراءة المباشرة لكل subcollection هي اللي
+          // بتشتغل.
+          for (final conv in docs) {
+            final convId = conv['id'] as String?;
+            if (convId == null) {
+              conv['messages'] = [];
+              continue;
+            }
+            List<Map<String, dynamic>> msgs = [];
+            try {
+              final msgsSnap = await db
+                  .collection('conversations')
+                  .doc(convId)
+                  .collection('messages')
+                  .get();
+              msgs =
+                  msgsSnap.docs.map((m) => _sanitizeMap(m.data())).toList();
+            } catch (_) {
+              msgs = [];
+            }
+            // الترتيب الزمني زي ما المخزن متعود عليه.
+            msgs.sort((a, b) => _timeOf(a).compareTo(_timeOf(b)));
+            conv['messages'] = msgs;
+          }
+        }
+        data[entry.key] = docs;
+      }
+
+      // الإعدادات المفردة.
+      try {
+        final settingsSnap = await db
+            .collection(_settingsCollection)
+            .doc(_settingsDoc)
+            .get();
+        if (settingsSnap.exists) {
+          data.addAll(_sanitizeMap(settingsSnap.data()!));
+        }
+      } catch (_) {}
+      // أكواد الأدمن لمرة واحدة (مستند مقفول للطاقم بس).
+      DocumentSnapshot<Map<String, dynamic>>? adminSnap;
+      try {
+        adminSnap = await db
+            .collection(_settingsCollection)
+            .doc(_adminSettingsDoc)
+            .get();
+      } catch (_) {
+        adminSnap = null;
+      }
+      if (adminSnap != null && adminSnap.exists) {
+        final adminData = adminSnap.data()!;
+        if (adminData.containsKey('oneTimeAdminCodes')) {
+          data['oneTimeAdminCodes'] = adminData['oneTimeAdminCodes'];
+        }
+      }
+
+      // مشروع فاضي = مفيش مستخدمين أصلاً.
+      final users = data['users'] as List?;
+      if (users == null || users.isEmpty) return null;
+      return data;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// تنظيف خريطة جاية من Firestore: أي Timestamp (مثلاً من
+  /// FieldValue.serverTimestamp في مستند المستخدم) بيتحوّل لنص ISO
+  /// عشان الـ JSON يفضل صالح للمقارنة والتخزين المحلي.
+  static Map<String, dynamic> _sanitizeMap(Map<String, dynamic> map) {
+    final out = <String, dynamic>{};
+    for (final entry in map.entries) {
+      out[entry.key] = _sanitizeValue(entry.value);
+    }
+    return out;
+  }
+
+  static dynamic _sanitizeValue(dynamic value) {
+    if (value is Timestamp) return value.toDate().toIso8601String();
+    if (value is Map<String, dynamic>) return _sanitizeMap(value);
+    if (value is Map) {
+      return value.map(
+        (k, v) => MapEntry(k.toString(), _sanitizeValue(v)),
+      );
+    }
+    if (value is List) return value.map(_sanitizeValue).toList();
+    return value;
+  }
+
+  static DateTime _timeOf(Map<String, dynamic> m) {
+    final raw = m['time'];
+    if (raw is String) {
+      return DateTime.tryParse(raw) ?? DateTime.fromMillisecondsSinceEpoch(0);
+    }
+    return DateTime.fromMillisecondsSinceEpoch(0);
+  }
+
+  // ================= الكتابة (diff) =================
+
+  /// رفع فرق الحالة للسحابة: بيقارن النسخة الجديدة بآخر نسخة متزامنة
+  /// وبيكتب بس الكيانات اللي اتغيرت (أو اتمسحت). لو oldJson بـ null
+  /// بيرفع كل حاجة (أول مزامنة).
+  /// بترجع true لو كل الكتابات نجحت، وfalse لو أي مجموعة فشلت
+  /// (والمخزن بيسيب الأساس قديم عشان الفرق يترفع تاني).
+  // هوية الكاتب الحالي — بيظبطها المخزن قبل كل رفع، عشان
+  // الرفع ما يحاولش كتابة مستند القواعد بتمنعه (كتابة مرفوضة
+  // واحدة بتبوّظ الدفعة كلها فمستندات مسموحة تانية مبتتكتبش —
+  // وده اللي كان بيمنع مستند مستخدم جديد يتكوّن: الدفعة كانت
+  // فيها تحديث لمستند المالك فاترفضت كلها).
+  // ملحوظة: دي هوية الدور الحقيقي (مش دور جلسة التصريح) —
+  // القواعد بتعرف الدور الحقيقي بس.
+  static String? writerUserId;
+  static bool writerIsStaff = false;
+  static bool writerIsAdmin = false;
+  static bool writerIsSuperAdmin = false;
+
+  /// هل الكتابة دي مسموحة للكاتب الحالي حسب قواعد Firestore؟
+  /// (مطابقة للقواعد في firestore.rules — أي اختلاف بينهم
+  /// بيرجع الرفض يبوّظ الدفعات.)
+  static bool _canWrite({
+    required String key,
+    required String id,
+    required bool isDelete,
+    required bool isNew,
+    dynamic oldEntity,
+    dynamic newEntity,
+  }) {
+    if (isDelete) {
+      switch (key) {
+        case 'users':
+        case 'banRecords':
+        case 'chatRequests':
+          return writerIsStaff;
+        case 'statuses':
+          return (oldEntity as Map?)?['userId'] == writerUserId;
+        case 'pairBlocks':
+          return true; // أي مسجّل
+        default:
+          return writerIsAdmin;
+      }
+    }
+    switch (key) {
+      case 'users':
+        if (isNew) return true; // الإنشاء لأي مسجّل
+        if (writerIsStaff) return true;
+        if (id != writerUserId) return false;
+        // تعديل بروفايله هو بس، ومن غير ما يغيّر الدور أو الحظر.
+        const protected = [
+          'role',
+          'isBanned',
+          'banReason',
+          'banUntil',
+          'isHiddenFromUsers',
+        ];
+        final oldMap = oldEntity as Map? ?? {};
+        final newMap = newEntity as Map? ?? {};
+        for (final f in protected) {
+          if (jsonEncode(oldMap[f]) != jsonEncode(newMap[f])) return false;
+        }
+        return true;
+      case 'conversations':
+      case 'pairBlocks':
+      case 'chatRequests':
+      case 'polls':
+        return true; // أي مسجّل
+      case 'tickets':
+        if (isNew) return true;
+        return writerIsStaff ||
+            (oldEntity as Map?)?['userId'] == writerUserId;
+      case 'notifications':
+        if (isNew) return true;
+        return (oldEntity as Map?)?['targetUserId'] == writerUserId;
+      case 'statuses':
+        if (isNew) return true;
+        return (oldEntity as Map?)?['userId'] == writerUserId;
+      case 'reports':
+      case 'featureRequests':
+        return isNew || writerIsStaff;
+      case 'activityLog':
+      case 'pointsLog':
+      case 'nameChangeHistory':
+        return isNew; // مفيش قاعدة تعديل أصلاً — الإنشاء بس
+      case 'banRecords':
+        return writerIsStaff;
+      case 'accessGrants':
+        return writerIsSuperAdmin;
+      default:
+        return writerIsAdmin;
+    }
+  }
+
+  static Future<bool> pushDiff(
+    Map<String, dynamic>? oldJson,
+    Map<String, dynamic> newJson,
+  ) async {
+    if (!enabled) return true;
+    try {
+      final db = FirebaseBackend.firestore;
+      var allOk = true;
+
+      // القوائم — مقارنة لكل كيان على حدة، ودفعة مستقلة لكل
+      // مجموعة (عشان رفض مجموعة واحدة — قواعد أمان مثلاً — ما
+      // يبوّظش مزامنة باقي المجموعات).
+      for (final entry in listCollections.entries) {
+        final key = entry.key;
+        final writer = _BatchWriter(db);
+        final coll = db.collection(entry.value);
+        final oldList = (oldJson?[key] as List?) ?? [];
+        final newList = (newJson[key] as List?) ?? [];
+        final oldById = {for (final e in oldList) _entityId(e): e};
+        final newById = {for (final e in newList) _entityId(e): e};
+
+        for (final id in newById.keys) {
+          final oldEntity = oldById[id];
+          final newEntity = newById[id]!;
+          if (oldEntity != null &&
+              jsonEncode(oldEntity) == jsonEncode(newEntity)) {
+            continue; // ما اتغيرش — مش محتاج كتابة.
+          }
+          // كتابة ممنوعة على الكاتب ده بتتخطى — عشان ما تبوّظش
+          // الدفعة كلها (atomic) وتمنع كتابات مسموحة تانية.
+          if (!_canWrite(
+            key: key,
+            id: id,
+            isDelete: false,
+            isNew: oldEntity == null,
+            oldEntity: oldEntity,
+            newEntity: newEntity,
+          )) {
+            continue;
+          }
+          if (key == 'conversations') {
+            await _pushConversation(
+              coll, writer, oldEntity, newEntity as Map<String, dynamic>,
+            );
+          } else {
+            await writer.set(
+              coll.doc(id),
+              _toFirestoreMap(newEntity as Map<String, dynamic>),
+            );
+          }
+        }
+        for (final id in oldById.keys) {
+          if (!newById.containsKey(id)) {
+            if (!_canWrite(
+              key: key,
+              id: id,
+              isDelete: true,
+              isNew: false,
+              oldEntity: oldById[id],
+            )) {
+              continue;
+            }
+            await writer.delete(coll.doc(id));
+          }
+        }
+        try {
+          await writer.flush();
+        } catch (e) {
+          allOk = false;
+        }
+      }
+
+      // الإعدادات المفردة — دمج في مستند واحد (الأدمن بس —
+      // كتابة مستخدم عادي للإعدادات مرفوضة وبتبوّظ الدفعة).
+      final settingsWriter = _BatchWriter(db);
+      final settingsChanged = <String, dynamic>{};
+      for (final key in (writerIsAdmin ? settingsKeys : const <String>[])) {
+        final oldVal = oldJson?[key];
+        final newVal = newJson[key];
+        if (jsonEncode(oldVal) != jsonEncode(newVal)) {
+          // الأساس مفيهوش المفتاح والقيمة المحلية هي الافتراضي:
+          // دي مش تغيير حقيقي — ده تحميل ناقص. متكتبهاش.
+          if ((oldJson == null || !oldJson.containsKey(key)) &&
+              jsonEncode(newVal) ==
+                  jsonEncode(_settingsDefaults[key])) {
+            continue;
+          }
+          settingsChanged[key] = newVal;
+        }
+      }
+      if (settingsChanged.isNotEmpty) {
+        await settingsWriter.set(
+          db.collection(_settingsCollection).doc(_settingsDoc),
+          _toFirestoreMap(settingsChanged),
+          merge: true,
+        );
+      }
+
+      // أكواد الأدمن لمرة واحدة — مستند مقفول منفصل.
+      final oldCodes = oldJson?['oneTimeAdminCodes'];
+      final newCodes = newJson['oneTimeAdminCodes'];
+      if (writerIsAdmin &&
+          jsonEncode(oldCodes) != jsonEncode(newCodes)) {
+        await settingsWriter.set(
+          db.collection(_settingsCollection).doc(_adminSettingsDoc),
+          {'oneTimeAdminCodes': newCodes},
+          merge: true,
+        );
+      }
+
+      try {
+        await settingsWriter.flush();
+      } catch (e) {
+        allOk = false;
+      }
+      return allOk;
+    } catch (e) {
+      // فشل المزامنة مش بيوقّف التطبيق — الكاش المحلي هو الأساس
+      // والمزامنة هتتعاد في أقرب حفظ تالي.
+      return false;
+    }
+  }
+
+  /// محادثة: الميتاداتا في مستند المحادثة، والرسائل مستندات مستقلة
+  /// في الـ subcollection — عشان رسالتين من جهازين في نفس اللحظة
+  /// ما يمسحوش بعض.
+  static Future<void> _pushConversation(
+    CollectionReference<Map<String, dynamic>> coll,
+    _BatchWriter writer,
+    dynamic oldEntity,
+    Map<String, dynamic> newEntity,
+  ) async {
+    final convId = newEntity['id'] as String;
+    final meta = Map<String, dynamic>.from(newEntity)..remove('messages');
+    await writer.set(coll.doc(convId), _toFirestoreMap(meta));
+    final msgsRef = coll.doc(convId).collection('messages');
+    final oldMsgs = (oldEntity?['messages'] as List?) ?? [];
+    final newMsgs = (newEntity['messages'] as List?) ?? [];
+    final oldById = {for (final m in oldMsgs) _entityId(m): m};
+    final newById = {for (final m in newMsgs) _entityId(m): m};
+    for (final id in newById.keys) {
+      final oldMsg = oldById[id];
+      final newMsg = newById[id]!;
+      if (oldMsg != null && jsonEncode(oldMsg) == jsonEncode(newMsg)) {
+        continue;
+      }
+      // تعديل رسالة حد تاني ممنوع — بيتخطى عشان ما يبوّظش الدفعة.
+      if (oldMsg != null &&
+          !writerIsStaff &&
+          (oldMsg as Map?)?['senderId'] != writerUserId) {
+        continue;
+      }
+      await writer.set(
+        msgsRef.doc(id),
+        _toFirestoreMap(newMsg as Map<String, dynamic>),
+      );
+    }
+    for (final id in oldById.keys) {
+      if (!newById.containsKey(id)) {
+        final oldMsg = oldById[id];
+        if (!writerIsStaff &&
+            (oldMsg as Map?)?['senderId'] != writerUserId) {
+          continue;
+        }
+        await writer.delete(msgsRef.doc(id));
+      }
+    }
+  }
+
+  /// معرّف الكيان من الـ JSON (id ← code ← deviceId).
+  static String _entityId(dynamic entity) {
+    final map = entity as Map<String, dynamic>;
+    return (map['id'] ?? map['code'] ?? map['deviceId'] ?? '').toString();
+  }
+
+  /// Firestore مش بيقبل قيم null جوه بعض الأنواع المتداخلة — التنظيف ده
+  /// بيحوّل أي خريطة JSON عادية لخريطة صالحة للكتابة.
+  static Map<String, dynamic> _toFirestoreMap(Map<String, dynamic> map) {
+    return Map<String, dynamic>.from(map);
+  }
+
+  // ================= الاستماع اللحظي =================
+
+
+  /// بدء الاستماع على كل المجموعات: أي تغيير من أي جهاز بينادي
+  /// onRemoteChange (بعد debounce قصير عشان التغييرات المتتالية).
+  /// بترجع الاشتراكات — لازم stopListeners() عند إغلاق المخزن.
+  static void startListeners(
+    void Function() onRemoteChange, [
+    List<String> conversationIds = const [],
+    void Function(String convId, Map<String, dynamic> msg)?
+        onMessageDoc,
+    void Function(String convId, String msgId)? onMessageRemoved,
+  ]) {
+    if (!enabled) return;
+    stopListeners();
+    final db = FirebaseBackend.firestore;
+
+    void notify() {
+      _debounceTimer?.cancel();
+      _debounceTimer = Timer(const Duration(milliseconds: 600), () {
+        onRemoteChange();
+      });
+    }
+
+    // onError: مجموعة مقفولة (بلاغات/سجل نشاط قبل الدخول) بترفض
+    // الاستماع — بنتجاهل الرفض، والمجموعة بتتقرا بعد الدخول.
+    void ignoreError(Object _) {}
+    for (final coll in listCollections.values) {
+      _subscriptions.add(
+        db.collection(coll).snapshots().listen(
+              (_) => notify(),
+              onError: ignoreError,
+            ),
+      );
+    }
+    // رسائل كل محادثة — استماع مباشر لكل subcollection.
+    // (الـ collectionGroup كان مرفوض من القواعد زي القراءة،
+    // فالاستماع الحي للرسايل كان ميت — ده اللي خلّى الرسالة
+    // توصل السحابة بس متظهرش عند الطرف التاني لحظياً).
+    // كل تغيير بيتسلّم للمخزن فوراً (تدريجي) — من غير ما
+    // نستنى إعادة القراءة الكاملة اللي بتاخد عشرات الثواني.
+    for (final convId in conversationIds) {
+      _subscriptions.add(
+        db
+            .collection('conversations')
+            .doc(convId)
+            .collection('messages')
+            .snapshots()
+            .listen(
+              (snap) {
+                if (onMessageDoc != null || onMessageRemoved != null) {
+                  for (final change in snap.docChanges) {
+                    if (change.type == DocumentChangeType.removed) {
+                      onMessageRemoved?.call(convId, change.doc.id);
+                    } else {
+                      onMessageDoc?.call(
+                        convId,
+                        _sanitizeMap(change.doc.data()!),
+                      );
+                    }
+                  }
+                }
+                notify();
+              },
+              onError: ignoreError,
+            ),
+      );
+    }
+    _subscriptions.add(
+      db
+          .collection(_settingsCollection)
+          .doc(_settingsDoc)
+          .snapshots()
+          .listen(
+            (_) => notify(),
+            onError: ignoreError,
+          ),
+    );
+  }
+
+  /// إيقاف كل الاستماعات.
+  /// رسايل محادثة أجدد من وقت معيّن (ISO) — الفحص الدوري
+  /// لشبكة أمان الاستماع الحي. بيرجع [] لو مفيش جديد أو لو
+  /// القراءة اترفضت. المقارنة نصّية على ISO 8601 (ترتيبها
+  /// الزمني هو الترتيب الأبجدي) والتطبيق التدريجي بالمعرّف
+  /// بيمنع التكرار.
+  static Future<List<Map<String, dynamic>>> pollNewMessages(
+    String convId,
+    String afterTimeIso,
+  ) async {
+    if (!enabled) return [];
+    try {
+      final snap = await FirebaseBackend.firestore
+          .collection('conversations')
+          .doc(convId)
+          .collection('messages')
+          .where('time', isGreaterThan: afterTimeIso)
+          .get();
+      return snap.docs.map((d) => _sanitizeMap(d.data())).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static void stopListeners() {
+    _debounceTimer?.cancel();
+    for (final s in _subscriptions) {
+      s.cancel();
+    }
+    _subscriptions.clear();
+  }
+}
+
+/// كاتب دفعات (batch) بيعمل commit تلقائي كل 400 عملية ويفتح batch
+/// جديدة — عشان حد الـ 500 عملية بتاع Firestore ما يتكسرش أبداً.
+class _BatchWriter {
+  _BatchWriter(this._db) : _batch = _db.batch();
+
+  final FirebaseFirestore _db;
+  WriteBatch _batch;
+  int _opCount = 0;
+
+  Future<void> set(
+    DocumentReference<Map<String, dynamic>> ref,
+    Map<String, dynamic> data, {
+    bool merge = false,
+  }) async {
+    _batch.set(ref, data, merge ? SetOptions(merge: true) : null);
+    _opCount += 1;
+    await _flushIfNeeded();
+  }
+
+  Future<void> delete(DocumentReference<Map<String, dynamic>> ref) async {
+    _batch.delete(ref);
+    _opCount += 1;
+    await _flushIfNeeded();
+  }
+
+  Future<void> _flushIfNeeded() async {
+    if (_opCount >= 400) await flush();
+  }
+
+  Future<void> flush() async {
+    if (_opCount == 0) return;
+    await _batch.commit();
+    _batch = _db.batch();
+    _opCount = 0;
+  }
+}
