@@ -300,7 +300,7 @@ service cloud.firestore {
       let newIds = request.resource.data.memberIds.toSet();
       return changed.hasOnly(['memberIds'])
           && newIds.difference(oldIds).hasOnly([myUserId()])
-          && oldIds.difference(newIds).isEmpty();
+          && oldIds.difference(newIds).size() == 0;
     }
     // الانضمام مسموح للجروب المفتوح (من غير كلمة مرور)،
     // وللمقفول بس لو فيه محاولة انضمام صحيحة مني (المحاولة
