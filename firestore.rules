@@ -287,30 +287,8 @@ service cloud.firestore {
     // مكنش بيقيّد الحقول المتغيّرة.
     function memberMetaOnly() {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
-      if (!changed.hasOnly(['pinnedMessageId', 'isMuted'])) return false;
-      if (changed.hasAny(['pinnedMessageId'])) return canPin();
-      return true;
-    }
-    // التثبيت: الطاقم، أو أي مودريتور، أو اللي معاه ميزة
-    // pinMessages صراحة في سجل الوصول. (المنح عن طريق شارة
-    // مش بيتشاف من القواعد — القاعدة بتشوف الميزة المكتوبة
-    // في سجل الوصول بس.)
-    function canPin() {
-      return isAdmin()
-          || myRole() == 'moderator'
-          || get(/databases/$(database)/documents/userAccess/$(myUserId()))
-              .data.features.get('pinMessages', false) == true;
-    }
-    // تعديلات العضو العادي على المحادثة: التثبيت والكتم بس.
-    // أي حقل تاني (العنوان، الأعضاء، الباسورد، الأرشفة، نوع
-    // المحادثة) للمالك/الأدمن بس — من غير السطر ده أي عضو
-    // كان يقدر يغيّر عنوان الشات العالمي لأن فحص العضوية
-    // مكنش بيقيّد الحقول المتغيّرة.
-    function memberMetaOnly() {
-      let changed = request.resource.data.diff(resource.data).affectedKeys();
-      if (!changed.hasOnly(['pinnedMessageId', 'isMuted'])) return false;
-      if (changed.hasAny(['pinnedMessageId'])) return canPin();
-      return true;
+      return changed.hasOnly(['pinnedMessageId', 'isMuted'])
+          && (!changed.hasAny(['pinnedMessageId']) || canPin());
     }
     // الانضمام: تحديث بيضيف نفسي بس لـ memberIds، من غير أي
     // تغيير تاني في المستند — ده الطريق الوحيد لغير العضو
@@ -333,8 +311,8 @@ service cloud.firestore {
     function joinAllowed(convId) {
       let hash = resource.data.get('groupPasswordHash', null);
       let legacy = resource.data.get('groupPassword', null);
-      if (hash == null && legacy == null) return true;
-      return get(/databases/$(database)/documents/conversations/$(convId)/joinAttempts/$(myUid())).data.passwordAttempt == hash;
+      return (hash == null && legacy == null)
+          || get(/databases/$(database)/documents/conversations/$(convId)/joinAttempts/$(myUid())).data.passwordAttempt == hash;
     }
     function parentConv(convId) {
       return get(/databases/$(database)/documents/conversations/$(convId)).data;
