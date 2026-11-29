@@ -29,6 +29,7 @@ class Permissions {
   static const String broadcast = 'broadcast'; // بث وتنبيهات
   static const String controlUsers = 'controlUsers'; // إخفاء أقسام/حظر محادثة
   static const String deleteAnyMessage = 'deleteAnyMessage'; // حذف أي رسالة مخالفة
+  static const String muteUsers = 'muteUsers'; // كتم مستخدم (رسايله توصل من غير إشعار)
   static const String replyTickets = 'replyTickets'; // الرد على تذاكر خدمة العملاء
   static const String changeSettings = 'changeSettings'; // إعدادات/كلمة سر
   static const String manageFeatures = 'manageFeatures'; // فتح مزايا مقفولة
@@ -62,6 +63,7 @@ class Permissions {
     broadcast: 'بث وتنبيهات للكل',
     controlUsers: 'التحكم في المستخدمين والمجموعات',
     deleteAnyMessage: 'حذف أي رسالة',
+    muteUsers: 'كتم مستخدم (رسايله توصل من غير إشعار)',
     replyTickets: 'الرد على تذاكر الدعم',
     changeSettings: 'تغيير الإعدادات',
     manageFeatures: 'إدارة المزايا والنقاط والمكافآت',
@@ -82,6 +84,7 @@ class Permissions {
         broadcast: true,
         controlUsers: true,
         deleteAnyMessage: true,
+        muteUsers: true,
         replyTickets: true,
         changeSettings: false,
         manageFeatures: true, // الأدمن يقدر يفتح المزايا المقفولة
@@ -90,20 +93,26 @@ class Permissions {
         viewArchive: true,
         manageReports: true,
       },
+      // المشرف: الدور نفسه مبيمنحش أي صلاحية افتراضياً — الصلاحيات
+      // بتتحدد لكل مودريتور على حدة من سجله (panelAccess +
+      // modPermissions) والمالك هو اللي يمنحها/يسحبها. الصف ده
+      // موجود بس عشان المصفوفة تفضل مكتملة؛ الفحص الفعلي بيقرا
+      // سجل المودريتور مش الصف ده.
       'moderator': {
         manageRoles: false,
         banUsers: false,
         verifyUsers: false,
         broadcast: false,
         controlUsers: false,
-        deleteAnyMessage: true,
-        replyTickets: true,
+        deleteAnyMessage: false,
+        replyTickets: false,
         changeSettings: false,
         manageFeatures: false,
         manageBadges: false,
         manageInvites: false,
-        viewArchive: true, // المشرف بيراجع البلاغات والأرشيف (تبويباته فيهم)
-        manageReports: true,
+        viewArchive: false,
+        manageReports: false,
+        muteUsers: false,
       },
     };
   }
@@ -132,6 +141,10 @@ bool canReplyToTickets(UserRole role, [Map<String, Map<String, bool>>? matrix]) 
 /// هل الدور ده يقدر يحذف أي رسالة؟ (رئيسي/أدمن/مشرف).
 bool canDeleteAnyMessage(UserRole role, [Map<String, Map<String, bool>>? matrix]) =>
     hasPermission(role, Permissions.deleteAnyMessage, matrix);
+
+/// هل الدور ده يقدر يكتم مستخدم؟ (رئيسي/أدمن — أو مودريتور بصلاحية فردية).
+bool canMuteUsers(UserRole role, [Map<String, Map<String, bool>>? matrix]) =>
+    hasPermission(role, Permissions.muteUsers, matrix);
 
 /// هل الدور ده يقدر يغيّر إعدادات التطبيق وكلمة السر؟ (الأدمن الرئيسي بس).
 bool canChangeSettings(UserRole role) => role == UserRole.superAdmin;

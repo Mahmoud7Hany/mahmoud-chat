@@ -151,15 +151,27 @@ class _AdminScreenState extends State<AdminScreen> {
           .toList();
     }
     if (_isMod) {
-      // المشرف: تبويبات محدودة — يرد على التذاكر ويحذف رسايل بس.
-      return const [
+      // المشرف: التبويبات حسب صلاحياته الفردية بس — مفيش
+      // تبويبات شاملة لكل المودريتورز. نظرة عامة والإشعارات
+      // ظاهرين دايماً (قراءة)، والباقي بصلاحيته.
+      final tabs = <({String label, IconData icon})>[
         (label: 'نظرة عامة', icon: Icons.dashboard),
-        (label: 'التذاكر', icon: Icons.support_agent),
-        (label: 'البلاغات', icon: Icons.flag),
         (label: 'الإشعارات', icon: Icons.notifications),
-        (label: 'الدعوات', icon: Icons.mail),
-        (label: 'الأرشيف', icon: Icons.archive),
       ];
+      if (store.hasPerm(Permissions.banUsers) ||
+          store.hasPerm(Permissions.muteUsers)) {
+        tabs.add((label: 'المستخدمون', icon: Icons.people));
+      }
+      if (store.hasPerm(Permissions.replyTickets)) {
+        tabs.add((label: 'التذاكر', icon: Icons.support_agent));
+      }
+      if (store.hasPerm(Permissions.manageReports)) {
+        tabs.add((label: 'البلاغات', icon: Icons.flag));
+      }
+      if (store.hasPerm(Permissions.deleteAnyMessage)) {
+        tabs.add((label: 'الأرشيف', icon: Icons.archive));
+      }
+      return tabs;
     }
     return const [
       (label: 'نظرة عامة', icon: Icons.dashboard),
@@ -2197,6 +2209,46 @@ class _UsersTabState extends State<_UsersTab> {
                     );
                   },
                 ),
+                const SizedBox(height: 8),
+                // صلاحيات المودريتور الفردية (المالك بس): إذن فتح
+                // اللوحة + صلاحية واحدة واحدة. المودريتور ممنوع
+                // من اللوحة افتراضياً لحد ما المالك يمنحه الإذن.
+                if (_isSuper && u.role == UserRole.moderator) ...[
+                  const SizedBox(height: 12),
+                  const Text('صلاحيات المودريتور (منح/سحب واحدة واحدة):',
+                      style: TextStyle(
+                          color: _gold, fontWeight: FontWeight.bold)),
+                  Text(
+                      'المودريتور ممنوع من لوحة التحكم افتراضياً — افتح له اللوحة أولاً، وبعدين ادّيه الصلاحيات اللي محتاجها بس. السحب فوري وبيتقفل من القواعد مش الواجهة بس.',
+                      style: TextStyle(
+                          color: _mutC(context), fontSize: 12)),
+                  SwitchListTile(
+                    title: Text('فتح لوحة التحكم 🛡️',
+                        style: TextStyle(color: _txtC(context))),
+                    subtitle: Text('من غيرها ميشوفش اللوحة أصلاً',
+                        style: TextStyle(
+                            color: _mutC(context), fontSize: 12)),
+                    value: u.panelAccess,
+                    activeColor: _gold,
+                    onChanged: (v) async {
+                      await store.setPanelAccess(u.id, v);
+                      setDialog(() {});
+                    },
+                  ),
+                  ...ChatStore.modGrantablePermissions.map((p) {
+                    final on = u.modPermissions[p] ?? false;
+                    return SwitchListTile(
+                      title: Text(Permissions.arabicNames[p] ?? p,
+                          style: TextStyle(color: _txtC(context))),
+                      value: on,
+                      activeColor: _gold,
+                      onChanged: (v) async {
+                        await store.setModeratorPermission(u.id, p, v);
+                        setDialog(() {});
+                      },
+                    );
+                  }),
+                ],
                 const SizedBox(height: 8),
                 // مزايا المستخدم (toggle لكل ميزة).
                 const Text('مزايا المستخدم (فك/قفل واحدة واحدة):',
@@ -6213,10 +6265,10 @@ class _SettingsTabState extends State<_SettingsTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'عدّل صلاحيات الأدمن المعيّن والمشرف — التغيير بيسمع فوراً في كل حاجة (الحظر، البث، البلاغات...). الترقيات وتغيير الإعدادات مقفولين على المالك دايماً ومش هنا.',
+                  'عدّل صلاحيات الأدمن المعيّن — التغيير بيسمع فوراً في كل حاجة (الحظر، البث، البلاغات...). الترقيات وتغيير الإعدادات مقفولين على المالك دايماً ومش هنا. صلاحيات المودريتور مش من هنا: بتتحدد لكل مودريتور على حدة من صفحة المستخدم (قسم «صلاحيات المودريتور»).',
                   style: TextStyle(color: _mutC(context)),
                 ),
-                for (final role in [UserRole.admin, UserRole.moderator]) ...[
+                for (final role in [UserRole.admin]) ...[
                   const SizedBox(height: 10),
                   Text(roleLabel(role),
                       style: const TextStyle(

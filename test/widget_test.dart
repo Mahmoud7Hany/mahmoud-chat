@@ -257,6 +257,10 @@ void main() {
       expect(await store.replyAsUser(ticket.id, 'رد تاني'), isFalse);
       expect(ticket.messages.length, 1);
       // المشرف يرد → الباب بيتفتح للمستخدم يرد مرة واحدة تانية.
+      // (سارة محتاجة صلاحية التذاكر الفردية من المالك — v1.4.7+26.)
+      store.currentUserId = 'me';
+      await store.setModeratorPermission(
+          'sara', Permissions.replyTickets, true);
       store.currentUserId = 'sara';
       expect(await store.replyToTicket(ticket.id, 'أهلاً بيك، جرب تقفل وتفتح'),
           isTrue);
@@ -463,6 +467,12 @@ void main() {
     testWidgets('المشرف بيشوف لقبه ومجموعاته بس — من غير المستخدمون والشارات',
         (tester) async {
       final store = await loggedInStore('sara', '123456');
+      // سارة مشرفة — المالك يمنحها إذن اللوحة + صلاحية التذاكر.
+      store.currentUserId = 'me';
+      await store.setPanelAccess('sara', true);
+      await store.setModeratorPermission(
+          'sara', Permissions.replyTickets, true);
+      store.currentUserId = 'sara';
       await tester.pumpWidget(MaterialApp(home: AdminScreen(store: store)));
       await tester.pumpAndSettle();
       expect(find.text('⭐ مشرف'), findsOneWidget);
@@ -736,10 +746,14 @@ void main() {
       expect(store2.rolePermissions['admin']!['banUsers'], isFalse);
     });
 
-    test('ج5: المشرف عنده إدارة البلاغات والأرشيف في الافتراضي', () {
+    test('ج5: المشرف مبياخدش صلاحيات من الدور افتراضياً — الصلاحيات فردية',
+        () {
       final defs = Permissions.defaults();
-      expect(defs['moderator']!['manageReports'], isTrue);
-      expect(defs['moderator']!['viewArchive'], isTrue);
+      expect(defs['moderator']!['manageReports'], isFalse);
+      expect(defs['moderator']!['viewArchive'], isFalse);
+      expect(defs['moderator']!['deleteAnyMessage'], isFalse);
+      expect(defs['moderator']!['replyTickets'], isFalse);
+      expect(defs['moderator']!['banUsers'], isFalse);
     });
 
     test('ب1: تعديل شارة موجودة بيغيّر لونها ومزاياها', () async {
@@ -1747,6 +1761,10 @@ void main() {
     testWidgets('أ4: المشرف مش شايف خيار البث ولا الإجباري في نموذج الإشعارات',
         (tester) async {
       final store = await loggedInStore('sara', '123456');
+      // سارة مشرفة — المالك يمنحها إذن فتح اللوحة (التبويب ظاهر ليها دايماً).
+      store.currentUserId = 'me';
+      await store.setPanelAccess('sara', true);
+      store.currentUserId = 'sara';
       await openAdminSection(tester, store, 'الإشعارات');
       expect(find.text('📣 إرسال إشعار جديد'), findsOneWidget);
       expect(find.text('إشعار إجباري 📢'), findsNothing);
@@ -2160,6 +2178,9 @@ void main() {
       await store.load();
       store.currentUserId = 'ahmed';
       final ticket = await store.createTicket('مشكلة', 'التطبيق بيهنج');
+      store.currentUserId = 'me';
+      await store.setModeratorPermission(
+          'sara', Permissions.replyTickets, true);
       store.currentUserId = 'sara';
       expect(
           await store.closeTicket(ticket.id, reason: 'اتحلت من الدعم ✅'),
@@ -2178,6 +2199,9 @@ void main() {
       await store.load();
       store.currentUserId = 'ahmed';
       final ticket = await store.createTicket('مشكلة', 'التطبيق بيهنج');
+      store.currentUserId = 'me';
+      await store.setModeratorPermission(
+          'sara', Permissions.replyTickets, true);
       store.currentUserId = 'sara';
       expect(await store.replyToTicket(ticket.id, 'أهلاً بيك'), isTrue);
       // الدعم يقفل المحادثة على المستخدم.
@@ -2198,6 +2222,9 @@ void main() {
       await store.load();
       store.currentUserId = 'ahmed';
       final ticket = await store.createTicket('مشكلة', 'التطبيق بيهنج');
+      store.currentUserId = 'me';
+      await store.setModeratorPermission(
+          'sara', Permissions.replyTickets, true);
       store.currentUserId = 'sara';
       expect(await store.replyToTicket(ticket.id, 'جرب تقفل وتفتح'), isTrue);
       store.currentUserId = 'ahmed';
@@ -2724,6 +2751,123 @@ void main() {
     });
   });
 
+group('الأدوار والمزايا والرسايل الإجبارية (v1.4.7+26)', () {
+    Future<ChatStore> ownerStore() async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore(demoSeed: true);
+      await store.load();
+      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+          'ok');
+      return store;
+    }
+
+    test('المودريتور ممنوع من اللوحة افتراضياً، والمالك يمنح ويسحب الإذن',
+        () async {
+      final store = await ownerStore();
+      // سارة مشرفة في البيانات التجريبية — من غير إذن.
+      expect(store.userById('sara').role, UserRole.moderator);
+      expect(store.userById('sara').panelAccess, isFalse);
+      store.currentUserId = 'sara';
+      expect(store.canAccessAdminPanel, isFalse);
+      // المالك يمنح الإذن.
+      store.currentUserId = 'me';
+      expect(await store.setPanelAccess('sara', true), isTrue);
+      store.currentUserId = 'sara';
+      expect(store.canAccessAdminPanel, isTrue);
+      // المالك يسحب الإذن — بيتقفل فوراً.
+      store.currentUserId = 'me';
+      expect(await store.setPanelAccess('sara', false), isTrue);
+      store.currentUserId = 'sara';
+      expect(store.canAccessAdminPanel, isFalse);
+    });
+
+    test('صلاحية فردية: المودريتور يحظر بس لو المالك مدّيه صلاحية الحظر',
+        () async {
+      final store = await ownerStore();
+      expect(await store.setPanelAccess('sara', true), isTrue);
+      // من غير صلاحية الحظر: الحظر مرفوض.
+      store.currentUserId = 'sara';
+      expect(store.hasPerm(Permissions.banUsers), isFalse);
+      await store.banUser('omar', reason: 'اختبار');
+      expect(store.userById('omar').isBanned, isFalse);
+      // المالك يمنح صلاحية الحظر.
+      store.currentUserId = 'me';
+      expect(
+          await store.setModeratorPermission(
+              'sara', Permissions.banUsers, true),
+          isTrue);
+      store.currentUserId = 'sara';
+      expect(store.hasPerm(Permissions.banUsers), isTrue);
+      expect(store.hasPerm(Permissions.deleteAnyMessage), isFalse);
+      await store.banUser('omar', reason: 'اختبار');
+      expect(store.userById('omar').isBanned, isTrue);
+      // سحب الصلاحية: الحظر التاني مرفوض.
+      store.currentUserId = 'me';
+      expect(
+          await store.setModeratorPermission(
+              'sara', Permissions.banUsers, false),
+          isTrue);
+      store.currentUserId = 'sara';
+      await store.banUser('laila', reason: 'اختبار');
+      expect(store.userById('laila').isBanned, isFalse);
+    });
+
+    test('صلاحيات المودريتور الفردية بتتحفظ في JSON وترجع زي ما هي',
+        () async {
+      final u = ChatUser(
+        id: 'mod1',
+        name: 'مشرف اختبار',
+        role: UserRole.moderator,
+        panelAccess: true,
+        modPermissions: {Permissions.banUsers: true},
+      );
+      final back = ChatUser.fromJson(u.toJson());
+      expect(back.panelAccess, isTrue);
+      expect(back.modPermissions[Permissions.banUsers], isTrue);
+      final plain = ChatUser(id: 'u1', name: 'عادي');
+      expect(plain.panelAccess, isFalse);
+      expect(plain.modPermissions, isEmpty);
+    });
+
+    test('setUserFeature بيحفظ القيمة ويبعت إشعار للمستخدم', () async {
+      final store = await ownerStore();
+      final ahmed = store.userById('ahmed');
+      expect(store.hasFeature(ahmed, AppConstants.featureEphemeral),
+          isFalse);
+      await store.setUserFeature(
+          'ahmed', AppConstants.featureEphemeral, true);
+      expect(store.hasFeature(ahmed, AppConstants.featureEphemeral),
+          isTrue);
+      expect(
+          store.notifications
+              .any((n) => n.targetUserId == 'ahmed' && n.kind == 'feature'),
+          isTrue);
+    });
+
+    test('تأكيد الرسالة الإجبارية بيتسجل محلياً ومبيرجعش حتى لو نسخة السحابة من غيره',
+        () async {
+      final store = await ownerStore();
+      await store.sendForcedMessage('رسالة اختبار مهمة');
+      store.currentUserId = 'ahmed';
+      final fm = store.pendingForcedMessage;
+      expect(fm, isNotNull);
+      await store.acknowledgeForcedMessage(fm!.id);
+      expect(store.pendingForcedMessage, isNull);
+      // محاكاة نسخة سحابية قديمة (من غير التأكيد) ترجع تاني:
+      fm.acknowledgedBy.remove('ahmed');
+      expect(store.pendingForcedMessage, isNull);
+      expect(store.readForcedMessageIds.contains(fm.id), isTrue);
+    });
+
+    test('تفعيل الصيانة مرتين مبيعملش تنبيهين', () async {
+      final store = await ownerStore();
+      await store.setMaintenance(true);
+      await store.setMaintenance(true);
+      final warns = store.forcedMessages
+          .where((f) => f.text.startsWith('⚠️ تنبيه: التطبيق هيدخل'))
+          .toList();
+      expect(warns.length, 1);
+    });
+  });
+
 }
-
-

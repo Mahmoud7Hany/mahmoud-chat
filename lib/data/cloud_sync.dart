@@ -47,6 +47,7 @@ class CloudSync {
     'darkMode',
     'userThemeColorValue',
     'bubbleRounded',
+    'readForcedMessageIds', // رسايل إجبارية اتأكدت قراءتها على الجهاز ده
   };
 
   // ---------- خريطة القوائم ← مجموعات Firestore ----------
@@ -384,6 +385,26 @@ class CloudSync {
   static bool writerIsStaff = false;
   static bool writerIsAdmin = false;
   static bool writerIsSuperAdmin = false;
+  static bool writerPanelAccess = false;
+  static Map<String, bool> writerModPerms = {};
+
+  /// هل الكاتب الحالي يقدر يتصرّف في رسايل غيره (حذف/تعديل)؟
+  /// = أدمن/مالك، أو مودريتور معاه صلاحية حذف الرسايل الفردية.
+  static bool get _writerCanActOnOthersMessages =>
+      writerIsAdmin || (writerModPerms['deleteAnyMessage'] ?? false);
+
+  /// مفاتيح الحقول اللي اتغيرت بين نسختين من نفس الكيان.
+  static Set<String> _changedKeys(dynamic oldEntity, dynamic newEntity) {
+    final oldMap = oldEntity as Map? ?? {};
+    final newMap = newEntity as Map? ?? {};
+    final keys = <String>{
+      ...oldMap.keys.map((k) => k.toString()),
+      ...newMap.keys.map((k) => k.toString()),
+    };
+    return keys
+        .where((k) => jsonEncode(oldMap[k]) != jsonEncode(newMap[k]))
+        .toSet();
+  }
 
   /// هل الكتابة دي مسموحة للكاتب الحالي حسب قواعد Firestore؟
   /// (مطابقة للقواعد في firestore.rules — أي اختلاف بينهم
@@ -399,7 +420,10 @@ class CloudSync {
     if (isDelete) {
       switch (key) {
         case 'users':
+          return writerIsAdmin; // حذف مستخدم = أدمن/مالك بس
         case 'banRecords':
+          return writerIsAdmin ||
+              (writerModPerms['banUsers'] ?? false);
         case 'chatRequests':
           return writerIsStaff;
         case 'groupDirectory':
@@ -416,15 +440,37 @@ class CloudSync {
     switch (key) {
       case 'users':
         if (isNew) return true; // الإنشاء لأي مسجّل
-        if (writerIsStaff) return true;
+        if (writerIsAdmin) return true;
+        // مودريتور بصلاحية حظر: يعدّل حقول الحظر بس.
+        if (writerModPerms['banUsers'] == true) {
+          final changed = _changedKeys(oldEntity, newEntity);
+          if (changed.isNotEmpty &&
+              changed.every((k) => const [
+                    'isBanned',
+                    'banReason',
+                    'banUntil',
+                  ].contains(k))) {
+            return true;
+          }
+        }
+        // مودريتور بصلاحية كتم: يعدّل isMuted بس.
+        if (writerModPerms['muteUsers'] == true) {
+          final changed = _changedKeys(oldEntity, newEntity);
+          if (changed.isNotEmpty && changed.every((k) => k == 'isMuted')) {
+            return true;
+          }
+        }
         if (id != writerUserId) return false;
-        // تعديل بروفايله هو بس، ومن غير ما يغيّر الدور أو الحظر.
+        // تعديل بروفايله هو بس، ومن غير ما يغيّر الدور أو الحظر
+        // أو صلاحيات اللوحة (دي للمالك بس).
         const protected = [
           'role',
           'isBanned',
           'banReason',
           'banUntil',
           'isHiddenFromUsers',
+          'panelAccess',
+          'modPermissions',
         ];
         final oldMap = oldEntity as Map? ?? {};
         final newMap = newEntity as Map? ?? {};
@@ -438,7 +484,7 @@ class CloudSync {
           final members = (newEntity as Map?)?['memberIds'];
           return members is List && members.contains(writerUserId);
         }
-        if (writerIsStaff) return true;
+        if (writerIsAdmin) return true;
         final oldMembers = (oldEntity as Map?)?['memberIds'];
         final newMembers = (newEntity as Map?)?['memberIds'];
         if (oldMembers is! List || newMembers is! List) return false;
@@ -459,7 +505,8 @@ class CloudSync {
         return true; // أي مسجّل
       case 'tickets':
         if (isNew) return true;
-        return writerIsStaff ||
+        return writerIsAdmin ||
+            (writerModPerms['replyTickets'] ?? false) ||
             (oldEntity as Map?)?['userId'] == writerUserId;
       case 'notifications':
         if (isNew) return true;
@@ -468,14 +515,17 @@ class CloudSync {
         if (isNew) return true;
         return (oldEntity as Map?)?['userId'] == writerUserId;
       case 'reports':
+        return isNew ||
+            writerIsAdmin ||
+            (writerModPerms['manageReports'] ?? false);
       case 'featureRequests':
-        return isNew || writerIsStaff;
+        return isNew || writerIsAdmin;
       case 'activityLog':
       case 'pointsLog':
       case 'nameChangeHistory':
         return isNew; // مفيش قاعدة تعديل أصلاً — الإنشاء بس
       case 'banRecords':
-        return writerIsStaff;
+        return writerIsAdmin || (writerModPerms['banUsers'] ?? false);
       case 'accessGrants':
         return writerIsSuperAdmin;
       case 'groupDirectory':
@@ -636,13 +686,13 @@ class CloudSync {
       }
       // إنشاء رسالة باسم حد تاني ممنوع — بيتخطى عشان ما يبوّظش الدفعة.
       if (oldMsg == null &&
-          !writerIsStaff &&
+          !writerIsAdmin &&
           (newMsg as Map?)?['senderId'] != writerUserId) {
         continue;
       }
       // تعديل رسالة حد تاني ممنوع — بيتخطى عشان ما يبوّظش الدفعة.
       if (oldMsg != null &&
-          !writerIsStaff &&
+          !_writerCanActOnOthersMessages &&
           (oldMsg as Map?)?['senderId'] != writerUserId) {
         continue;
       }
@@ -654,7 +704,7 @@ class CloudSync {
     for (final id in oldById.keys) {
       if (!newById.containsKey(id)) {
         final oldMsg = oldById[id];
-        if (!writerIsStaff &&
+        if (!_writerCanActOnOthersMessages &&
             (oldMsg as Map?)?['senderId'] != writerUserId) {
           continue;
         }

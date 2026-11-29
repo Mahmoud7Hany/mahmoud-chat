@@ -99,6 +99,13 @@ class ChatUser {
     // الجهاز ده لما يختار "حظر جهازه" من صفحة المستخدم.
     this.lastDeviceId,
     Map<String, bool>? features,
+    // --- صلاحيات المودريتور الفردية (المالك بس يمنحها/يسحبها) ---
+    // panelAccess = يقدر يفتح لوحة التحكم أصلاً (المودريتور ممنوع
+    // منها افتراضياً)؛ modPermissions = صلاحية واحدة واحدة (حظر /
+    // حذف رسايل / كتم / بلاغات / تذاكر). الأدمن المعيّن والمالك
+    // مش محتاجين الحقول دي (صلاحياتهم من الدور نفسه).
+    this.panelAccess = false,
+    Map<String, bool>? modPermissions,
     // --- النقاط والمكافآت ---
     this.points = 0, // رصيد النقاط الحالي
     this.pointsToday = 0, // نقاط الرسايل اللي اتجمعت النهاردة (للسقف اليومي)
@@ -128,7 +135,8 @@ class ChatUser {
               AppConstants.featureCustomTheme: true,
               AppConstants.featureSavedMessages: true,
               AppConstants.featureStatuses: true,
-            };
+            },
+        modPermissions = modPermissions ?? {};
 
   final String id; // معرّف ثابت مبيتغيّرش (بيتربط بيه كل حاجة: رسايل، حظر، شارات...)
   String name; // الاسم الظاهر في المحادثات والقوائم (قابل للتغيير من البروفايل)
@@ -169,6 +177,8 @@ class ChatUser {
   String? inviteCodeUsed; // الكود اللي دخل بيه (لو فيه)
   String? lastDeviceId; // آخر جهاز دخل منه (بصمة الجهاز المحلية)
   Map<String, bool> features; // المزايا المفعّلة ليه (صور/مجموعات/صوتي)
+  bool panelAccess; // المودريتور: المالك مدّيه إذن يفتح لوحة التحكم (افتراضياً ممنوع)
+  Map<String, bool> modPermissions; // صلاحيات المودريتور الفردية (حظر/حذف/كتم/بلاغات/تذاكر)
   // --- النقاط والمكافآت ---
   int points; // رصيد النقاط الحالي
   int pointsToday; // نقاط الرسايل اللي اتجمعت النهاردة (للسقف اليومي)
@@ -226,6 +236,8 @@ class ChatUser {
         'inviteCodeUsed': inviteCodeUsed,
         'lastDeviceId': lastDeviceId,
         'features': features,
+        'panelAccess': panelAccess,
+        'modPermissions': modPermissions,
         'points': points,
         'pointsToday': pointsToday,
         'pointsTodayDate': pointsTodayDate,
@@ -293,6 +305,11 @@ class ChatUser {
       fcmTokens: (json['fcmTokens'] as List? ?? []).cast<String>(),
       fcmTokenUpdatedAt: json['fcmTokenUpdatedAt'] as String?,
       features: (json['features'] as Map<String, dynamic>? ?? {}).map(
+        (k, v) => MapEntry(k, v as bool),
+      ),
+      panelAccess: json['panelAccess'] as bool? ?? false,
+      modPermissions:
+          (json['modPermissions'] as Map<String, dynamic>? ?? {}).map(
         (k, v) => MapEntry(k, v as bool),
       ),
     );

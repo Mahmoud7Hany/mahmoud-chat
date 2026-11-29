@@ -5,7 +5,9 @@
 // بيكتبه عند كل دخول. الأدوار بتتقرا من مستند المستخدم (users/{userId} → role):
 //   - superAdmin: المالك (محمود) — كل الصلاحيات.
 //   - admin: أدمن معيّن — صلاحيات الإدارة.
-//   - moderator: مشرف — صلاحيات محدودة (رد على التذاكر والبلاغات).
+//   - moderator: مشرف — ممنوع من اللوحة افتراضياً؛ المالك يمنحه
+//     إذن فتح اللوحة (panelAccess) وصلاحيات فردية (modPermissions:
+//     حظر/حذف رسايل/كتم/بلاغات/تذاكر) من سجله، والقواعد بتطبّقها.
 // ملاحظات:
 //  - المنطق الدقيق (مين يقدر يعمل إيه) بيتنفّذ في كود التطبيق؛
 //    القواعد دي هي خط الدفاع الأخير ضد الكتابة المباشرة على الداتا.
@@ -39,8 +41,34 @@ service cloud.firestore {
           .data.role;
     }
 
+    // مستند المستخدم الحالي (للصلاحيات الفردية للمودريتور).
+    function myUserDoc() {
+      return get(/databases/$(database)/documents/users/$(myUserId())).data;
+    }
+
+    // إذن فتح لوحة التحكم: المالك/الأدمن بالدور؛ المودريتور لازم
+    // panelAccess == true في سجله (ممنوع افتراضياً).
+    function myPanelAccess() {
+      return signedIn()
+          && (myRole() in ['superAdmin', 'admin']
+              || (myRole() == 'moderator'
+                  && myUserDoc().get('panelAccess', false) == true));
+    }
+
+    // صلاحية فردية لمودريتور (p من: banUsers / deleteAnyMessage /
+    // muteUsers / manageReports / replyTickets) — المالك/الأدمن
+    // عندهم كل الصلاحيات دي بالدور.
+    function myModPerm(p) {
+      return signedIn()
+          && (myRole() in ['superAdmin', 'admin']
+              || (myRole() == 'moderator'
+                  && myUserDoc().get('modPermissions', {}).get(p, false) == true));
+    }
+
+    // «الطاقم» للقراءات = اللي معاه إذن لوحة (المالك/الأدمن، أو
+    // مودريتور بإذن). مودريتور من غير الإذن بيتعامل كمستخدم عادي.
     function isStaff() {
-      return signedIn() && myRole() in ['superAdmin', 'admin', 'moderator'];
+      return myPanelAccess();
     }
 
     function isAdmin() {
@@ -65,13 +93,21 @@ service cloud.firestore {
       // المستخدم يعدّل بروفايله هو بس، ومن غير ما يغيّر الدور أو الحظر.
       allow update: if isMe(userId)
         && !request.resource.data.diff(resource.data).affectedKeys()
-            .hasAny(['role', 'isBanned', 'banReason', 'banUntil', 'isHiddenFromUsers']);
+            .hasAny(['role', 'isBanned', 'banReason', 'banUntil', 'isHiddenFromUsers', 'panelAccess', 'modPermissions']);
       // الإنشاء لأي مسجّل — البذرة الأولية بتتكتب مرة واحدة
       // بأول دخول (وفيها مستندات مستخدمين تانيين)، والتطبيق
       // هو اللي بيحدد مين ينشئ إيه؛ التعديل والحذف مقفولين.
       allow create: if signedIn();
-      // الحذف والتعديل الكامل للطاقم بس.
-      allow delete, update: if isStaff();
+      // الحذف للأدمن/المالك بس. التعديل الكامل للأدمن/المالك،
+      // والمودريتور بصلاحية فردية يعدّل حقول الحظر أو الكتم بس.
+      allow delete: if isAdmin();
+      allow update: if isAdmin()
+        || (myRole() == 'moderator' && myModPerm('banUsers')
+            && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['isBanned', 'banReason', 'banUntil']))
+        || (myRole() == 'moderator' && myModPerm('muteUsers')
+            && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(['isMuted']));
     }
 
     // ---------- المحادثات والرسائل ----------
@@ -119,7 +155,7 @@ service cloud.firestore {
       allow read: if signedIn() && convVisible(resource.data);
       allow create: if signedIn() && (isStaff()
           || request.resource.data.memberIds.hasAny([myUserId()]));
-      allow update: if signedIn() && (isStaff()
+      allow update: if signedIn() && (isAdmin()
           || (convVisible(resource.data) && memberIdsSelfOnly())
           || (joinOnlySelf() && joinAllowed(convId)));
       allow delete: if isAdmin();
@@ -130,10 +166,11 @@ service cloud.firestore {
         allow read: if signedIn() && (isStaff()
             || parentConv(convId).isGlobal == true
             || parentConv(convId).memberIds.hasAny([myUserId()]));
-        allow create: if signedIn() && (isStaff()
+        allow create: if signedIn() && (isAdmin()
             || (parentConv(convId).memberIds.hasAny([myUserId()])
                 && request.resource.data.senderId == myUserId()));
-        allow update, delete: if isStaff()
+        allow update, delete: if isAdmin()
+          || myModPerm('deleteAnyMessage')
           || resource.data.senderId == myUserId();
       }
       // محاولات الانضمام للجروب المقفول: إنشاء/قراءة/حذف
@@ -171,7 +208,8 @@ service cloud.firestore {
       // الإنشاء لأي مسجّل — البذرة الأولية فيها عناصر
       // مستخدمين تانيين؛ القراءة/التعديل لصاحبها أو الطاقم.
       allow create: if signedIn();
-      allow update: if isStaff()
+      allow update: if isAdmin()
+        || myModPerm('replyTickets')
         || resource.data.userId == myUserId();
       allow delete: if isAdmin();
     }
@@ -192,13 +230,13 @@ service cloud.firestore {
     match /reports/{reportId} {
       allow read: if isStaff();
       allow create: if signedIn();
-      allow update: if isStaff();
+      allow update: if isAdmin() || myModPerm('manageReports');
       allow delete: if isAdmin();
     }
     match /featureRequests/{reqId} {
       allow read: if signedIn();
       allow create: if signedIn();
-      allow update: if isStaff();
+      allow update: if isAdmin();
       allow delete: if isAdmin();
     }
 
@@ -239,7 +277,7 @@ service cloud.firestore {
     // ---------- باقي المجموعات (حظر/طلبات/جدولة/استطلاعات/حالات) ----------
     match /banRecords/{id} {
       allow read: if isStaff();
-      allow write: if isStaff();
+      allow write: if isAdmin() || myModPerm('banUsers');
     }
     match /pairBlocks/{id} {
       allow read: if signedIn();

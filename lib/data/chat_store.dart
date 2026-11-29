@@ -159,6 +159,10 @@ class ChatStore extends ChangeNotifier {
   List<Poll> polls = []; // الاستطلاعات داخل المحادثات
   List<BadgeDef> badgeDefs = []; // تعريفات الشارات (الاسم/اللون/الشروط/المزايا)
   List<ForcedMessage> forcedMessages = []; // رسائل الأدمن الإجبارية
+  // معرّفات الرسايل الإجبارية اللي المستخدم أكّد قراءتها على الجهاز
+  // ده — محلي بس (مش بيتزامن) عشان التأكيد ميرجعش يضيع لو الدفع
+  // للسحابة اتأخر أو فشل قبل ما التبويب يتقفل.
+  Set<String> readForcedMessageIds = {};
   List<StatusPost> statuses = []; // الحالات (بتختفي بعد 24 ساعة)
 
   // ================= النقاط والمكافآت =================
@@ -425,6 +429,9 @@ class ChatStore extends ChangeNotifier {
     localPasswords =
         (data['localPasswords'] as Map<String, dynamic>? ?? {})
             .map((k, v) => MapEntry(k, v.toString()));
+    readForcedMessageIds = {
+      ...(data['readForcedMessageIds'] as List? ?? []).map((e) => e.toString())
+    };
     // رجّع باسوردات الجهاز ده لكل مستخدم (الدخول الأوفلاين) —
     // الباسوردات مش بتتحفظ في قايمة المستخدمين نفسها أبداً.
     for (final u in users) {
@@ -939,6 +946,7 @@ class ChatStore extends ChangeNotifier {
       'browserNotificationsEnabled': browserNotificationsEnabled,
       'adminNotificationsOff': adminNotificationsOff,
       'localPasswords': localPasswords,
+      'readForcedMessageIds': readForcedMessageIds.toList(),
       'appName': appName,
       'welcomeMessage': welcomeMessage,
       'primaryColorValue': primaryColorValue,
@@ -1041,7 +1049,18 @@ class ChatStore extends ChangeNotifier {
     return UserRole.user;
   }
 
-  bool _realIsStaff() => _realRole() != UserRole.user;
+  // «من الطاقم» للقراءات السحابية = المالك/الأدمن، أو مودريتور
+  // معاه إذن فتح اللوحة. مودريتور من غير الإذن بيتعامل كمستخدم
+  // عادي (محادثاته بس + الشات العالمي).
+  bool _realIsStaff() {
+    final role = _realRole();
+    if (role == UserRole.superAdmin || role == UserRole.admin) return true;
+    if (role != UserRole.moderator) return false;
+    for (final u in users) {
+      if (u.id == currentUserId) return u.panelAccess;
+    }
+    return false;
+  }
 
   /// فلتر الخصوصية (عميل): بعد أي تحميل/دمج سحابي، شيل من المخزن
   /// أي محادثة المستخدم الحالي مش طرف فيها (ولا شات عالمي ولا
@@ -1143,10 +1162,18 @@ class ChatStore extends ChangeNotifier {
     }
     CloudSync.writerUserId = current?.id;
     final role = current?.role ?? UserRole.user;
-    CloudSync.writerIsStaff = role != UserRole.user;
+    // هوية الكاتب للتحكم في الكتابة: «طاقم» = مالك/أدمن، أو
+    // مودريتور معاه إذن فتح اللوحة؛ وصلاحيات المودريتور الفردية
+    // بتتاخد من سجله عشان الرفع يتخطى الممنوع عليه.
+    CloudSync.writerIsStaff = role == UserRole.superAdmin ||
+        role == UserRole.admin ||
+        (role == UserRole.moderator && (current?.panelAccess ?? false));
     CloudSync.writerIsAdmin =
         role == UserRole.admin || role == UserRole.superAdmin;
     CloudSync.writerIsSuperAdmin = role == UserRole.superAdmin;
+    CloudSync.writerPanelAccess = current?.panelAccess ?? false;
+    CloudSync.writerModPerms =
+        Map<String, bool>.from(current?.modPermissions ?? {});
     final data = _toCloudJson();
     // الأساس بيتحدّث بس لو الرفع نجح — لو فشل، الفرق هيترفع
     // تاني في أقرب حفظ (من غير ما يضيع).
@@ -2524,6 +2551,54 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     return true;
   }
 
+  /// منح/سحب إذن فتح لوحة التحكم لمودريتور معيّن — المالك بس.
+  /// من غير الإذن ده المودريتور ممنوع من اللوحة تماماً (واجهة + قواعد).
+  Future<bool> setPanelAccess(String userId, bool value) async {
+    if (me.role != UserRole.superAdmin) return false;
+    final target = userById(userId);
+    if (target.role != UserRole.moderator) return false;
+    if (target.panelAccess == value) return false;
+    target.panelAccess = value;
+    _logActivity(
+      value ? 'منح إذن اللوحة' : 'سحب إذن اللوحة',
+      '${me.name} ${value ? 'سمح' : 'منع'} لـ ${target.name} يفتح لوحة التحكم',
+    );
+    await _saveAndNotify();
+    return true;
+  }
+
+  /// منح/سحب صلاحية فردية لمودريتور معيّن — المالك بس.
+  /// [permission] من: banUsers (حظر/بلوك)، deleteAnyMessage (حذف
+  /// رسايل)، muteUsers (كتم)، manageReports (بلاغات)، replyTickets
+  /// (تذاكر). أي صلاحية تانية مرفوضة للمودريتور.
+  static const List<String> modGrantablePermissions = [
+    Permissions.banUsers,
+    Permissions.deleteAnyMessage,
+    Permissions.muteUsers,
+    Permissions.manageReports,
+    Permissions.replyTickets,
+  ];
+
+  Future<bool> setModeratorPermission(
+      String userId, String permission, bool value) async {
+    if (me.role != UserRole.superAdmin) return false;
+    if (!modGrantablePermissions.contains(permission)) return false;
+    final target = userById(userId);
+    if (target.role != UserRole.moderator) return false;
+    if ((target.modPermissions[permission] ?? false) == value) {
+      return false;
+    }
+    target.modPermissions[permission] = value;
+    _logActivity(
+      value ? 'منح صلاحية مودريتور' : 'سحب صلاحية مودريتور',
+      '${me.name} ${value ? 'منح' : 'سحب'} صلاحية '
+      '"${Permissions.arabicNames[permission] ?? permission}" '
+      'لـ ${target.name}',
+    );
+    await _saveAndNotify();
+    return true;
+  }
+
   /// تعديل صلاحية معينة لدور معين (مصفوفة الصلاحيات) — الأدمن الرئيسي بس.
   /// ملاحظة: صلاحية manageRoles (الترقيات) مقفولة على الأدمن الرئيسي دايماً
   /// ومش بتتعدل من المصفوفة.
@@ -2531,6 +2606,9 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       UserRole role, String permission, bool value) async {
     if (me.role != UserRole.superAdmin) return false;
     if (role == UserRole.superAdmin || role == UserRole.user) return false;
+    // صف المودريتور مبيحكمش حاجة دلوقتي — صلاحيات المودريتور
+    // فردية من سجله (setModeratorPermission)، فتعديل الصف مرفوض.
+    if (role == UserRole.moderator) return false;
     if (permission == Permissions.manageRoles) return false;
     rolePermissions[role.name]?[permission] = value;
     _logActivity(
@@ -2544,7 +2622,8 @@ Future<bool> removeGroupMember(String convId, String userId) async {
 /// تبديل حظر الإرسال لمستخدم (من لوحة الأدمن): الممنوع
 /// من الإرسال بيدخل التطبيق عادي بس أي رسالة يبعتها بتتمنع.
   Future<void> toggleUserBlocked(String userId) async {
-    if (!canControlUsers(effectiveRole, activePermissions)) return;
+    // الحظر/البلوك صلاحية فردية (banUsers) — مش تحكم عام.
+    if (!canBanUsers(effectiveRole, activePermissions)) return;
     final user = userById(userId);
     user.isBlocked = !user.isBlocked;
     await _saveAndNotify();
@@ -2552,7 +2631,8 @@ Future<bool> removeGroupMember(String convId, String userId) async {
 
 /// كتم مستخدم — رسايله بتوصل من غير إشعار عند المستلم.
   Future<void> toggleUserMuted(String userId) async {
-    if (!canControlUsers(effectiveRole, activePermissions)) return;
+    // الكتم صلاحية فردية (muteUsers) — مش تحكم عام.
+    if (!canMuteUsers(effectiveRole, activePermissions)) return;
     final user = userById(userId);
     user.isMuted = !user.isMuted;
     await _saveAndNotify();
@@ -2585,16 +2665,24 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     final user = userById(userId);
     if (user.features[feature] == value) return;
     user.features[feature] = value;
-    _notifyFeatureChange(
-      feature: feature,
-      opened: value,
-      userName: user.name,
-      userId: user.id,
-    );
-    _logActivity(
-      value ? 'فتح ميزة' : 'قفل ميزة',
-      '${user.name}: ${AppConstants.featureNames[feature] ?? feature}',
-    );
+    // الحفظ أولاً — لو الإشعار أو السجل رمى استثناء لأي سبب،
+    // القيمة تفضل محفوظة والمفتاح ما يرجعش مقفول تاني (عطل
+    // بلّغ عنه المستخدم: استثناء في الكونسول + رجوع المفتاح).
+    await _saveAndNotify();
+    try {
+      _notifyFeatureChange(
+        feature: feature,
+        opened: value,
+        userName: user.name,
+        userId: user.id,
+      );
+      _logActivity(
+        value ? 'فتح ميزة' : 'قفل ميزة',
+        '${user.name}: ${AppConstants.featureNames[feature] ?? feature}',
+      );
+    } catch (_) {
+      // الإشعار/السجل إضافات — مش بيأثروا على الميزة نفسها.
+    }
     await _saveAndNotify();
   }
 
@@ -3072,13 +3160,19 @@ Future<bool> removeGroupMember(String convId, String userId) async {
 
 
   /// هل المستخدم الحالي مسموح له يدخل لوحة التحكم؟
-  /// (أدمن رئيسي / أدمن معيّن / مشرف — المشرف بيشوف تبويبات محدودة.
+  /// (المالك والأدمن المعيّن بالدور؛ المودريتور لازم المالك يكون
+  /// مدّيه إذن فتح اللوحة (panelAccess) — ممنوع منها افتراضياً.
   /// المستخدم العادي مرفوض تماماً.)
   bool get canAccessAdminPanel =>
       me.role == UserRole.superAdmin ||
       me.role == UserRole.admin ||
-      me.role == UserRole.moderator ||
+      (me.role == UserRole.moderator && me.panelAccess) ||
       isGrantSession;
+
+  /// هل المستخدم الحالي عنده الصلاحية دي؟ (للواجهة: إظهار/إخفاء
+  /// أزرار وتبويبات حسب صلاحيات المودريتور الفردية.)
+  bool hasPerm(String permission) =>
+      hasPermission(effectiveRole, permission, activePermissions);
 
   /// تسجيل محاولة دخول غير مصرحة للوحة التحكم في سجل النشاط:
   /// مين حاول وإمتى — بتتنادى لما حساب غير أدمن يحاول يفتح الأدمن.
@@ -3843,6 +3937,9 @@ Future<bool> removeGroupMember(String convId, String userId) async {
   /// أول رسالة إجبارية لسه ما أكّدهاش المستخدم الحالي (لو فيه).
   ForcedMessage? get pendingForcedMessage {
     for (final fm in forcedMessages) {
+      // التأكيد بيتسجل محلياً كمان (readForcedMessageIds) — لو الدفع
+      // للسحابة اتأخر أو فشل، الرسالة ما ترجعش تظهر على الجهاز ده.
+      if (readForcedMessageIds.contains(fm.id)) continue;
       if (fm.isPendingFor(currentUserId)) return fm;
     }
     return null;
@@ -3850,11 +3947,18 @@ Future<bool> removeGroupMember(String convId, String userId) async {
 
   /// المستخدم أكّد إنه قرأ الرسالة الإجبارية — يرجع للتطبيق.
   Future<void> acknowledgeForcedMessage(String id) async {
-    final fm = forcedMessages.firstWhere((f) => f.id == id);
-    if (!fm.acknowledgedBy.contains(currentUserId)) {
+    // سجّل القراءة محلياً أولاً (قبل أي دفع) — حتى لو التبويب اتقفل
+    // فوراً بعد الضغطة، الرسالة مش هترجع تظهر على الجهاز ده.
+    readForcedMessageIds.add(id);
+    final matches = forcedMessages.where((f) => f.id == id);
+    final fm = matches.isEmpty ? null : matches.first;
+    if (fm != null && !fm.acknowledgedBy.contains(currentUserId)) {
       fm.acknowledgedBy.add(currentUserId);
     }
     await _saveAndNotify();
+    // دفع فوري للسحابة (مش الـ debounce) عشان التأكيد يثبت
+    // حتى لو المستخدم قفل التبويب بعدها مباشرة.
+    await _pushToCloud();
   }
 
 /// حذف رسالة إجبارية من لوحة الأدمن.
@@ -4104,15 +4208,19 @@ Future<bool> removeGroupMember(String convId, String userId) async {
         scheduledMaintenanceStart != null &&
         !now.isBefore(scheduledMaintenanceStart!)) {
       maintenanceMode = true;
-      forcedMessages.insert(
-        0,
-        ForcedMessage(
-          id: 'fm_sched_${DateTime.now().millisecondsSinceEpoch}',
-          text: '⚠️ بدأت الصيانة المجدولة دلوقتي.\n$maintenanceMessage',
-          createdAt: now,
-          createdBy: 'النظام (صيانة مجدولة)',
-        ),
-      );
+      final schedWarn =
+          '⚠️ بدأت الصيانة المجدولة دلوقتي.\n$maintenanceMessage';
+      if (!forcedMessages.any((f) => f.text == schedWarn)) {
+        forcedMessages.insert(
+          0,
+          ForcedMessage(
+            id: 'fm_sched_${DateTime.now().millisecondsSinceEpoch}',
+            text: schedWarn,
+            createdAt: now,
+            createdBy: 'النظام (صيانة مجدولة)',
+          ),
+        );
+      }
       _addNotification(
         title: '🔧 بدأت الصيانة المجدولة',
         body: maintenanceMessage,
@@ -5013,15 +5121,19 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       // تنبيه فوري لكل المستخدمين قبل ما التطبيق يتقفل قدامهم.
       final warn =
           '⚠️ تنبيه: التطبيق هيدخل وضع الصيانة دلوقتي.\n$maintenanceMessage';
-      forcedMessages.insert(
-        0,
-        ForcedMessage(
-          id: 'fm_maint_${DateTime.now().millisecondsSinceEpoch}',
-          text: warn,
-          createdAt: DateTime.now(),
-          createdBy: me.name,
-        ),
-      );
+      // لو نفس التنبيه موجود لسه، متعملش واحد جديد — كل تفعيل
+      // كان بيعمل رسالة جديدة فكانت بتظهر تاني بعد التأكيد.
+      if (!forcedMessages.any((f) => f.text == warn)) {
+        forcedMessages.insert(
+          0,
+          ForcedMessage(
+            id: 'fm_maint_${DateTime.now().millisecondsSinceEpoch}',
+            text: warn,
+            createdAt: DateTime.now(),
+            createdBy: me.name,
+          ),
+        );
+      }
       _addNotification(
         title: '🔧 التطبيق دخل وضع الصيانة',
         body: maintenanceMessage,
@@ -5970,7 +6082,38 @@ Future<bool> removeGroupMember(String convId, String userId) async {
   /// تقراها)، وفي العادي بترجع مصفوفة الأدوار المحفوظة.
   Map<String, Map<String, bool>> get activePermissions {
     final grant = activeGrant;
-    if (grant == null) return rolePermissions;
+    if (grant == null) {
+      // المودريتور: صلاحياته فردية من سجله هو (modPermissions) —
+      // مش من مصفوفة الدور. صف المودريتور في المصفوفة المحفوظة
+      // مبيمنحش حاجة افتراضياً، فبنستبدله هنا بنسخة من صلاحياته.
+      if (me.role == UserRole.moderator) {
+        final m =
+            Map<String, Map<String, bool>>.from(rolePermissions);
+        m['moderator'] = {
+          Permissions.manageRoles: false,
+          Permissions.banUsers:
+              me.modPermissions[Permissions.banUsers] ?? false,
+          Permissions.verifyUsers: false,
+          Permissions.broadcast: false,
+          Permissions.controlUsers: false,
+          Permissions.deleteAnyMessage:
+              me.modPermissions[Permissions.deleteAnyMessage] ?? false,
+          Permissions.replyTickets:
+              me.modPermissions[Permissions.replyTickets] ?? false,
+          Permissions.changeSettings: false,
+          Permissions.manageFeatures: false,
+          Permissions.manageBadges: false,
+          Permissions.manageInvites: false,
+          Permissions.viewArchive: false,
+          Permissions.manageReports:
+              me.modPermissions[Permissions.manageReports] ?? false,
+          Permissions.muteUsers:
+              me.modPermissions[Permissions.muteUsers] ?? false,
+        };
+        return m;
+      }
+      return rolePermissions;
+    }
     final perms = Map<String, bool>.of(grant.permissions);
     return {
       'admin': Map<String, bool>.of(perms),
