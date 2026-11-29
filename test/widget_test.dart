@@ -2462,6 +2462,28 @@ void main() {
       expect(merged[1]['password'], '');
       expect(merged[1]['name'], 'Sara Test');
     });
+
+    test('mergePublicUsers: مستخدم محلي لسه ما اترفعش بيتساب (v1.4.7+27)', () {
+      final local = [
+        {'id': 'me', 'username': 'mahmoud', 'name': 'محمود'},
+        {'id': 'u_new', 'username': 'newbie', 'name': 'جديد'},
+      ];
+      final cloud = [
+        {'id': 'me', 'username': 'mahmoud', 'name': 'محمود'},
+      ];
+      // من غير إذن صريح: المحلي اللي مش في السحابة بيتساب ممسوح.
+      expect(
+        CloudSync.mergePublicUsers(local, cloud).map((e) => e['id']),
+        ['me'],
+      );
+      // لو اتدخل باسمه على الجهاز ده (تسجيل أوفلاين): بيتساب.
+      final kept = CloudSync.mergePublicUsers(
+        local,
+        cloud,
+        keepLocalOnlyIds: {'u_new'},
+      );
+      expect(kept.map((e) => e['id']), ['me', 'u_new']);
+    });
   });
 
   group('خصوصية المحادثات (v1.4.3) — الفلتر على أطراف المحادثة بس', () {
@@ -2697,6 +2719,54 @@ void main() {
       expect(store.isLoading, isTrue);
       await store.boot();
       expect(store.isLoading, isFalse);
+      // v1.4.7+27: التحميل خلص (من السحابة أو الكاش) — أي خطأ
+      // بوت مؤقت بيتمسح، والبانر ميفضلش يظهر.
+      expect(store.bootError, isNull);
+      expect(store.bootSlow, isFalse);
+    });
+
+    test('register بيفحص الكود المكتوب حتى لو الدعوة مش إجبارية', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore(demoSeed: true);
+      await store.load();
+      store.inviteRequired = false;
+      store.inviteCodes.insert(
+        0,
+        InviteCode(
+          id: 'inv_t1',
+          code: 'CHAT-TEST',
+          createdBy: 'محمود',
+          createdAt: DateTime.now(),
+          maxUses: 5,
+          features: {'sendImages': true},
+        ),
+      );
+      // كود غلط مكتوب: بيتقفل التسجيل مش بيتجاهل الكود في صمت.
+      expect(
+        await store.register(
+          name: 'مستخدم تجريبي',
+          username: 'testinvite1',
+          password: '123456',
+          confirmPassword: '123456',
+          inviteCode: 'CHAT-BAD',
+        ),
+        contains('كود الدعوة'),
+      );
+      // كود صح مكتوب: بيتقبل وبتتفتح مزاياه.
+      expect(
+        await store.register(
+          name: 'مستخدم تجريبي',
+          username: 'testinvite1',
+          password: '123456',
+          confirmPassword: '123456',
+          inviteCode: 'CHAT-TEST',
+        ),
+        isNull,
+      );
+      final u = store.users.firstWhere((x) => x.username == 'testinvite1');
+      expect(u.joinedViaInvite, isTrue);
+      expect(u.inviteCodeUsed, 'CHAT-TEST');
+      expect(store.hasFeature(u, 'sendImages'), isTrue);
     });
 
     test('الباسوردات مش بتتحفظ في النسخة المحلية ولا الاحتياطية', () async {

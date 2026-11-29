@@ -85,21 +85,34 @@ class FirebaseBackend {
       // تشتغل قبل تسجيل الدخول الحقيقي — القواعد بتشترط Auth.
       // بيتستبدل تلقائياً بالحساب الحقيقي عند الدخول، ولو فشل
       // (مفيش نت أو المزوّد مقفول) التطبيق بيكمّل محلي من الكاش.
-      try {
-        if (auth.currentUser == null) {
-          // مهلة للدخول المجهول: لو الشبكة معلّقة، التطبيق
-          // بيكمّل محلي من غير ما يستنى.
-          await auth.signInAnonymously().timeout(
-                const Duration(seconds: 10),
-              );
-        }
-      } catch (_) {
-        // الدخول المجهول فشل — التطبيق بيكمّل محلي من الكاش.
-      }
+      // الدخول المجهول بيتعاد لحد 3 مرات (الشبكة البطيئة ممكن
+      // توقّع أول محاولة) — من غيره قراءات ما قبل الدخول
+      // بتترفض من القواعد (بتشترط signedIn).
+      await ensureAnonymousAuth();
     } catch (e) {
       _ready = false;
       _initError = e.toString();
     }
+  }
+
+  /// دخول مجهول مع إعادة محاولة: بيرجع true لو فيه مستخدم
+  /// مسجّل (مجهول أو حقيقي) بعد المحاولات.
+  static Future<bool> ensureAnonymousAuth({int maxAttempts = 3}) async {
+    if (auth.currentUser != null) return true;
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        // مهلة لكل محاولة: لو الشبكة معلّقة، التطبيق بيكمّل
+        // محلي من غير ما يستنى.
+        await auth.signInAnonymously().timeout(
+              const Duration(seconds: 10),
+            );
+        if (auth.currentUser != null) return true;
+      } catch (_) {}
+      if (attempt < maxAttempts - 1) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+    }
+    return auth.currentUser != null;
   }
 
   // ================= تسجيل الدخول (Auth) =================

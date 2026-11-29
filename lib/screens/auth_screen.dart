@@ -870,7 +870,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
             TextField(
               controller: _invite,
               textCapitalization: TextCapitalization.characters,
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) {
+                setState(() {});
+                widget.store.fetchInviteCodeByCode(_invite.text);
+              },
               decoration: InputDecoration(
                 labelText: inviteRequired
                     ? 'كود الدعوة (إجباري)'

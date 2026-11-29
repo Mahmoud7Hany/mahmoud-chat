@@ -170,6 +170,9 @@ class CloudSync {
   /// (أوفلاين) يسيب القائمة المحلية زي ما هي.
   static Future<Map<String, dynamic>> loadPublicPreLogin() async {
     if (!enabled) return {};
+    // لو الدخول المجهول وقع في التهيئة، محاولة أخيرة قبل
+    // القراءة — من غير توكن القراءات بتترفض من القواعد.
+    await FirebaseBackend.ensureAnonymousAuth(maxAttempts: 1);
     final out = <String, dynamic>{};
     try {
       final usersSnap =
@@ -198,6 +201,44 @@ class CloudSync {
     return out;
   }
 
+  /// جلب كود دعوة من السحابة بالكود نفسه (لما القايمة المحلية
+  /// لسه ما اتحمّلتش أو الكود اتعمل من جهاز تاني).
+  static Future<Map<String, dynamic>?> getInviteCodeByCode(
+    String code,
+  ) async {
+    if (!enabled) return null;
+    final clean = code.trim().toUpperCase();
+    if (clean.isEmpty) return null;
+    try {
+      final snap = await FirebaseBackend.firestore
+          .collection('inviteCodes')
+          .where('code', isEqualTo: clean)
+          .limit(1)
+          .get();
+      if (snap.docs.isEmpty) return null;
+      final d = snap.docs.first;
+      return {..._sanitizeMap(d.data()), 'id': d.id};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// كتابة مباشرة لمستند مستخدم (من غير الـ diff): التسجيل
+  /// بيكتب مستنده فوراً عشان ميتعلّقش على دفع ممكن يتأخر أو يفشل.
+  /// الباسورد بيتشال قبل الكتابة — عمره ما بيترفع للسحابة.
+  static Future<bool> createUserDoc(Map<String, dynamic> userMap) async {
+    if (!enabled) return false;
+    final id = (userMap['id'] as String?) ?? '';
+    if (id.isEmpty) return false;
+    try {
+      final data = Map<String, dynamic>.from(userMap)..remove('password');
+      await FirebaseBackend.setDoc('users', id, data);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// دمج قائمة المستخدمين العامة (من السحابة) مع الكاش المحلي:
   /// السحابة هي المصدر (الاسم والدور)، بس الباسورد المحلي
   /// (للمستخدمين اللي دخلوا من الجهاز ده قبل كده) بيتحفظ —
@@ -205,17 +246,32 @@ class CloudSync {
   /// أصلاً مش موجودة في السحابة (بتتجرّد عند الرفع).
   static List<Map<String, dynamic>> mergePublicUsers(
     List<Map<String, dynamic>> local,
-    List<Map<String, dynamic>> cloud,
-  ) {
+    List<Map<String, dynamic>> cloud, {
+    Set<String> keepLocalOnlyIds = const {},
+  }) {
     final localById = {
       for (final u in local) (u['id'] as String?) ?? '': u,
     };
-    return cloud.map((c) {
+    final merged = cloud.map((c) {
       final out = Map<String, dynamic>.from(c);
       final pw = (localById[out['id']] as Map?)?['password'];
       if (pw is String && pw.isNotEmpty) out['password'] = pw;
       return out;
     }).toList();
+    // مستخدم محلي لسه ما اترفعش (اتسجّل والشبكة واقعة) واتدخل
+    // باسمه على الجهاز ده: يتساب في القايمة عشان ما يضيعش —
+    // الدفع التالي هيرفعه. أي مستخدم محلي تاني مش في السحابة
+    // (اتمسح من الكونسول مثلاً) بيتساب ممسوح.
+    final cloudIds = {for (final c in cloud) (c['id'] as String?) ?? ''};
+    for (final u in local) {
+      final id = (u['id'] as String?) ?? '';
+      if (id.isNotEmpty &&
+          !cloudIds.contains(id) &&
+          keepLocalOnlyIds.contains(id)) {
+        merged.add(Map<String, dynamic>.from(u));
+      }
+    }
+    return merged;
   }
 
   /// محادثات المستخدم الحالي بس (خصوصية): الطاقم بيقرا الكل،
@@ -672,7 +728,35 @@ class CloudSync {
   ) async {
     final convId = newEntity['id'] as String;
     final meta = Map<String, dynamic>.from(newEntity)..remove('messages');
-    await writer.set(coll.doc(convId), _toFirestoreMap(meta));
+    if (oldEntity != null) {
+      // مستند موجود: العضوية مبتتكتبش كاملة أبداً — نسخة قديمة
+      // ممكن تمسح أعضاء اتضافوا من جهاز تاني. الإضافات بس
+      // بتتدفع بـ arrayUnion، والمسح له مساراته المباشرة.
+      final oldIds = ((oldEntity as Map?)?['memberIds'] as List?)
+              ?.map((e) => e.toString())
+              .toSet() ??
+          {};
+      final newIds = (meta['memberIds'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [];
+      final added = newIds.where((id) => !oldIds.contains(id)).toList();
+      meta.remove('memberIds');
+      await writer.set(
+        coll.doc(convId),
+        _toFirestoreMap(meta),
+        merge: true,
+      );
+      if (added.isNotEmpty) {
+        await writer.set(
+          coll.doc(convId),
+          {'memberIds': FieldValue.arrayUnion(added)},
+          merge: true,
+        );
+      }
+    } else {
+      await writer.set(coll.doc(convId), _toFirestoreMap(meta));
+    }
     final msgsRef = coll.doc(convId).collection('messages');
     final oldMsgs = (oldEntity?['messages'] as List?) ?? [];
     final newMsgs = (newEntity['messages'] as List?) ?? [];

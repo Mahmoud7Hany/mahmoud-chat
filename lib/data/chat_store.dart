@@ -541,15 +541,24 @@ class ChatStore extends ChangeNotifier {
     bootSlow = false;
     isLoading = true;
     notifyListeners();
-    try {
-      await FirebaseBackend.init().timeout(const Duration(seconds: 15));
-    } on TimeoutException catch (_) {
-      bootError = 'تعذّر الاتصال بالسيرفر (انتهت المهلة)';
-    } catch (e) {
-      bootError = 'تعذّر الاتصال بالسيرفر: $e';
+    // التهيئة بمهلة 30 ثانية ومحاولة تانية (أول تشغيل بارد
+    // من شبكة بطيئة ممكن يعدّي الـ 15 ثانية القديمة).
+    var initOk = false;
+    for (var attempt = 0; attempt < 2 && !initOk; attempt++) {
+      try {
+        await FirebaseBackend.init().timeout(const Duration(seconds: 30));
+        initOk = true;
+      } on TimeoutException catch (_) {
+        if (attempt == 1) {
+          bootError = 'تعذّر الاتصال بالسيرفر (انتهت المهلة)';
+        }
+      } catch (e) {
+        bootError = 'تعذّر الاتصال بالسيرفر: $e';
+        break;
+      }
     }
     try {
-      await load().timeout(const Duration(seconds: 25));
+      await load().timeout(const Duration(seconds: 60));
     } on TimeoutException catch (_) {
       // التحميل لسه شغال في الخلفية وهيحدّث الحالة لما يخلص؛
       // بنسيب شاشة التحميل تعرض رسالة الخطأ وزرار المحاولة.
@@ -558,10 +567,12 @@ class ChatStore extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    // load() خلص (أو وقع على الكاش) — هو بنفسه بيقفل isLoading.
-    // لو التهيئة فشلت بس التحميل خلص من الكاش، bootError بتفضل
-    // ظاهرة على شاشة الدخول (بانر) بدل ما تترمي.
-    if (bootError == null && isLoading) {
+    // load() خلص (من السحابة أو الكاش) — التطبيق شغال؛ أي خطأ
+    // بوت مؤقت (مهلة) بيتمسح عشان البانر ميفضلش يظهر بعد ما
+    // كل حاجة اشتغلت.
+    bootError = null;
+    bootSlow = false;
+    if (isLoading) {
       isLoading = false;
       notifyListeners();
     }
@@ -693,6 +704,9 @@ class ChatStore extends ChangeNotifier {
     _expireDeviceBan(); // فك حظر الجهاز المؤقت اللي مدته خلصت
     _purgeExpiredMessages(DateTime.now()); // مسح الرسائل المؤقتة المنتهية
     checkAndAwardBadges(); // منح الشارات المستحقة حسب الشروط
+    // التحميل خلص (من السحابة أو الكاش): أي خطأ بوت مؤقت بيتمسح.
+    bootError = null;
+    bootSlow = false;
     isLoading = false;
     notifyListeners();
   }
@@ -1092,7 +1106,11 @@ class ChatStore extends ChangeNotifier {
       final cloudJson = cloudUsers
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
-      final merged = CloudSync.mergePublicUsers(localJson, cloudJson);
+      final merged = CloudSync.mergePublicUsers(
+        localJson,
+        cloudJson,
+        keepLocalOnlyIds: localPasswords.keys.toSet(),
+      );
       // مستند ناقص (من الكونسول مثلاً) بيتخطى بدل ما يرمي —
       // رمية واحدة هنا كانت بتفرّغ شاشة التطبيق كلها (v1.4.6).
       final parsed = <ChatUser>[];
@@ -5533,6 +5551,28 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     return null;
   }
 
+  /// جلب كود دعوة من السحابة لما القايمة المحلية مفيهاش الكود
+  /// (معاينة شاشة التسجيل) — بيتضاف للقايمة لو لقاه.
+  final _inviteFetchInFlight = <String>{};
+  Future<void> fetchInviteCodeByCode(String code) async {
+    final clean = code.trim().toUpperCase();
+    if (clean.isEmpty || clean.length < 9) return;
+    if (inviteCodeByCode(clean) != null) return;
+    if (!CloudSync.enabled) return;
+    if (!_inviteFetchInFlight.add(clean)) return;
+    try {
+      final remote = await CloudSync.getInviteCodeByCode(clean);
+      if (remote != null) {
+        try {
+          inviteCodes.insert(0, InviteCode.fromJson(remote));
+          notifyListeners();
+        } catch (_) {}
+      }
+    } finally {
+      _inviteFetchInFlight.remove(clean);
+    }
+  }
+
   /// هل اسم المستخدم ده موجود أصلاً؟ (لازم يكون فريد).
   bool usernameTaken(String username) {
     final clean = username.trim().toLowerCase();
@@ -5606,11 +5646,21 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     }
     // كود الدعوة بيتفحص قبل إنشاء حساب Auth — لو اتعمل الحساب
     // الأول والتحقق فشل، الاسم بيتسجّل يتيم في Auth وبيتقفل للأبد.
+    // الكود لو اتكتب بيتفحص حتى لو مش إجباري — من القايمة المحلية،
+    // ولو مش فيها من السحابة مباشرة (القايمة ممكن لسه ما اتحمّلتش).
     InviteCode? code;
-    if (inviteRequired) {
-      final clean = inviteCode.trim().toUpperCase();
-      for (final c in inviteCodes) {
-        if (c.code.toUpperCase() == clean) code = c;
+    final typedCode = inviteCode.trim();
+    if (inviteRequired || typedCode.isNotEmpty) {
+      code = inviteCodeByCode(typedCode);
+      if (code == null && CloudSync.enabled) {
+        final remote = await CloudSync.getInviteCodeByCode(typedCode);
+        if (remote != null) {
+          try {
+            final fetched = InviteCode.fromJson(remote);
+            inviteCodes.insert(0, fetched);
+            code = fetched;
+          } catch (_) {}
+        }
       }
       if (code == null || !code.isUsable) {
         return 'كود الدعوة غلط أو ملغي — اطلب كود من الأدمن';
@@ -5675,6 +5725,11 @@ Future<bool> removeGroupMember(String convId, String userId) async {
         userId: user.id,
       );
       if (joined != null) _noteJoinedConversation(joined);
+    }
+    // كتابة مباشرة لمستند المستخدم في السحابة — من غير ما
+    // تتعلّق على دفع الـ diff (ممكن يتأخر أو يفشل).
+    if (CloudSync.enabled) {
+      await CloudSync.createUserDoc(user.toJson());
     }
     if (code != null) {
       code.usesCount++;
