@@ -4,6 +4,7 @@
 // - التحديث الفوري: المخزن يعمل notifyListeners عند تغيير إعداد.
 import 'package:chat_app/core/constants.dart';
 import 'package:chat_app/data/chat_store.dart';
+import 'package:chat_app/data/cloud_sync.dart';
 import 'package:chat_app/data/support_ai.dart';
 import 'package:chat_app/logic/chat_logic.dart';
 import 'package:chat_app/models/models.dart';
@@ -2407,6 +2408,58 @@ void main() {
         text: 'رسالة ضايعة',
       );
       expect(result, SendResult.failed);
+    });
+  });
+
+
+  group('خصوصية المحادثات (v1.4.3) — الفلتر على أطراف المحادثة بس', () {
+    test('محادثة خاصة مش بتاعتي مخفية، وبتاعتي ظاهرة', () {
+      final dmMine = {
+        'id': 'c1',
+        'isGlobal': false,
+        'memberIds': ['layla', 'mosta1'],
+      };
+      final dmOthers = {
+        'id': 'c2',
+        'isGlobal': false,
+        'memberIds': ['mosta1', 'mosta2'],
+      };
+      final groupMine = {
+        'id': 'c3',
+        'isGlobal': false,
+        'memberIds': ['layla', 'x'],
+      };
+      final groupOthers = {
+        'id': 'c4',
+        'isGlobal': false,
+        'memberIds': ['a', 'b'],
+      };
+      final global = {
+        'id': 'c_global',
+        'isGlobal': true,
+        'memberIds': ['me'],
+      };
+      // مستخدم عادي: بتاعته بس + العالمي.
+      expect(CloudSync.isConversationVisibleTo(dmMine, 'layla', false),
+          isTrue);
+      expect(CloudSync.isConversationVisibleTo(dmOthers, 'layla', false),
+          isFalse);
+      expect(CloudSync.isConversationVisibleTo(groupMine, 'layla', false),
+          isTrue);
+      expect(CloudSync.isConversationVisibleTo(groupOthers, 'layla', false),
+          isFalse);
+      expect(CloudSync.isConversationVisibleTo(global, 'layla', false),
+          isTrue);
+      // الطاقم (أرشيف الأدمن) يشوف كل حاجة.
+      expect(CloudSync.isConversationVisibleTo(dmOthers, 'layla', true),
+          isTrue);
+      // من غير جلسة: العالمي بس.
+      expect(CloudSync.isConversationVisibleTo(dmOthers, null, false),
+          isFalse);
+      expect(CloudSync.isConversationVisibleTo(global, null, false),
+          isTrue);
+      expect(CloudSync.isConversationVisibleTo(dmOthers, '', false),
+          isFalse);
     });
   });
 

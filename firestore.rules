@@ -75,16 +75,44 @@ service cloud.firestore {
     }
 
     // ---------- المحادثات والرسائل ----------
+    // الخصوصية: المحادثة الخاصة/الجروب ظاهرة لأعضائها بس،
+    // والشات العالمي للكل، والطاقم (أرشيف الأدمن) يشوف كل حاجة.
+    // القراءة هنا هي المنع الحقيقي — الواجهة بتفلتر كمان، بس
+    // من غير القواعد دي أي حد يقدر يقرا شات حد عن طريق الـ API.
+    // ملحوظة: القواعد مش فلتر — الاستعلام لازم يكون مفلتر
+    // (memberIds arrayContains أو isGlobal) عشان يتسمح.
+    function convVisible(conv) {
+      return isStaff() || conv.isGlobal == true
+          || conv.memberIds.hasAny([myUserId()]);
+    }
+    // تغيير العضوية: العضو العادي يضيف/يشيل نفسه بس؛ أي
+    // تغيير تاني في الأعضاء من الطاقم بس.
+    function memberIdsSelfOnly() {
+      let oldIds = resource.data.memberIds.toSet();
+      let newIds = request.resource.data.memberIds.toSet();
+      return newIds.difference(oldIds).hasOnly([myUserId()])
+          && oldIds.difference(newIds).hasOnly([myUserId()]);
+    }
+    function parentConv(convId) {
+      return get(/databases/$(database)/documents/conversations/$(convId)).data;
+    }
     match /conversations/{convId} {
-      allow read: if signedIn();
-      allow create, update: if signedIn();
+      allow read: if signedIn() && convVisible(resource.data);
+      allow create: if signedIn() && (isStaff()
+          || request.resource.data.memberIds.hasAny([myUserId()]));
+      allow update: if signedIn() && (isStaff()
+          || (convVisible(resource.data) && memberIdsSelfOnly()));
       allow delete: if isAdmin();
-      // الرسائل: مستند لكل رسالة — مفيش كتابة فوق رسالة حد تاني.
+      // الرسائل: مستند لكل رسالة — القراءة لأعضاء المحادثة بس،
+      // والإنشاء لعضو بيبعت باسمه هو (أو الطاقم)، والتعديل/
+      // الحذف لصاحبها أو الطاقم.
       match /messages/{messageId} {
-        allow read: if signedIn();
-        // الإنشاء لأي مسجّل — البذرة الأولية فيها رسايل
-        // مستخدمين تانيين؛ التعديل/الحذف لصاحبها أو الطاقم.
-        allow create: if signedIn();
+        allow read: if signedIn() && (isStaff()
+            || parentConv(convId).isGlobal == true
+            || parentConv(convId).memberIds.hasAny([myUserId()]));
+        allow create: if signedIn() && (isStaff()
+            || (parentConv(convId).memberIds.hasAny([myUserId()])
+                && request.resource.data.senderId == myUserId()));
         allow update, delete: if isStaff()
           || resource.data.senderId == myUserId();
       }

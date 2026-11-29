@@ -504,8 +504,33 @@ class ChatStore extends ChangeNotifier {
     }
     Map<String, dynamic>? cloudData;
     var skipCloudPush = false;
+    Map<String, dynamic>? preLoginSettings;
     if (CloudSync.enabled) {
-      cloudData = await CloudSync.loadSnapshot();
+      // الجلسة المحفوظة (من الكاش) بتحدد هوية القارئ: التحميل
+      // السحابي الكامل بيحصل للمستخدم الحالي بس، وبحساب دوره
+      // المحفوظ (الطاقم يقرا الكل). من غير جلسة مفيش تحميل
+      // سحابي كامل أصلاً (خصوصية) — الإعدادات العامة بس.
+      final cachedUserId =
+          (localCache?['currentUserId'] as String?) ?? '';
+      var cachedIsStaff = false;
+      if (cachedUserId.isNotEmpty) {
+        final cachedUsers = (localCache?['users'] as List?) ?? [];
+        for (final u in cachedUsers) {
+          final m = u as Map<String, dynamic>;
+          if (m['id'] == cachedUserId) {
+            cachedIsStaff =
+                (m['role'] as String?) != null &&
+                    (m['role'] as String) != 'user';
+            break;
+          }
+        }
+        cloudData = await CloudSync.loadSnapshot(
+          userId: cachedUserId,
+          isStaff: cachedIsStaff,
+        );
+      } else {
+        preLoginSettings = await CloudSync.loadSettingsOnly();
+      }
     }
     if (cloudData != null) {
       try {
@@ -540,6 +565,11 @@ class ChatStore extends ChangeNotifier {
           }
         }
       }
+      // إعدادات عامة اتقريت من السحابة من غير جلسة (بوابة
+      // الدعوات/الصيانة/الاسم) — بتتطبق على الحالة المحلية.
+      if (preLoginSettings != null) {
+        _applyPreLoginSettings(preLoginSettings);
+      }
       // ارفع الحالة المحلية للسحابة (أول مزامنة / بذرة) — بس لما
       // يكون فيه مستخدم حقيقي (مش مجهول): البذرة المجهولة
       // بتتكتب من غير أدوار فبتترفض مجموعات الطاقم، والنسخة
@@ -556,6 +586,7 @@ class ChatStore extends ChangeNotifier {
     // مع استماع لحظي للتغييرات من الأجهزة التانية.
     if (CloudSync.enabled) {
       deviceId = await FirebaseBackend.deviceFingerprint();
+      _applyConversationVisibility();
       _restartListeners();
     }
 
@@ -906,6 +937,68 @@ class ChatStore extends ChangeNotifier {
   }
 
   /// رفع الفرق الحالي للسحابة وتحديث الأساس.
+  /// الدور الحقيقي للمستخدم الحالي (من قائمة المستخدمين نفسها —
+  /// مش من الـ me اللي بيرجع أول مستخدم لما مفيش جلسة).
+  UserRole _realRole() {
+    for (final u in users) {
+      if (u.id == currentUserId) return u.role;
+    }
+    return UserRole.user;
+  }
+
+  bool _realIsStaff() => _realRole() != UserRole.user;
+
+  /// فلتر الخصوصية (عميل): بعد أي تحميل/دمج سحابي، شيل من المخزن
+  /// أي محادثة المستخدم الحالي مش طرف فيها (ولا شات عالمي ولا
+  /// هو من الطاقم) — عشان نسخة الكاش المحلي القديمة (قبل الإصلاح)
+  /// ما ترجّعش محادثات خاصة مش بتاعته. الدمج لوحده كان هيسيبها
+  /// (بيعتبرها «جديد محلي»)، والقواعد في Firestore هي المنع
+  /// الحقيقي؛ ده تنظيف للنسخة المحلية بس.
+  void _applyConversationVisibility() {
+    if (!CloudSync.enabled) return;
+    final staff = _realIsStaff();
+    final me = currentUserId;
+    conversations.removeWhere(
+      (c) => !CloudSync.isConversationVisibleTo(
+        {'isGlobal': c.isGlobal, 'memberIds': c.memberIds},
+        me,
+        staff,
+      ),
+    );
+  }
+
+  /// إعدادات عامة اتقريت من السحابة قبل الدخول (من غير جلسة) —
+  /// بتتطبق على الحالة المحلية من غير ما تمس أي قوائم.
+  void _applyPreLoginSettings(Map<String, dynamic> s) {
+    if (s.containsKey('inviteRequired')) {
+      inviteRequired = s['inviteRequired'] as bool? ?? false;
+    }
+    if (s.containsKey('appName')) {
+      appName = s['appName'] as String? ?? appName;
+    }
+    if (s.containsKey('welcomeMessage')) {
+      welcomeMessage = s['welcomeMessage'] as String? ?? welcomeMessage;
+    }
+    if (s.containsKey('primaryColorValue')) {
+      primaryColorValue =
+          s['primaryColorValue'] as int? ?? primaryColorValue;
+    }
+    if (s.containsKey('appLogoBase64')) {
+      appLogoBase64 = s['appLogoBase64'] as String?;
+    }
+    if (s.containsKey('maintenanceMode')) {
+      maintenanceMode = s['maintenanceMode'] as bool? ?? false;
+    }
+    if (s.containsKey('maintenanceMessage')) {
+      maintenanceMessage =
+          s['maintenanceMessage'] as String? ?? maintenanceMessage;
+    }
+    if (s['maintenanceReturnAt'] != null) {
+      maintenanceReturnAt =
+          DateTime.tryParse(s['maintenanceReturnAt'] as String);
+    }
+  }
+
   Future<void> _pushToCloud() async {
     if (!CloudSync.enabled) return;
     // هوية الكاتب (الدور الحقيقي مش دور جلسة التصريح) — عشان
@@ -939,7 +1032,10 @@ class ChatStore extends ChangeNotifier {
     // محلي وياخد نسخة سحابية قديمة (لسه من غير الرسالة اللي
     // اتبعتت) فيمسحها من الشاشة.
     final baseAtRead = _lastCloudJson ?? {};
-    final remote = await CloudSync.loadSnapshot();
+    final remote = await CloudSync.loadSnapshot(
+      userId: currentUserId,
+      isStaff: _realIsStaff(),
+    );
     if (remote == null) return;
     await _mergeRemote(remote, baseAtRead);
     notifyListeners();
@@ -1004,6 +1100,7 @@ class ChatStore extends ChangeNotifier {
       if (current.containsKey(key)) merged[key] = current[key];
     }
     await _loadFromMap(merged, touch: false);
+    _applyConversationVisibility();
     await _saveLocal();
     // لو محادثة جديدة وصلت من جهاز تاني، اشترك في رسايلها.
     _restartListeners();
@@ -5315,6 +5412,13 @@ class ChatStore extends ChangeNotifier {
   /// بس لو المجموعة اتغيّرت فعلاً.
   void _restartListeners({bool force = false}) {
     if (!CloudSync.enabled) return;
+    // من غير جلسة مفيش استماع أصلاً (خصوصية + القواعد بتمنع).
+    if (currentUserId.isEmpty) {
+      CloudSync.stopListeners();
+      _listenedConversationIds = [];
+      _messagePollTimer?.cancel();
+      return;
+    }
     final ids = conversations.map((c) => c.id).toList();
     if (!force &&
         ids.length == _listenedConversationIds.length &&
@@ -5327,6 +5431,8 @@ class ChatStore extends ChangeNotifier {
       ids,
       _onMessageDoc,
       _onMessageRemoved,
+      currentUserId,
+      _realIsStaff(),
     );
     _startMessagePoll();
   }

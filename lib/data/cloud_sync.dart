@@ -142,13 +142,81 @@ class CloudSync {
   static final List<StreamSubscription> _subscriptions = [];
   static Timer? _debounceTimer;
 
+  /// هل المحادثة دي ظاهرة للمستخدم ده؟ — نفس منطق قواعد Firestore
+  /// بالظبط (أي اختلاف بينهم بيرجع التسريب): الطاقم يشوف كل حاجة،
+  /// والشات العالمي للكل، والخاص/الجروب لأعضائها بس. من غير جلسة
+  /// مفيش حاجة ظاهرة غير العالمي.
+  static bool isConversationVisibleTo(
+    Map<String, dynamic> conv,
+    String? userId,
+    bool isStaff,
+  ) {
+    if (isStaff) return true;
+    if (conv['isGlobal'] == true) return true;
+    if (userId == null || userId.isEmpty) return false;
+    final members = conv['memberIds'];
+    if (members is List) return members.contains(userId);
+    return false;
+  }
+
+  /// قراءة الإعدادات العامة بس — للجهاز اللي لسه من غير جلسة
+  /// (عشان بوابة الدعوات ووضع الصيانة يظهروا صح قبل الدخول)،
+  /// من غير ما يقرا أي محادثات أو مستخدمين.
+  static Future<Map<String, dynamic>> loadSettingsOnly() async {
+    if (!enabled) return {};
+    try {
+      final snap = await FirebaseBackend.firestore
+          .collection(_settingsCollection)
+          .doc(_settingsDoc)
+          .get();
+      if (snap.exists) return _sanitizeMap(snap.data()!);
+    } catch (_) {}
+    return {};
+  }
+
+  /// محادثات المستخدم الحالي بس (خصوصية): الطاقم بيقرا الكل،
+  /// والمستخدم العادي بيقرا عضوياته + الشات العالمي — باستعلامين
+  /// مفلترين، لأن قراءة مجموعة المحادثات كلها من غير شرط
+  /// بتترفض من القواعد (القواعد مش فلتر).
+  static Future<List<Map<String, dynamic>>> _loadVisibleConversations(
+    String? userId,
+    bool isStaff,
+  ) async {
+    final db = FirebaseBackend.firestore;
+    final byId = <String, Map<String, dynamic>>{};
+    Future<void> addQuery(Query<Map<String, dynamic>> q) async {
+      try {
+        final snap = await q.get();
+        for (final d in snap.docs) {
+          byId[d.id] = _sanitizeMap(d.data());
+        }
+      } catch (_) {}
+    }
+    if (isStaff) {
+      await addQuery(db.collection('conversations'));
+    } else if (userId != null && userId.isNotEmpty) {
+      await addQuery(db
+          .collection('conversations')
+          .where('memberIds', arrayContains: userId));
+      await addQuery(
+          db.collection('conversations').where('isGlobal', isEqualTo: true));
+    }
+    return byId.values.toList();
+  }
+
   // ================= القراءة الكاملة =================
 
   /// قراءة كل حالة التطبيق من Firestore، بنفس شكل JSON اللي _save
   /// بيطلّعه (من غير المفاتيح المحلية). بترجع null لو المشروع فاضي
-  /// (مفيش مستخدمين — أول تشغيل) أو لو القراءة فشلت.
-  static Future<Map<String, dynamic>?> loadSnapshot() async {
+  /// (مفيش مستخدمين — أول تشغيل) أو لو القراءة فشلت — أو لو مفيش
+  /// جلسة أصلاً (من غير مستخدم مفيش تحميل سحابي كامل؛ الإعدادات
+  /// العامة بتتقرا بـ loadSettingsOnly لوحدها).
+  static Future<Map<String, dynamic>?> loadSnapshot({
+    String? userId,
+    bool isStaff = false,
+  }) async {
     if (!enabled) return null;
+    if (userId == null || userId.isEmpty) return null;
     try {
       final db = FirebaseBackend.firestore;
       final data = <String, dynamic>{};
@@ -158,11 +226,17 @@ class CloudSync {
       // تترفض قبل الدخول — بتتخطى بدل ما تبوّظ كل القراءة.
       for (final entry in listCollections.entries) {
         List<Map<String, dynamic>> docs;
-        try {
-          final snap = await db.collection(entry.value).get();
-          docs = snap.docs.map((d) => _sanitizeMap(d.data())).toList();
-        } catch (_) {
-          docs = [];
+        if (entry.key == 'conversations') {
+          // المحادثات بتتقرا مفلترة على القارئ (خصوصية) — مش
+          // قراءة كل المجموعة.
+          docs = await _loadVisibleConversations(userId, isStaff);
+        } else {
+          try {
+            final snap = await db.collection(entry.value).get();
+            docs = snap.docs.map((d) => _sanitizeMap(d.data())).toList();
+          } catch (_) {
+            docs = [];
+          }
         }
         if (entry.key == 'conversations') {
           // الرسائل في subcollection مستقلة — بتتجمع هنا.
@@ -327,6 +401,26 @@ class CloudSync {
         }
         return true;
       case 'conversations':
+        if (isNew) {
+          if (writerIsStaff) return true;
+          final members = (newEntity as Map?)?['memberIds'];
+          return members is List && members.contains(writerUserId);
+        }
+        if (writerIsStaff) return true;
+        final oldMembers = (oldEntity as Map?)?['memberIds'];
+        final newMembers = (newEntity as Map?)?['memberIds'];
+        if (oldMembers is! List || newMembers is! List) return false;
+        if (!oldMembers.contains(writerUserId) ||
+            !newMembers.contains(writerUserId)) {
+          return false;
+        }
+        // تغيير العضوية مسموح لصاحبه بس (يضيف/يشيل نفسه).
+        final added =
+            newMembers.where((m) => !oldMembers.contains(m));
+        final removed =
+            oldMembers.where((m) => !newMembers.contains(m));
+        return added.every((m) => m == writerUserId) &&
+            removed.every((m) => m == writerUserId);
       case 'pairBlocks':
       case 'chatRequests':
       case 'polls':
@@ -503,6 +597,12 @@ class CloudSync {
       if (oldMsg != null && jsonEncode(oldMsg) == jsonEncode(newMsg)) {
         continue;
       }
+      // إنشاء رسالة باسم حد تاني ممنوع — بيتخطى عشان ما يبوّظش الدفعة.
+      if (oldMsg == null &&
+          !writerIsStaff &&
+          (newMsg as Map?)?['senderId'] != writerUserId) {
+        continue;
+      }
       // تعديل رسالة حد تاني ممنوع — بيتخطى عشان ما يبوّظش الدفعة.
       if (oldMsg != null &&
           !writerIsStaff &&
@@ -550,6 +650,8 @@ class CloudSync {
     void Function(String convId, Map<String, dynamic> msg)?
         onMessageDoc,
     void Function(String convId, String msgId)? onMessageRemoved,
+    String? userId,
+    bool isStaff = false,
   ]) {
     if (!enabled) return;
     stopListeners();
@@ -566,11 +668,39 @@ class CloudSync {
     // الاستماع — بنتجاهل الرفض، والمجموعة بتتقرا بعد الدخول.
     void ignoreError(Object _) {}
     for (final coll in listCollections.values) {
+      // المحادثات ليها استماع مفلتر لوحدها تحت (خصوصية) —
+      // الاستماع على كل المجموعة من غير شرط بيترفض.
+      if (coll == 'conversations') continue;
       _subscriptions.add(
         db.collection(coll).snapshots().listen(
               (_) => notify(),
               onError: ignoreError,
             ),
+      );
+    }
+    // الاستماع على المحادثات — بنفس فلتر الخصوصية (استعلام
+    // مفلتر للعادي، والطاقم بيسمع الكل).
+    if (isStaff) {
+      _subscriptions.add(
+        db.collection('conversations').snapshots().listen(
+              (_) => notify(),
+              onError: ignoreError,
+            ),
+      );
+    } else if (userId != null && userId.isNotEmpty) {
+      _subscriptions.add(
+        db
+            .collection('conversations')
+            .where('memberIds', arrayContains: userId)
+            .snapshots()
+            .listen((_) => notify(), onError: ignoreError),
+      );
+      _subscriptions.add(
+        db
+            .collection('conversations')
+            .where('isGlobal', isEqualTo: true)
+            .snapshots()
+            .listen((_) => notify(), onError: ignoreError),
       );
     }
     // رسائل كل محادثة — استماع مباشر لكل subcollection.

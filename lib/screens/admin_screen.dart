@@ -1900,9 +1900,25 @@ class _UsersTabState extends State<_UsersTab> {
               children: [
                 Text('الدور: ${roleLabel(u.role)}',
                     style: TextStyle(color: _txtC(context))),
-                Text(
-                    'العضوية: \u2066${u.memberNumber}\u2069 • انضم ${u.joinedAt.day}/${u.joinedAt.month}/${u.joinedAt.year}',
-                    style: TextStyle(color: _mutC(context))),
+                Text.rich(
+                  TextSpan(
+                    style: TextStyle(color: _mutC(context)),
+                    children: [
+                      const TextSpan(text: 'العضوية: '),
+                      WidgetSpan(
+                        alignment: PlaceholderAlignment.middle,
+                        child: Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(u.memberNumber,
+                              style: TextStyle(color: _mutC(context))),
+                        ),
+                      ),
+                      TextSpan(
+                          text:
+                              ' • انضم ${u.joinedAt.day}/${u.joinedAt.month}/${u.joinedAt.year}'),
+                    ],
+                  ),
+                ),
                 Text(
                     'دخل بدعوة: ${u.joinedViaInvite ? 'نعم (${u.inviteCodeUsed ?? ''})' : 'لا'}',
                     style: TextStyle(color: _mutC(context))),
