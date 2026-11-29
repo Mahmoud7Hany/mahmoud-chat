@@ -20,6 +20,7 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../logic/chat_logic.dart';
+import '../models/models.dart';
 import '../services/firebase_backend.dart';
 
 /// طبقة المزامنة مع Firestore — كلها static عشان المخزن يستخدمها مباشرة.
@@ -54,6 +55,7 @@ class CloudSync {
   // كل مفتاح JSON هنا مجموعة مستقلة، والمستند فيها = الكيان نفسه.
   static const Map<String, String> listCollections = {
     'users': 'users',
+    'publicProfiles': 'publicProfiles',
     'userAccess': 'userAccess',
     'conversations': 'conversations',
     'tickets': 'tickets',
@@ -177,7 +179,7 @@ class CloudSync {
     final out = <String, dynamic>{};
     try {
       final usersSnap =
-          await FirebaseBackend.firestore.collection('users').get();
+          await FirebaseBackend.firestore.collection('publicProfiles').get();
       final usersList =
           usersSnap.docs
               .map((d) => {..._sanitizeMap(d.data()), 'id': d.id})
@@ -227,6 +229,21 @@ class CloudSync {
   /// كتابة مباشرة لمستند مستخدم (من غير الـ diff): التسجيل
   /// بيكتب مستنده فوراً عشان ميتعلّقش على دفع ممكن يتأخر أو يفشل.
   /// الباسورد بيتشال قبل الكتابة — عمره ما بيترفع للسحابة.
+  /// كتابة مستند البروفايل العام (publicProfiles) — بعد الربط
+  /// (القاعدة بتسمح بيه لصاحب المستند بس).
+  static Future<bool> createProfileDoc(
+      Map<String, dynamic> profileMap) async {
+    if (!enabled) return false;
+    final id = (profileMap['id'] as String?) ?? '';
+    if (id.isEmpty) return false;
+    try {
+      await FirebaseBackend.setDoc('publicProfiles', id, profileMap);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// إنشاء سجل وصول (userAccess) — بعد التسجيل مباشرة (بالافتراضي).
   static Future<bool> createUserAccess(Map<String, dynamic> accessMap) async {
     if (!enabled) return false;
@@ -238,6 +255,30 @@ class CloudSync {
     } catch (_) {
       return false;
     }
+  }
+
+  /// قراءة مستندات users الخاصة: مستندي أنا دايماً، والقايمة
+  /// الكاملة لو أنا طاقم (الدور المحفوظ) — لو القايمة اترفضت
+  /// (الدور اتغيّر) بيرجع لمستندي أنا بس.
+  static Future<List<Map<String, dynamic>>> _loadUsers(
+      String userId, bool isStaff) async {
+    final out = <Map<String, dynamic>>[];
+    try {
+      final db = FirebaseBackend.firestore;
+      if (isStaff) {
+        try {
+          final snap = await db.collection('users').get();
+          return snap.docs
+              .map((d) => {..._sanitizeMap(d.data()), 'id': d.id})
+              .toList();
+        } catch (_) {}
+      }
+      final doc = await db.collection('users').doc(userId).get();
+      if (doc.exists && doc.data() != null) {
+        out.add({..._sanitizeMap(doc.data()!), 'id': doc.id});
+      }
+    } catch (_) {}
+    return out;
   }
 
   /// قراءة سجل وصول مستخدم واحد (للدخول: فحص الحظر والدور).
@@ -409,6 +450,10 @@ class CloudSync {
           // سجلات الوصول: القايمة الكاملة للطاقم بس؛ المستخدم
           // العادي بياخد سجله هو بس (القاعدة بتمنع القايمة عليه).
           docs = await _loadUserAccess(userId);
+        } else if (entry.key == 'users') {
+          // مستند users بقى خاص: كل واحد يقرا مستنده هو بس،
+          // والطاقم يقرا الكل (الدليل العام في publicProfiles).
+          docs = await _loadUsers(userId, isStaff);
         } else if (entry.key == 'conversations') {
           // المحادثات بتتقرا مفلترة على القارئ (خصوصية) — مش
           // قراءة كل المجموعة.
@@ -652,6 +697,20 @@ class CloudSync {
           }
         }
         return true;
+      case 'publicProfiles':
+        // البروفايل العام: الإنشاء/التعديل لصاحبه بس بالحقول
+        // العامة الـ 13، والحذف للمالك بس.
+        if (isDelete) return writerIsSuperAdmin;
+        if (isNew) {
+          if (id != writerUserId) return false;
+          final m = newEntity as Map?;
+          if (m == null) return false;
+          return m.keys.every(ChatUser.profileFieldNames.contains);
+        }
+        if (writerIsSuperAdmin) return true;
+        if (id != writerUserId) return false;
+        final changed = _changedKeys(oldEntity, newEntity);
+        return changed.every(ChatUser.profileFieldNames.contains);
       case 'userAccess':
         // سجل الوصول: الإنشاء للمستخدم نفسه بس، بالافتراضي غير
         // المميّز — أو بوت المالك 'me' (المالك بيتأسس superAdmin).

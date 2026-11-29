@@ -3006,6 +3006,81 @@ group('الأدوار والمزايا والرسايل الإجبارية (v1.4
     });
   });
 
+  group('البروفايلات العامة (1.4.9)', () {
+    test('toProfileJson فيه الـ 13 حقل العام بس', () {
+      final u = ChatUser(
+        id: 'u1',
+        name: 'اختبار',
+        username: 'test',
+        role: UserRole.moderator,
+        securityAnswer: 'سري',
+        authUid: 'uid-xyz',
+        lastSeenAt: DateTime(2026, 11, 29),
+        points: 99,
+      );
+      u.blockedChatWithIds.add('u2');
+      final p = u.toProfileJson();
+      expect(p.keys.toSet(), ChatUser.profileFieldNames);
+      expect(p['name'], 'اختبار');
+      expect(p.containsKey('lastSeenAt'), isFalse);
+      expect(p.containsKey('blockedChatWithIds'), isFalse);
+      expect(p.containsKey('points'), isFalse);
+      expect(p.containsKey('authUid'), isFalse);
+      expect(p.containsKey('role'), isFalse);
+    });
+
+    test('التحميل: الدليل من publicProfiles والمستند الخاص بيركّب الحقول الخاصة',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore(demoSeed: true);
+      await store.load();
+      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+          'ok');
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(AppConstants.storageKey)!;
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      // الدليل العام: أحمد ومحمود بس (من غير أي حقل خاص).
+      data['publicProfiles'] = [
+        {
+          'id': 'ahmed', 'name': 'أحمد', 'username': 'ahmed',
+          'memberNumber': '#1002', 'isOnline': true, 'bio': '',
+          'isVerified': false, 'badgeIds': [], 'avatarColorValue': 0,
+          'avatarFrame': '', 'whoCanSeePhoto': 'everyone',
+          'whoCanSeeStatus': 'everyone', 'whoCanSeeLastSeen': 'everyone',
+        },
+        {
+          'id': 'me', 'name': 'محمود', 'username': 'mahmoud',
+          'memberNumber': '#1001', 'isOnline': true, 'bio': '',
+          'isVerified': true, 'badgeIds': [], 'avatarColorValue': 0,
+          'avatarFrame': '', 'whoCanSeePhoto': 'everyone',
+          'whoCanSeeStatus': 'everyone', 'whoCanSeeLastSeen': 'everyone',
+        },
+      ];
+      // المستند الخاص بتاعي أنا بس (فيه قوايم الحظر والنقاط).
+      data['users'] = [
+        {
+          'id': 'me', 'name': 'محمود', 'username': 'mahmoud',
+          'memberNumber': '#1001', 'blockedChatWithIds': ['ahmed'],
+          'points': 42, 'authUid': 'uid-me',
+        },
+      ];
+      data['userAccess'] = [
+        {'id': 'me', 'role': 'superAdmin', 'panelAccess': true},
+        {'id': 'ahmed', 'role': 'user'},
+      ];
+      await prefs.setString(AppConstants.storageKey, jsonEncode(data));
+      final store2 = ChatStore(demoSeed: false);
+      await store2.load();
+      expect(store2.users.length, 2);
+      expect(store2.userById('ahmed').name, 'أحمد');
+      expect(store2.userById('ahmed').role, UserRole.user);
+      expect(store2.userById('ahmed').blockedChatWithIds, isEmpty);
+      expect(store2.userById('me').blockedChatWithIds, contains('ahmed'));
+      expect(store2.userById('me').points, 42);
+      expect(store2.userById('me').role, UserRole.superAdmin);
+    });
+  });
+
     test('تفعيل الصيانة مرتين مبيعملش تنبيهين', () async {
       final store = await ownerStore();
       await store.setMaintenance(true);

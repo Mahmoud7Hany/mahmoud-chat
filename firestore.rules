@@ -6,9 +6,10 @@
 // users/{userId} فيه authUid == الـ uid بتاعي (فمينفعش أربط نفسي
 // بحساب حد تاني)، وتغيير الربط بعد إنشائه ممنوع نهائياً.
 // الأدوار والصلاحيات والحظر وسؤال الأمان والمزايا بتتقرا من سجل
-// الوصول userAccess/{userId} بس — مستند users العام مفيهوش أي حقل
-// من دي (بيتقرا من أي مسجّل)، فالدور مبيتاخدش أبداً من وثيقة
-// المستخدم نفسه:
+// الوصول userAccess/{userId} بس — مستند users الخاص مفيهوش أي حقل
+// من دي (بيتقرا لصاحبه والطاقم بس)، فالدور مبيتاخدش أبداً من وثيقة
+// المستخدم نفسه. الدليل العام (الاسم/الصورة/رقم العضوية) في
+// publicProfiles/{userId} — أي مسجّل يقراه، وكتابته لصاحبه بس:
 //   - superAdmin: المالك (محمود) — كل الصلاحيات.
 //   - admin: أدمن معيّن — صلاحيات الإدارة.
 //   - moderator: مشرف — ممنوع من اللوحة افتراضياً؛ المالك يمنحه
@@ -113,14 +114,16 @@ service cloud.firestore {
       allow delete: if isOwner();
     }
 
-    // ---------- المستخدمون (بروفايلات عامة بس) ----------
-    // مستند users فيه البروفايل العام بس (اسم/صورة/رقم عضوية/نقاط) —
-    // مفيهوش دور ولا صلاحيات ولا حظر ولا سؤال أمان ولا مزايا (دي كلها
-    // في userAccess). أي مسجّل يقدر يشوف البروفايلات، بس الكتابة
-    // مقفولة: الإنشاء للمستخدم نفسه بس وبالحقول العامة بس، والتعديل
-    // لنفسه بالحقول العامة بس، والحذف والتعديل الكامل للمالك بس.
+    // ---------- المستخدمون (مستند خاص — مش دليل عام) ----------
+    // مستند users فيه الحقول الخاصة (قوايم الحظر، lastSeenAt،
+    // النقاط، الإعدادات) — مفيهوش دور ولا صلاحيات ولا حظر ولا
+    // سؤال أمان ولا مزايا (دي كلها في userAccess). القراءة:
+    // صاحب المستند بس + الطاقم (المالك/الأدمن/مودريتور بإذن لوحة).
+    // الدليل العام اللي أي مسجّل يقراه في publicProfiles.
+    // الكتابة مقفولة: الإنشاء للمستخدم نفسه بس وبالحقول العامة بس،
+    // والتعديل لنفسه بالحقول العامة بس، والحذف للمالك بس.
     match /users/{userId} {
-      allow read: if signedIn();
+      allow read: if signedIn() && (isMe(userId) || isStaff());
       allow create: if signedIn()
           && request.resource.data.get('authUid', '') == myUid()
           && request.resource.data.get('id', '') == userId
@@ -146,6 +149,32 @@ service cloud.firestore {
                     'fcmTokens', 'fcmTokenUpdatedAt', 'features',
                     'inviteCodeUsed', 'inviteCodeId',
                     'memberNumber', 'isVerified', 'joinedAt',
+                  ]));
+      allow delete: if isOwner();
+    }
+
+    // ---------- البروفايلات العامة (الاسم والصورة ورقم العضوية) ----------
+    // أي مسجّل يقرا بروفايلات الكل (الدليل/الشات محتاج الاسم
+    // المعروض)، بس الكتابة لصاحب البروفايل بالحقول العامة الـ 13
+    // بس — لا قوايم حظر ولا lastSeenAt ولا نقاط ولا authUid.
+    // مستند users الخاص (فيه الحقول دي) بيتقرا لصاحبه والطاقم بس.
+    match /publicProfiles/{userId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && isMe(userId)
+          && request.resource.data.get('id', '') == userId
+          && request.resource.data.keys().hasOnly([
+            'id', 'name', 'username', 'avatarColorValue', 'avatarFrame',
+            'memberNumber', 'isOnline', 'bio', 'isVerified', 'badgeIds',
+            'whoCanSeePhoto', 'whoCanSeeStatus', 'whoCanSeeLastSeen',
+          ]);
+      allow update: if isOwner()
+          || (isMe(userId)
+              && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly([
+                    'id', 'name', 'username', 'avatarColorValue',
+                    'avatarFrame', 'memberNumber', 'isOnline', 'bio',
+                    'isVerified', 'badgeIds', 'whoCanSeePhoto',
+                    'whoCanSeeStatus', 'whoCanSeeLastSeen',
                   ]));
       allow delete: if isOwner();
     }

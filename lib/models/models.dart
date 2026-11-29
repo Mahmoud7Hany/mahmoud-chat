@@ -275,6 +275,34 @@ class ChatUser {
     'inviteCodeId',
   };
 
+  /// حقول البروفايل العام المسموح أي مسجّل يقراها — دي بس اللي
+  /// في مجموعة publicProfiles (الاسم المعروض والصورة ورقم العضوية
+  /// والحالة والأونلاين وإعدادات مين يشوف إيه). لا قوايم حظر ولا
+  /// lastSeenAt ولا نقاط ولا authUid — دي خاصة بصاحبها بس.
+  static const Set<String> profileFieldNames = {
+    'id', 'name', 'username', 'avatarColorValue', 'avatarFrame',
+    'memberNumber', 'isOnline', 'bio', 'isVerified', 'badgeIds',
+    'whoCanSeePhoto', 'whoCanSeeStatus', 'whoCanSeeLastSeen',
+  };
+
+  /// نسخة البروفايل العام المختصرة — اللي بتتكتب في مستند
+  /// publicProfiles/{id} (أي مسجّل يقدر يقراها).
+  Map<String, dynamic> toProfileJson() => {
+        'id': id,
+        'name': name,
+        'username': username,
+        'avatarColorValue': avatarColorValue,
+        'avatarFrame': avatarFrame,
+        'memberNumber': memberNumber,
+        'isOnline': isOnline,
+        'bio': bio,
+        'isVerified': isVerified,
+        'badgeIds': badgeIds,
+        'whoCanSeePhoto': whoCanSeePhoto,
+        'whoCanSeeStatus': whoCanSeeStatus,
+        'whoCanSeeLastSeen': whoCanSeeLastSeen,
+      };
+
   /// نسخة البروفايل العام — اللي بتتكتب في مستند users (من غير
   /// باسورد ومن غير أي حقل وصول حساس).
   Map<String, dynamic> toPublicJson() {

@@ -320,9 +320,26 @@ class ChatStore extends ChangeNotifier {
     Map<String, dynamic> data, {
     bool touch = true,
   }) async {
-    users = (data['users'] as List)
+    // الدليل العام (1.4.9): أي مسجّل يقرا بروفايلات الكل من
+    // publicProfiles بس — مستند users الخاص بيتقرا لصاحبه بس
+    // (والطاقم يقرا الكل). الكاش المحلي القديم مفيهوش
+    // publicProfiles فالدليل بيتاخد من users نفسها.
+    final profilesRaw = data['publicProfiles'] as List?;
+    final usersRaw = data['users'] as List? ?? [];
+    users = (profilesRaw ?? usersRaw)
         .map((e) => ChatUser.fromJson(e as Map<String, dynamic>))
         .toList();
+    // الحقول الخاصة من مستند users (قوايم الحظر/النقاط/الإعدادات)
+    // بتتركّب فوق البروفايل للي اتقرا مستنده (أنا، أو الكل للطاقم).
+    for (final e in usersRaw) {
+      final full = ChatUser.fromJson(e as Map<String, dynamic>);
+      final i = users.indexWhere((u) => u.id == full.id);
+      if (i >= 0) {
+        users[i] = full;
+      } else if (profilesRaw != null) {
+        users.add(full);
+      }
+    }
     // التقسيم الأمني (1.4.8): الدور والصلاحيات والحظر وسؤال الأمان
     // والمزايا بتتاخد من userAccess بس — أي قيمة من دي في مستند
     // users (نسخة قديمة) بتتجاهل. سجل الوصول الغايب (كاش قديم)
@@ -646,7 +663,18 @@ class ChatStore extends ChangeNotifier {
         // الأساس للـ diff والـ merge لازم يتسجّل قبل التعبئة،
         // لأن التعبئة نفسها ممكن تحفظ (لمس النشاط).
         _lastCloudJson = _stripLocalKeys(cloudData);
-        await _loadFromMap(_withLocalKeys(cloudData, localCache));
+        final loadMap = _withLocalKeys(cloudData, localCache);
+        // لحد ما ترحيل البروفايلات يخلص (الكونسول): لو السحابة
+        // لسه مفيهاش بروفايلات، الدليل بيتاخد من الكاش المحلي
+        // عشان الشاشات متفضّاش — والأساس (_lastCloudJson) بيفضل
+        // على حقيقته عشان الرفع ينشئ بروفايلي أنا.
+        if ((loadMap['publicProfiles'] as List?)?.isEmpty ?? true) {
+          final cachedUsers = localCache?['users'] as List?;
+          if (cachedUsers != null && cachedUsers.isNotEmpty) {
+            loadMap['publicProfiles'] = cachedUsers;
+          }
+        }
+        await _loadFromMap(loadMap);
         // حدّث الكاش المحلي بالنسخة السحابية (للأوفلاين).
         await _saveLocal();
       } catch (_) {
@@ -936,6 +964,7 @@ class ChatStore extends ChangeNotifier {
         return m;
       }).toList(),
       'userAccess': users.map((u) => u.toAccessJson()).toList(),
+      'publicProfiles': users.map((u) => u.toProfileJson()).toList(),
       'conversations': conversations.map((c) => c.toJson()).toList(),
       'groupDirectory': groupDirectory.map((e) => e.toJson()).toList(),
       'tickets': tickets.map((t) => t.toJson()).toList(),
@@ -1020,7 +1049,16 @@ class ChatStore extends ChangeNotifier {
     // وحقول الوصول الحساسة (الدور/الصلاحيات/الحظر/سؤال الأمان)
     // بتطلع في userAccess بس — مستند users العام من غيرها.
     final usersJson = (data['users'] as List?) ?? [];
-    data['users'] = usersJson.map((u) {
+    // مستند users الخاص: الطاقم بيرفع الكل، والمستخدم العادي
+    // مستنده هو بس — أي كتابة لمستند حد تاني مرفوضة من القواعد
+    // وبتبوّظ الدفعة كلها.
+    final scopedUsers = CloudSync.writerIsStaff
+        ? usersJson
+        : usersJson.where((u) {
+            final m = u as Map<String, dynamic>;
+            return (m['id'] as String?) == currentUserId;
+          }).toList();
+    data['users'] = scopedUsers.map((u) {
       final m = Map<String, dynamic>.from(u as Map<String, dynamic>);
       m.remove('password');
       for (final f in ChatUser.accessFieldNames) {
@@ -1028,6 +1066,9 @@ class ChatStore extends ChangeNotifier {
       }
       return m;
     }).toList();
+    // البروفايلات العامة: الدليل الكامل (القاعدة بتسمح لكل واحد
+    // يكتب بروفايله هو بس؛ _canWrite بيتخطى الباقي).
+    data['publicProfiles'] = users.map((u) => u.toProfileJson()).toList();
     return data;
   }
 
@@ -4525,6 +4566,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
         newUser.authUid = authUid;
         await CloudSync.createUserDoc(newUser.toPublicJson());
         await _linkAuthUid(authUid, newUser.id);
+        await CloudSync.createProfileDoc(newUser.toProfileJson());
         await CloudSync.createUserAccess(newUser.toAccessJson());
         unawaited(FirebaseBackend.initMessaging(newUser.id));
       }
@@ -5270,6 +5312,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
         return m;
       }).toList(),
       'userAccess': users.map((u) => u.toAccessJson()).toList(),
+      'publicProfiles': users.map((u) => u.toProfileJson()).toList(),
       'conversations': conversations.map((c) => c.toJson()).toList(),
       'groupDirectory': groupDirectory.map((e) => e.toJson()).toList(),
       'tickets': tickets.map((t) => t.toJson()).toList(),
@@ -5746,6 +5789,10 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     if (authUid != null) {
       await _linkAuthUid(authUid, user.id);
       unawaited(FirebaseBackend.initMessaging(user.id));
+    }
+    // البروفايل العام (بعد الربط — القاعدة بتسمح لصاحبه بس).
+    if (CloudSync.enabled) {
+      await CloudSync.createProfileDoc(user.toProfileJson());
     }
     // سجل الوصول (الدور/المزايا) — بالافتراضي غير المميّز، والمميزات
     // من الكود لو فيه. لو فشل (مميزات مش مطابقة للكود) بيتعمل
