@@ -798,7 +798,7 @@ class Conversation {
     this.isArchived = false,
     Map<String, bool>? featureOverrides,
     this.isGlobal = false, // الشات العالمي: غرفة عامة واحدة لكل المستخدمين
-    this.groupPassword, // كلمة مرور قفل المجموعة (null = مش مقفولة)
+    this.groupPasswordHash, // hash كلمة مرور قفل المجموعة (null = مش مقفولة) — النص الصريح عمره ما بيتخزن
   })  : featureOverrides = featureOverrides ?? {},
         messages = messages ?? [];
 
@@ -813,7 +813,7 @@ class Conversation {
   bool isArchived; // في الأرشيف (مخفية من القائمة الرئيسية)
   Map<String, bool> featureOverrides; // مزايا خاصة بالمجموعة دي
   // (مثال: صور مفتوحة في المجموعة دي بس حتى لو مقفولة للشخص)
-  String? groupPassword; // كلمة مرور قفل المجموعة (الأدمن بيحطها)
+  String? groupPasswordHash; // hash كلمة مرور قفل المجموعة (الأدمن بيحطها) — SHA-256 مملّح ومكرر
 
   /// مؤشر "يكتب الآن..." — محاكاة محلية، بيتشغّل لما يوصل رد تلقائي.
   bool isTyping;
@@ -845,7 +845,7 @@ class Conversation {
         'pinnedMessageId': pinnedMessageId,
         'isMuted': isMuted,
         'isArchived': isArchived,
-        'groupPassword': groupPassword,
+        'groupPasswordHash': groupPasswordHash,
         'featureOverrides': featureOverrides,
       };
 
@@ -862,7 +862,8 @@ class Conversation {
       pinnedMessageId: json['pinnedMessageId'] as String?,
       isMuted: json['isMuted'] as bool? ?? false,
       isArchived: json['isArchived'] as bool? ?? false,
-      groupPassword: json['groupPassword'] as String?,
+      groupPasswordHash: json['groupPasswordHash'] as String? ??
+          json['groupPassword'] as String?, // القديم نص صريح — بيتهجّر لـ hash أول مرة يفتح المالك
       featureOverrides:
           (json['featureOverrides'] as Map<String, dynamic>? ?? {}).map(
         (k, v) => MapEntry(k, v as bool),

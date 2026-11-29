@@ -206,6 +206,8 @@ class CloudSync {
 
   /// جلب كود دعوة من السحابة بالكود نفسه (لما القايمة المحلية
   /// لسه ما اتحمّلتش أو الكود اتعمل من جهاز تاني).
+  /// المستند معرّفه هو الكود نفسه، فالجلب قراءة مستند واحد
+  /// بالـ id — مش استعلام (القواعد بتمنع الـ list على غير الطاقم).
   static Future<Map<String, dynamic>?> getInviteCodeByCode(
     String code,
   ) async {
@@ -213,14 +215,12 @@ class CloudSync {
     final clean = code.trim().toUpperCase();
     if (clean.isEmpty) return null;
     try {
-      final snap = await FirebaseBackend.firestore
+      final d = await FirebaseBackend.firestore
           .collection('inviteCodes')
-          .where('code', isEqualTo: clean)
-          .limit(1)
+          .doc(clean)
           .get();
-      if (snap.docs.isEmpty) return null;
-      final d = snap.docs.first;
-      return {..._sanitizeMap(d.data()), 'id': d.id};
+      if (!d.exists) return null;
+      return {..._sanitizeMap(d.data()!), 'id': d.id};
     } catch (_) {
       return null;
     }
@@ -593,6 +593,11 @@ class CloudSync {
   static bool writerIsSuperAdmin = false;
   static bool writerPanelAccess = false;
   static Map<String, bool> writerModPerms = {};
+  static String writerRole = 'user';
+  static Map<String, bool> writerFeatures = {};
+  /// آخر خطأ رفع (للتشخيص — الأخطاء كانت بتتبلع بصمت فمشاكل
+  /// الحفظ زي صلاحيات المودريتور مكنتش بتبان خالص).
+  static String? lastPushError;
 
   /// هل الكاتب الحالي يقدر يتصرّف في رسايل غيره (حذف/تعديل)؟
   /// = أدمن/مالك، أو مودريتور معاه صلاحية حذف الرسايل الفردية.
@@ -775,26 +780,48 @@ class CloudSync {
         }
         return false;
       case 'conversations':
+        // مرآة قواعد conversations (firestore.rules) — أي كتابة
+        // القواعد بتمنعها بتتخطى هنا عشان ما تبوّظش الدفعة.
+        final convNew = newEntity as Map?;
         if (isNew) {
           if (writerIsStaff) return true;
-          final members = (newEntity as Map?)?['memberIds'];
-          return members is List && members.contains(writerUserId);
+          final members = convNew?['memberIds'];
+          final isGlobal = convNew?['isGlobal'] == true;
+          final isArchived = convNew?['isArchived'] == true;
+          return members is List &&
+              members.contains(writerUserId) &&
+              !isGlobal &&
+              !isArchived;
         }
         if (writerIsAdmin) return true;
-        final oldMembers = (oldEntity as Map?)?['memberIds'];
-        final newMembers = (newEntity as Map?)?['memberIds'];
+        final oldMap = oldEntity as Map? ?? {};
+        final newMap = convNew ?? {};
+        final oldMembers = oldMap['memberIds'];
+        final newMembers = newMap['memberIds'];
         if (oldMembers is! List || newMembers is! List) return false;
         if (!oldMembers.contains(writerUserId) ||
             !newMembers.contains(writerUserId)) {
           return false;
         }
-        // تغيير العضوية مسموح لصاحبه بس (يضيف/يشيل نفسه).
-        final added =
-            newMembers.where((m) => !oldMembers.contains(m));
-        final removed =
-            oldMembers.where((m) => !newMembers.contains(m));
-        return added.every((m) => m == writerUserId) &&
+        final changed = _changedKeys(oldEntity, newEntity);
+        // تغيير العضوية مسموح لصاحبه بس (يضيف/يشيل نفسه)،
+        // ومن غير أي تغيير تاني في المستند.
+        final added = newMembers.where((m) => !oldMembers.contains(m));
+        final removed = oldMembers.where((m) => !newMembers.contains(m));
+        final memberOnly = added.every((m) => m == writerUserId) &&
             removed.every((m) => m == writerUserId);
+        if (memberOnly && changed.every((k) => k == 'memberIds')) {
+          return true;
+        }
+        // الميتا: التثبيت والكتم بس — والتثبيت للي معاه صلاحية
+        // (طاقم، أو مودريتور، أو ميزة pinMessages).
+        if (changed.every((k) => k == 'pinnedMessageId' || k == 'isMuted')) {
+          if (!changed.contains('pinnedMessageId')) return true;
+          return writerIsStaff ||
+              writerRole == 'moderator' ||
+              (writerFeatures['pinMessages'] ?? false);
+        }
+        return false;
       case 'pairBlocks':
       case 'chatRequests':
       case 'polls':
@@ -914,6 +941,8 @@ class CloudSync {
           await writer.flush();
         } catch (e) {
           allOk = false;
+          lastPushError = '[$key] $e';
+          print('CloudSync: فشل رفع مجموعة $key: $e');
         }
       }
 
@@ -948,11 +977,15 @@ class CloudSync {
         await settingsWriter.flush();
       } catch (e) {
         allOk = false;
+        lastPushError = '[settings] $e';
+        print('CloudSync: فشل رفع الإعدادات: $e');
       }
       return allOk;
     } catch (e) {
       // فشل المزامنة مش بيوقّف التطبيق — الكاش المحلي هو الأساس
       // والمزامنة هتتعاد في أقرب حفظ تالي.
+      lastPushError = e.toString();
+      print('CloudSync: فشل الرفع: $e');
       return false;
     }
   }

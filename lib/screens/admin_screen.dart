@@ -2437,7 +2437,7 @@ class _GroupsTab extends StatelessWidget {
       BuildContext context, Conversation conv) async {
     final ctrl = TextEditingController();
     final hasPassword =
-        conv.groupPassword != null && conv.groupPassword!.isNotEmpty;
+        conv.groupPasswordHash != null && conv.groupPasswordHash!.isNotEmpty;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -2499,7 +2499,7 @@ class _GroupsTab extends StatelessWidget {
             children: [
               Text('آخر رسالة: ${conv.lastMessage?.displayText ?? '—'}',
                   style: TextStyle(color: _mutC(context))),
-              if (conv.groupPassword != null && conv.groupPassword!.isNotEmpty)
+              if (conv.groupPasswordHash != null && conv.groupPasswordHash!.isNotEmpty)
                 const Text(
                   '\u{1F510} مقفولة بكلمة مرور — اللي مش فاتحها لازم يكتبها عشان يدخل',
                   style: TextStyle(color: Colors.amber),
@@ -2599,14 +2599,14 @@ class _GroupsTab extends StatelessWidget {
                         await _setGroupPasswordDialog(context, conv);
                       },
                       icon: Icon(
-                          conv.groupPassword != null &&
-                                  conv.groupPassword!.isNotEmpty
+                          conv.groupPasswordHash != null &&
+                                  conv.groupPasswordHash!.isNotEmpty
                               ? Icons.lock
                               : Icons.lock_open,
                           color: Colors.amber),
                       label: Text(
-                          conv.groupPassword != null &&
-                                  conv.groupPassword!.isNotEmpty
+                          conv.groupPasswordHash != null &&
+                                  conv.groupPasswordHash!.isNotEmpty
                               ? 'مقفولة 🔐 — تغيير كلمة المرور'
                               : 'قفل بكلمة مرور 🔐',
                           style: const TextStyle(color: Colors.amber)),

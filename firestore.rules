@@ -270,6 +270,48 @@ service cloud.firestore {
       return newIds.difference(oldIds).hasOnly([myUserId()])
           && oldIds.difference(newIds).hasOnly([myUserId()]);
     }
+    // التثبيت: الطاقم، أو أي مودريتور، أو اللي معاه ميزة
+    // pinMessages صراحة في سجل الوصول. (المنح عن طريق شارة
+    // مش بيتشاف من القواعد — القاعدة بتشوف الميزة المكتوبة
+    // في سجل الوصول بس.)
+    function canPin() {
+      return isAdmin()
+          || myRole() == 'moderator'
+          || get(/databases/$(database)/documents/userAccess/$(myUserId()))
+              .data.features.get('pinMessages', false) == true;
+    }
+    // تعديلات العضو العادي على المحادثة: التثبيت والكتم بس.
+    // أي حقل تاني (العنوان، الأعضاء، الباسورد، الأرشفة، نوع
+    // المحادثة) للمالك/الأدمن بس — من غير السطر ده أي عضو
+    // كان يقدر يغيّر عنوان الشات العالمي لأن فحص العضوية
+    // مكنش بيقيّد الحقول المتغيّرة.
+    function memberMetaOnly() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      if (!changed.hasOnly(['pinnedMessageId', 'isMuted'])) return false;
+      if (changed.hasAny(['pinnedMessageId'])) return canPin();
+      return true;
+    }
+    // التثبيت: الطاقم، أو أي مودريتور، أو اللي معاه ميزة
+    // pinMessages صراحة في سجل الوصول. (المنح عن طريق شارة
+    // مش بيتشاف من القواعد — القاعدة بتشوف الميزة المكتوبة
+    // في سجل الوصول بس.)
+    function canPin() {
+      return isAdmin()
+          || myRole() == 'moderator'
+          || get(/databases/$(database)/documents/userAccess/$(myUserId()))
+              .data.features.get('pinMessages', false) == true;
+    }
+    // تعديلات العضو العادي على المحادثة: التثبيت والكتم بس.
+    // أي حقل تاني (العنوان، الأعضاء، الباسورد، الأرشفة، نوع
+    // المحادثة) للمالك/الأدمن بس — من غير السطر ده أي عضو
+    // كان يقدر يغيّر عنوان الشات العالمي لأن فحص العضوية
+    // مكنش بيقيّد الحقول المتغيّرة.
+    function memberMetaOnly() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      if (!changed.hasOnly(['pinnedMessageId', 'isMuted'])) return false;
+      if (changed.hasAny(['pinnedMessageId'])) return canPin();
+      return true;
+    }
     // الانضمام: تحديث بيضيف نفسي بس لـ memberIds، من غير أي
     // تغيير تاني في المستند — ده الطريق الوحيد لغير العضو
     // إنه ينضم (الـ set الكامل على مستند موجود بيتقيّم
@@ -285,19 +327,32 @@ service cloud.firestore {
     // الانضمام مسموح للجروب المفتوح (من غير كلمة مرور)،
     // وللمقفول بس لو فيه محاولة انضمام صحيحة مني (المحاولة
     // بتتكتب في joinAttempts وبتتمسح بعد الانضمام).
+    // الباسورد متخزن hash مش نص صريح — المحاولة نفسها
+    // بتتبعت hash فالمقارنة hash == hash. جروب قديم لسه
+    // نص صريح بيبقى مقفول (مش مفتوح) لحد ما المالك يهجّره.
     function joinAllowed(convId) {
-      return resource.data.groupPassword == null
-          || get(/databases/$(database)/documents/conversations/$(convId)/joinAttempts/$(myUid())).data.passwordAttempt == resource.data.groupPassword;
+      let hash = resource.data.get('groupPasswordHash', null);
+      let legacy = resource.data.get('groupPassword', null);
+      if (hash == null && legacy == null) return true;
+      return get(/databases/$(database)/documents/conversations/$(convId)/joinAttempts/$(myUid())).data.passwordAttempt == hash;
     }
     function parentConv(convId) {
       return get(/databases/$(database)/documents/conversations/$(convId)).data;
     }
     match /conversations/{convId} {
       allow read: if signedIn() && convVisible(resource.data);
+      // الإنشاء: الطاقم أو عضو بيحط نفسه في الأعضاء — بس
+      // العضو العادي مينفعش يخلق شات عالمي ولا محادثة
+      // مؤرشفة (دول للمالك/الأدمن بس).
       allow create: if signedIn() && (isStaff()
-          || request.resource.data.memberIds.hasAny([myUserId()]));
+          || (request.resource.data.memberIds.hasAny([myUserId()])
+              && request.resource.data.get('isGlobal', false) != true
+              && request.resource.data.get('isArchived', false) != true));
       allow update: if signedIn() && (isAdmin()
-          || (convVisible(resource.data) && memberIdsSelfOnly())
+          || (convVisible(resource.data) && memberIdsSelfOnly()
+              && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['memberIds']))
+          || (convVisible(resource.data) && memberMetaOnly())
           || (joinOnlySelf() && joinAllowed(convId)));
       allow delete: if isAdmin();
       // الرسائل: مستند لكل رسالة — القراءة لأعضاء المحادثة بس،
@@ -382,8 +437,13 @@ service cloud.firestore {
     }
 
     // ---------- الدعوات والشارات والمكافآت ----------
+    // أكواد الدعوة: أي مسجّل يقرا مستند واحد بالـ id (لازم
+    // يعرف الكود نفسه عشان يجيبه — ده التحقق)، بس الـ list
+    // للطاقم بس: من غير السطر ده أي مسجّل كان يقدر يسرد كل
+    // الأكواد الفعّالة ويشوف مين استخدمها.
     match /inviteCodes/{code} {
-      allow read: if signedIn();
+      allow get: if signedIn();
+      allow list: if isStaff();
       allow create, update, delete: if isAdmin();
     }
     match /badgeDefs/{badgeId} {

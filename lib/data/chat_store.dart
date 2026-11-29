@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants.dart';
+import '../core/password_hash.dart';
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
 import '../services/web_notifications.dart';
@@ -742,6 +743,8 @@ class ChatStore extends ChangeNotifier {
     }
 
     _expireBans(); // فك الحظر المؤقت اللي مدته خلصت
+    // ترحيل باسوردات الجروبات القديمة (نص صريح) لـ hash.
+    await _migrateGroupPasswordHashes();
     _expireDeviceBan(); // فك حظر الجهاز المؤقت اللي مدته خلصت
     _purgeExpiredMessages(DateTime.now()); // مسح الرسائل المؤقتة المنتهية
     checkAndAwardBadges(); // منح الشارات المستحقة حسب الشروط
@@ -1252,6 +1255,8 @@ class ChatStore extends ChangeNotifier {
     CloudSync.writerPanelAccess = current?.panelAccess ?? false;
     CloudSync.writerModPerms =
         Map<String, bool>.from(current?.modPermissions ?? {});
+    CloudSync.writerRole = role.name;
+    CloudSync.writerFeatures = Map<String, bool>.from(current?.features ?? {});
     final data = _toCloudJson();
     // الأساس بيتحدّث بس لو الرفع نجح — لو فشل، الفرق هيترفع
     // تاني في أقرب حفظ (من غير ما يضيع).
@@ -1806,16 +1811,22 @@ class ChatStore extends ChangeNotifier {
     if (!canControlUsers(effectiveRole, activePermissions)) return false;
     final conv = conversations.where((c) => c.id == conversationId).firstOrNull;
     if (conv == null || !conv.isGroup) return false;
-    conv.groupPassword = password.trim().isEmpty ? null : password.trim();
+    // الباسورد بيتخزن hash مش نص صريح — اللي يقرا المستند
+    // ميشوفش كلمة المرور ولا يقدر يعيد استخدامها.
+    conv.groupPasswordHash = password.trim().isEmpty
+        ? null
+        : hashGroupPassword(conversationId, password.trim());
     // زامن حالة القفل مع دليل الجروبات (اللي بيشوفه الكل).
     final dirIdx =
         groupDirectory.indexWhere((e) => e.convId == conversationId);
     if (dirIdx >= 0) {
       groupDirectory[dirIdx] = groupDirectory[dirIdx]
-          .copyWith(isLocked: conv.groupPassword != null);
+          .copyWith(isLocked: conv.groupPasswordHash != null);
     }
     _logActivity(
-      conv.groupPassword == null ? 'فك قفل مجموعة' : 'قفل مجموعة بكلمة مرور',
+      conv.groupPasswordHash == null
+          ? 'فك قفل مجموعة'
+          : 'قفل مجموعة بكلمة مرور',
       conv.title,
     );
     await _saveAndNotify();
@@ -1826,7 +1837,7 @@ class ChatStore extends ChangeNotifier {
   /// الأدمن بيدخل من غير كلمة مرور، واللي فتحها قبل كده بكلمة
   /// المرور الصح مش هيطلبها منه تاني.
   bool isGroupLockedForMe(Conversation conv) {
-    if (conv.groupPassword == null || conv.groupPassword!.isEmpty) {
+    if (conv.groupPasswordHash == null || conv.groupPasswordHash!.isEmpty) {
       return false;
     }
     if (isAdminUser(me)) return false;
@@ -1836,13 +1847,33 @@ class ChatStore extends ChangeNotifier {
   /// فتح مجموعة مقفولة بكلمة المرور الصح (بتتحفظ للمستخدم).
   Future<bool> unlockGroup(String conversationId, String password) async {
     final conv = conversations.where((c) => c.id == conversationId).firstOrNull;
-    if (conv == null || conv.groupPassword == null) return false;
-    if (conv.groupPassword != password.trim()) return false;
+    if (conv == null || conv.groupPasswordHash == null) return false;
+    if (conv.groupPasswordHash !=
+        hashGroupPassword(conversationId, password.trim())) {
+      return false;
+    }
     if (!me.unlockedGroupIds.contains(conv.id)) {
       me.unlockedGroupIds.add(conv.id);
     }
     await _saveAndNotify();
     return true;
+  }
+
+  /// ترحيل باسوردات الجروبات القديمة (نص صريح) لـ hash — المالك/
+  /// الأدمن بس، أول مرة يفتح التطبيق بعد 1.4.10. الجروبات اللي
+  /// لسه نص صريح بتبقى مقفولة (مش مفتوحة) لحد ما تتهجّر.
+  Future<void> _migrateGroupPasswordHashes() async {
+    if (currentUserId.isEmpty) return;
+    if (me.role != UserRole.superAdmin && me.role != UserRole.admin) return;
+    var changed = false;
+    for (final conv in conversations) {
+      final v = conv.groupPasswordHash;
+      if (v != null && !isPasswordHash(v)) {
+        conv.groupPasswordHash = hashGroupPassword(conv.id, v);
+        changed = true;
+      }
+    }
+    if (changed) await _saveAndNotify();
   }
 
 /// الانضمام لمجموعة من دليل الجروبات — بيستخدم الانضمام المباشر
@@ -1855,10 +1886,14 @@ Future<JoinGroupResult> joinGroup(
       c.id == convId && c.memberIds.contains(currentUserId))) {
     return JoinGroupResult.alreadyMember;
   }
+  // محاولة الانضمام بتتبعت hash مش نص صريح — القواعد بتقارن
+  // hash == hash، والمحاولة نفسها بتتمسح بعد الانضمام.
   final joined = await CloudSync.joinConversation(
     convId: convId,
     userId: currentUserId,
-    passwordAttempt: passwordAttempt,
+    passwordAttempt: passwordAttempt.trim().isEmpty
+        ? ''
+        : hashGroupPassword(convId, passwordAttempt),
   );
   if (joined == null) {
     // الانضمام اترفض: لو الجروب مقفول في الدليل فالسبب الأرجح
@@ -4439,7 +4474,9 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     final code =
         'CHAT-${List.generate(4, (_) => chars[rand.nextInt(chars.length)]).join()}';
     final invite = InviteCode(
-      id: 'inv_${DateTime.now().millisecondsSinceEpoch}',
+      // معرّف المستند هو الكود نفسه — القواعد بتسمح بقراءة
+      // مستند واحد بالـ id مش الـ list، فالكود ميتسردش.
+      id: code,
       code: code,
       createdBy: me.name,
       createdAt: DateTime.now(),
