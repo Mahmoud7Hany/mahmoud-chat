@@ -94,6 +94,11 @@ service cloud.firestore {
       return signedIn() && myRole() == 'superAdmin';
     }
 
+    // المالك وحده (محمود) — مش أي أدمن معيّن.
+    function isOwner() {
+      return signedIn() && myRole() == 'superAdmin';
+    }
+
     // ---------- ربط Auth بالمستخدم (uid ← userId) ----------
     // الإنشاء: الربط لازم يطابق مستند users اللي الـ authUid
     // بتاعه هو الـ uid بتاعي — مينفعش أربط نفسي بحساب حد تاني.
