@@ -236,8 +236,8 @@ class ChatUser {
 
   factory ChatUser.fromJson(Map<String, dynamic> json) {
     return ChatUser(
-      id: json['id'] as String,
-      name: json['name'] as String,
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
       role: UserRole.values.firstWhere(
         (r) => r.name == json['role'],
         orElse: () => UserRole.user,
@@ -593,10 +593,12 @@ class ChatMessage {
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
     return ChatMessage(
-      id: json['id'] as String,
-      senderId: json['senderId'] as String,
-      text: json['text'] as String,
-      time: DateTime.parse(json['time'] as String),
+      id: json['id'] as String? ?? '',
+      senderId: json['senderId'] as String? ?? '',
+      text: json['text'] as String? ?? '',
+      time: json['time'] == null
+          ? DateTime.now()
+          : DateTime.parse(json['time'] as String),
       type: MessageType.values.firstWhere(
         (t) => t.name == json['type'],
         orElse: () => MessageType.text,
@@ -693,12 +695,12 @@ class Conversation {
 
   factory Conversation.fromJson(Map<String, dynamic> json) {
     return Conversation(
-      id: json['id'] as String,
-      title: json['title'] as String,
-      memberIds: (json['memberIds'] as List).cast<String>(),
+      id: json['id'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      memberIds: (json['memberIds'] as List? ?? []).cast<String>(),
       isGroup: json['isGroup'] as bool? ?? false,
       isGlobal: json['isGlobal'] as bool? ?? false,
-      messages: (json['messages'] as List)
+      messages: (json['messages'] as List? ?? [])
           .map((m) => ChatMessage.fromJson(m as Map<String, dynamic>))
           .toList(),
       pinnedMessageId: json['pinnedMessageId'] as String?,
@@ -1304,8 +1306,8 @@ class BadgeDef {
 
   factory BadgeDef.fromJson(Map<String, dynamic> json) {
     return BadgeDef(
-      id: json['id'] as String,
-      name: json['name'] as String,
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? '',
       icon: json['icon'] as String? ?? '🏅',
       colorValue: json['colorValue'] as int? ?? 0xFFFFA000,
       shape: json['shape'] as String? ?? 'star',
@@ -1389,10 +1391,12 @@ class InviteCode {
 
   factory InviteCode.fromJson(Map<String, dynamic> json) {
     return InviteCode(
-      id: json['id'] as String,
-      code: json['code'] as String,
-      createdBy: json['createdBy'] as String,
-      createdAt: DateTime.parse(json['createdAt'] as String),
+      id: json['id'] as String? ?? '',
+      code: json['code'] as String? ?? '',
+      createdBy: json['createdBy'] as String? ?? '',
+      createdAt: json['createdAt'] == null
+          ? DateTime.now()
+          : DateTime.parse(json['createdAt'] as String),
       isActive: json['isActive'] as bool? ?? true,
       maxUses: json['maxUses'] as int? ?? 1,
       usesCount: json['usesCount'] as int? ?? 0,

@@ -569,7 +569,11 @@ class ChatStore extends ChangeNotifier {
       // عشان الدخول يلاقي الاسم + أكواد الدعوة + الإعدادات) —
       // بتتطبق على الحالة المحلية.
       if (preLoginData != null) {
-        _applyPreLoginData(preLoginData);
+        // بيانات ما قبل الدخول مش لازم توقّف التشغيل أبداً —
+        // رمية هنا كانت بتمنع runApp خالص (شاشة بيضاء).
+        try {
+          _applyPreLoginData(preLoginData);
+        } catch (_) {}
         // الأساس للـ diff: البيانات العامة اللي اتقريت قبل
         // الدخول بقت معروفة للجهاز — من غيرها الـ push بعد
         // التسجيل هيحاول ينشئ كل المستخدمين من الأول، والـ set
@@ -989,13 +993,26 @@ class ChatStore extends ChangeNotifier {
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
       final merged = CloudSync.mergePublicUsers(localJson, cloudJson);
-      users = merged.map((e) => ChatUser.fromJson(e)).toList();
+      // مستند ناقص (من الكونسول مثلاً) بيتخطى بدل ما يرمي —
+      // رمية واحدة هنا كانت بتفرّغ شاشة التطبيق كلها (v1.4.6).
+      final parsed = <ChatUser>[];
+      for (final e in merged) {
+        try {
+          final u = ChatUser.fromJson(e);
+          if (u.id.isNotEmpty) parsed.add(u);
+        } catch (_) {}
+      }
+      if (parsed.isNotEmpty) users = parsed;
     }
     final cloudCodes = data['inviteCodes'];
     if (cloudCodes is List) {
-      inviteCodes = cloudCodes
-          .map((e) => InviteCode.fromJson(e as Map<String, dynamic>))
-          .toList();
+      final parsedCodes = <InviteCode>[];
+      for (final e in cloudCodes) {
+        try {
+          parsedCodes.add(InviteCode.fromJson(e as Map<String, dynamic>));
+        } catch (_) {}
+      }
+      inviteCodes = parsedCodes;
     }
     _applyPreLoginSettings(data);
   }

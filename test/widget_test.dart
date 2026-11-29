@@ -2486,6 +2486,68 @@ void main() {
     });
   });
 
+
+  group('مستندات ناقصة من الكونسول مبتكسّرش التشغيل (v1.4.6)', () {
+    test('مستخدم من الكونسول من غير id بيتحلل من غير رمية', () {
+      // دي بالظبط خريطة مستند mosta6 اللي اتعمل من الكونسول:
+      // من غير 'id' — قبل الإصلاح كانت بتفرّغ شاشة التطبيق.
+      final u = ChatUser.fromJson({
+        'username': 'mosta6',
+        'name': 'Sara Test',
+        'role': 'user',
+        'memberNumber': '#1008',
+        'bio': 'عضو جديد',
+        'isOnline': false,
+      });
+      expect(u.id, '');
+      expect(u.name, 'Sara Test');
+      expect(u.memberNumber, '#1008');
+    });
+
+    test('مستخدم كامل بيتحلل عادي', () {
+      final u = ChatUser.fromJson({
+        'id': 'u_1',
+        'username': 'mosta6',
+        'name': 'Sara Test',
+        'role': 'user',
+        'memberNumber': '#1008',
+      });
+      expect(u.id, 'u_1');
+      expect(u.username, 'mosta6');
+    });
+
+    test('محادثة ورسالة وكود دعوة ناقصين بيتحللوا من غير رمية', () {
+      final c = Conversation.fromJson({
+        'id': 'c1',
+        'title': 'جروب اختبار',
+      });
+      expect(c.id, 'c1');
+      expect(c.memberIds, isEmpty);
+      expect(c.messages, isEmpty);
+
+      final m = ChatMessage.fromJson({
+        'id': 'm1',
+        'senderId': 'u_1',
+        'text': 'أهلاً',
+      });
+      expect(m.id, 'm1');
+      expect(m.text, 'أهلاً');
+
+      final code = InviteCode.fromJson({'code': 'ABC-123'});
+      expect(code.code, 'ABC-123');
+      expect(code.id, '');
+    });
+
+    test('mergePublicUsers مبيكسرش على مستخدم من غير id', () {
+      final merged = CloudSync.mergePublicUsers([], [
+        {'username': 'mosta6', 'name': 'Sara Test', 'role': 'user'},
+      ]);
+      expect(merged.length, 1);
+      // والـ fromJson المتسامح بيحوّله لكائن سليم (مع id فاضي).
+      expect(ChatUser.fromJson(merged.first).name, 'Sara Test');
+    });
+  });
+
 }
 
 

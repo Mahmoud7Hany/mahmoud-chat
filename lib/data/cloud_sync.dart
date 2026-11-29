@@ -174,15 +174,18 @@ class CloudSync {
       final usersSnap =
           await FirebaseBackend.firestore.collection('users').get();
       final usersList =
-          usersSnap.docs.map((d) => _sanitizeMap(d.data())).toList();
+          usersSnap.docs
+              .map((d) => {..._sanitizeMap(d.data()), 'id': d.id})
+              .toList();
       if (usersList.isNotEmpty) out['users'] = usersList;
     } catch (_) {}
     try {
       final codesSnap = await FirebaseBackend.firestore
           .collection('inviteCodes')
           .get();
-      out['inviteCodes'] =
-          codesSnap.docs.map((d) => _sanitizeMap(d.data())).toList();
+      out['inviteCodes'] = codesSnap.docs
+          .map((d) => {..._sanitizeMap(d.data()), 'id': d.id})
+          .toList();
     } catch (_) {}
     try {
       final snap = await FirebaseBackend.firestore
@@ -228,7 +231,7 @@ class CloudSync {
       try {
         final snap = await q.get();
         for (final d in snap.docs) {
-          byId[d.id] = _sanitizeMap(d.data());
+          byId[d.id] = {..._sanitizeMap(d.data()), 'id': d.id};
         }
       } catch (_) {}
     }
@@ -273,7 +276,9 @@ class CloudSync {
         } else {
           try {
             final snap = await db.collection(entry.value).get();
-            docs = snap.docs.map((d) => _sanitizeMap(d.data())).toList();
+            docs = snap.docs
+                .map((d) => {..._sanitizeMap(d.data()), 'id': d.id})
+                .toList();
           } catch (_) {
             docs = [];
           }
@@ -297,8 +302,9 @@ class CloudSync {
                   .doc(convId)
                   .collection('messages')
                   .get();
-              msgs =
-                  msgsSnap.docs.map((m) => _sanitizeMap(m.data())).toList();
+              msgs = msgsSnap.docs
+                  .map((m) => {..._sanitizeMap(m.data()), 'id': m.id})
+                  .toList();
             } catch (_) {
               msgs = [];
             }
@@ -755,8 +761,9 @@ class CloudSync {
           .doc(convId)
           .collection('messages')
           .get();
-      map['messages'] =
-          msgsSnap.docs.map((d) => _sanitizeMap(d.data())).toList();
+      map['messages'] = msgsSnap.docs
+          .map((d) => {..._sanitizeMap(d.data()), 'id': d.id})
+          .toList();
       return map;
     } catch (_) {
       return null;
@@ -844,7 +851,10 @@ class CloudSync {
                     } else {
                       onMessageDoc?.call(
                         convId,
-                        _sanitizeMap(change.doc.data()!),
+                        {
+                          ..._sanitizeMap(change.doc.data()!),
+                          'id': change.doc.id,
+                        },
                       );
                     }
                   }
@@ -885,7 +895,9 @@ class CloudSync {
           .collection('messages')
           .where('time', isGreaterThan: afterTimeIso)
           .get();
-      return snap.docs.map((d) => _sanitizeMap(d.data())).toList();
+      return snap.docs
+          .map((d) => {..._sanitizeMap(d.data()), 'id': d.id})
+          .toList();
     } catch (_) {
       return [];
     }
