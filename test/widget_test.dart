@@ -167,6 +167,13 @@ void main() {
       expect(reply.solved, isTrue);
       expect(reply.escalate, isFalse);
     });
+
+    test('إجابة الدعوة مفيهاش كود تجريبي (v1.4.2)', () {
+      final reply = SupportAi.answer('عايز كود دعوة');
+      expect(reply.text.contains('تجريبي'), isFalse);
+      expect(reply.text.contains('CHAT-2026'), isFalse);
+      expect(reply.text.contains('الأدمن'), isTrue);
+    });
   });
 
   group('المشرف المميز والإشعارات والإخفاء', () {
@@ -2363,6 +2370,43 @@ void main() {
       );
       expect(result, SendResult.ok);
       expect(global.messages.last.mediaUrl, isNull);
+    });
+  });
+
+  group('إصلاحات v1.4.2 — الرد الوهمي والفشل الصامت', () {
+    Future<ChatStore> loggedInStore(String username, String password) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore(demoSeed: true);
+      await store.load();
+      expect(await store.login(username: username, password: password), 'ok');
+      return store;
+    }
+
+    test('مفيش رد تلقائي وهمي في الشات الخاص (v1.4.2)', () async {
+      final store = await loggedInStore('mahmoud', 'admin123');
+      final dm = store.conversations.firstWhere(
+        (c) => !c.isGroup && !c.isGlobal && c.memberIds.contains('ahmed'),
+      );
+      final before = dm.messages.length;
+      final result = await store.sendMessage(
+        conversationId: dm.id,
+        text: 'اختبار بدون رد تلقائي',
+      );
+      expect(result, SendResult.ok);
+      // الرد الوهمي القديم كان بييجي بعد ثانيتين — استنى 3 ثواني وتأكد
+      // إن مفيش غير رسالتي أنا، ومفيش رسالة منسوبة لأحمد.
+      await Future.delayed(const Duration(seconds: 3));
+      expect(dm.messages.length, before + 1);
+      expect(dm.messages.last.senderId, store.currentUserId);
+    });
+
+    test('إرسال لمحادثة مش موجودة بيرجع failed من غير استثناء', () async {
+      final store = await loggedInStore('mahmoud', 'admin123');
+      final result = await store.sendMessage(
+        conversationId: 'no-such-conversation',
+        text: 'رسالة ضايعة',
+      );
+      expect(result, SendResult.failed);
     });
   });
 

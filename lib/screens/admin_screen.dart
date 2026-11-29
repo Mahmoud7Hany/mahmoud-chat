@@ -1804,7 +1804,7 @@ class _UsersTabState extends State<_UsersTab> {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Text(
-                    '⚠️ في النسخة التجريبية كل المستخدمين على نفس الجهاز — حظر جهازه هيحظر جهازك أنت كمان.',
+                    '⚠️ حظر الجهاز بيقفل التطبيق على جهاز المستخدم ده تماماً — حتى لو عمل حساب جديد.',
                     style: TextStyle(color: Colors.white),
                   ),
                 ),
@@ -1901,7 +1901,7 @@ class _UsersTabState extends State<_UsersTab> {
                 Text('الدور: ${roleLabel(u.role)}',
                     style: TextStyle(color: _txtC(context))),
                 Text(
-                    'العضوية: ${u.memberNumber} • انضم ${u.joinedAt.day}/${u.joinedAt.month}/${u.joinedAt.year}',
+                    'العضوية: \u2066${u.memberNumber}\u2069 • انضم ${u.joinedAt.day}/${u.joinedAt.month}/${u.joinedAt.year}',
                     style: TextStyle(color: _mutC(context))),
                 Text(
                     'دخل بدعوة: ${u.joinedViaInvite ? 'نعم (${u.inviteCodeUsed ?? ''})' : 'لا'}',
@@ -6329,7 +6329,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                         title: const Text('مسح كل البيانات؟',
                             style: TextStyle(color: Colors.red)),
                         content: Text(
-                          'هيرجع التطبيق للبيانات التجريبية ويمسح كل حاجة.',
+                          'هيرجع التطبيق للحالة الأولية (حساب المالك بس) ويمسح كل حاجة.',
                           style: TextStyle(color: _txtC(context)),
                         ),
                         actions: [
@@ -6349,7 +6349,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                       await store.clearAllData();
                     }
                   },
-                  child: const Text('🗑️ مسح كل البيانات والرجوع للتجريبي',
+                  child: const Text('🗑️ مسح كل البيانات والرجوع للحالة الأولية',
                       style: TextStyle(color: Colors.red)),
                 ),
             ],

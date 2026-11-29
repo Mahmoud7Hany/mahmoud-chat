@@ -113,14 +113,20 @@ class _ChatScreenState extends State<ChatScreen> {
       });
       return;
     }
-    final result = await store.sendMessage(
-      conversationId: conv.id,
-      text: _controller.text,
-      replyToId: _replyTo?.id,
-      replyToText: _replyTo?.displayText,
-      expiresIn: _ephemeral ? const Duration(minutes: 1) : null,
-      anonymous: _anonymous && conv.isGlobal,
-    );
+    // أي استثناء أثناء الإرسال = فشل واضح للمستخدم، مش صمت.
+    SendResult result;
+    try {
+      result = await store.sendMessage(
+        conversationId: conv.id,
+        text: _controller.text,
+        replyToId: _replyTo?.id,
+        replyToText: _replyTo?.displayText,
+        expiresIn: _ephemeral ? const Duration(minutes: 1) : null,
+        anonymous: _anonymous && conv.isGlobal,
+      );
+    } catch (_) {
+      result = SendResult.failed;
+    }
     if (!mounted) return;
     switch (result) {
       case SendResult.ok:
@@ -153,6 +159,8 @@ class _ChatScreenState extends State<ChatScreen> {
         _showSnack('⛔ إنت محظور من الشات العالمي — كلّم الأدمن');
       case SendResult.mediaTooBig:
         _showSnack('📷 الملف كبير أوي — جرّب ملف أصغر');
+      case SendResult.failed:
+        _showSnack('⚠️ الرسالة ما اتبعتتش — حاول تاني');
       case SendResult.empty:
         break;
     }
@@ -176,18 +184,25 @@ class _ChatScreenState extends State<ChatScreen> {
     if (type == MessageType.image) {
       final bytes = await pickChatImageBytes();
       if (bytes == null) return; // المستخدم ألغى الاختيار
-      final result = await store.sendMessage(
-        conversationId: conv.id,
-        text: 'صورة',
-        type: MessageType.image,
-        mediaBytes: bytes,
-        mediaContentType: 'image/jpeg',
-      );
+      SendResult result;
+      try {
+        result = await store.sendMessage(
+          conversationId: conv.id,
+          text: 'صورة',
+          type: MessageType.image,
+          mediaBytes: bytes,
+          mediaContentType: 'image/jpeg',
+        );
+      } catch (_) {
+        result = SendResult.failed;
+      }
       if (!mounted) return;
       if (result == SendResult.mediaTooBig) {
         _showSnack('📷 الصورة كبيرة أوي — جرّب صورة أصغر');
       } else if (result == SendResult.ok) {
         _scrollToBottom();
+      } else {
+        _showSnack('⚠️ الصورة ما اتبعتتش — حاول تاني');
       }
       return;
     }
@@ -222,19 +237,26 @@ class _ChatScreenState extends State<ChatScreen> {
       if (mounted) _showSnack('🎤 مفيش صوت اتسجّل — حاول تاني');
       return;
     }
-    final result = await store.sendMessage(
-      conversationId: conv.id,
-      text: 'رسالة صوتية',
-      type: MessageType.voice,
-      mediaBytes: recorded.bytes,
-      mediaContentType: 'audio/webm',
-      mediaDurationSec: recorded.seconds,
-    );
+    SendResult result;
+    try {
+      result = await store.sendMessage(
+        conversationId: conv.id,
+        text: 'رسالة صوتية',
+        type: MessageType.voice,
+        mediaBytes: recorded.bytes,
+        mediaContentType: 'audio/webm',
+        mediaDurationSec: recorded.seconds,
+      );
+    } catch (_) {
+      result = SendResult.failed;
+    }
     if (!mounted) return;
     if (result == SendResult.mediaTooBig) {
       _showSnack('🎤 الرسالة طويلة أوي — سجّل رسالة أقصر');
     } else if (result == SendResult.ok) {
       _scrollToBottom();
+    } else {
+      _showSnack('⚠️ الرسالة الصوتية ما اتبعتتش — حاول تاني');
     }
   }
 

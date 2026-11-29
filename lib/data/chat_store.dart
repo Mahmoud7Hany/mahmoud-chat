@@ -1,7 +1,7 @@
 // chat_store.dart — المخزن المركزي للتطبيق (ChangeNotifier).
 // مسؤول عن: تحميل وحفظ كل البيانات — Firestore هو المصدر الحقيقي
 // (عبر cloud_sync.dart) وSharedPreferences كاش أوفلاين،
-// إرسال/تعديل/حذف الرسايل، الردود التلقائية (محاكاة)، الإشعارات،
+// إرسال/تعديل/حذف الرسايل، الإشعارات،
 // التذاكر، الأدوار والمزايا، والحظر الكامل والمؤقت.
 // ملاحظة: من v1.4.0 السيرفر حقيقي (Firebase) — الحفظ بيروح
 // للسحابة عبر cloud_sync.dart من غير تغيير في الواجهة.
@@ -36,6 +36,7 @@ enum SendResult {
   featureLocked, // الميزة المطلوبة (مؤقتة مثلاً) مقفولة عندك
   globalBanned, // محظور من الشات العالمي بس
   mediaTooBig, // ملف الميديا أكبر من الحد (700KB) — لازم يتصغّر
+  failed, // فشل غير متوقع أثناء الإرسال — لازم المستخدم يشوف خطأ
 }
 
 class ChatStore extends ChangeNotifier {
@@ -1207,7 +1208,11 @@ class ChatStore extends ChangeNotifier {
     }
     // بعت رسالة = نشاط: حدّث "آخر ظهور" عشان البروفايل يبان صح.
     _touchActivity();
-    final conv = conversations.firstWhere((c) => c.id == conversationId);
+    final conv =
+        conversations.where((c) => c.id == conversationId).firstOrNull;
+    // المحادثة مش موجودة محلياً (اتمسحت أو لسه موصلتش من السحابة)
+    // — فشل واضح بدل استثناء صامت يخلي الرسالة عالقة في المربع.
+    if (conv == null) return SendResult.failed;
     // حظر من الشات العالمي: محظور من الغرفة دي بس، باقي التطبيق شغال.
     if (conv.isGlobal && isGlobalBanned(currentUserId)) {
       return SendResult.globalBanned;
@@ -1293,48 +1298,7 @@ class ChatStore extends ChangeNotifier {
       notifyListeners();
     });
     await _saveAndNotify();
-    _scheduleAutoReply(conv);
     return SendResult.ok;
-  }
-
-  /// رد تلقائي من الطرف التاني (محاكاة للرسائل الفورية بين الأجهزة).
-  void _scheduleAutoReply(Conversation conv) {
-    if (conv.isGroup) return; // المجموعات مالهاش رد تلقائي
-    final otherId = conv.memberIds.firstWhere(
-      (id) => id != currentUserId,
-      orElse: () => '',
-    );
-    if (otherId.isEmpty) return;
-    final other = userById(otherId);
-    if (other.isBlocked || isUserBanned(other)) return;
-    conv.isTyping = true;
-    notifyListeners();
-    Timer(const Duration(seconds: 2), () {
-      conv.isTyping = false;
-      final reply = ChatMessage(
-        id: 'm_${DateTime.now().millisecondsSinceEpoch}',
-        senderId: otherId,
-        text: demoAutoReplies[Random().nextInt(demoAutoReplies.length)],
-        time: DateTime.now(),
-        status: MessageStatus.delivered,
-      );
-      conv.messages.add(reply);
-      // إشعار: رسالة جديدة — لو المُرسل مكتوم، الرسالة توصل من غير إشعار.
-      // الضغط على الإشعار في مركز الإشعارات بيفتح المحادثة دي.
-      // targetUserId = أنا بس (مش للكل): الرد التلقائي رسالة ليا أنا.
-      if (!other.isMuted) {
-        _addNotification(
-          title: 'رسالة جديدة من ${other.name}',
-          body: reply.text,
-          kind: 'message',
-          targetType: 'conversation',
-          targetId: conv.id,
-          targetUserId: currentUserId,
-        );
-        _notifyBrowser('رسالة جديدة من ${other.name}', reply.text);
-      }
-      _saveAndNotify();
-    });
   }
 
   /// فتح محادثة = قراءة رسايل الطرف التاني + إشعار "تمت قراءة رسالتك".

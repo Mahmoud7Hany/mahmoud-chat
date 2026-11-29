@@ -133,7 +133,7 @@ class BannedScreen extends StatelessWidget {
                   final next = await showDialog<String>(
                     context: context,
                     builder: (ctx) => SimpleDialog(
-                      title: const Text('تبديل الحساب (تجريبي)'),
+                      title: const Text('تبديل الحساب'),
                       children: users
                           .map((u) => SimpleDialogOption(
                                 onPressed: () => Navigator.of(ctx).pop(u.id),

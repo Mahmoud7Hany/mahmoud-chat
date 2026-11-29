@@ -849,7 +849,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 labelText: inviteRequired
                     ? 'كود الدعوة (إجباري)'
                     : 'كود الدعوة (اختياري)',
-                hintText: 'مثال: CHAT-2026',
+                hintText: 'اكتب كود الدعوة هنا',
                 border: const OutlineInputBorder(),
               ),
             ),

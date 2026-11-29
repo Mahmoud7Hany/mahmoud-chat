@@ -70,12 +70,6 @@ class _InviteGateScreenState extends State<InviteGateScreen> {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.grey),
               ),
-              const SizedBox(height: 8),
-              const Text(
-                'للتجربة: الكود CHAT-2026',
-                style: TextStyle(
-                    color: AppTheme.primary, fontWeight: FontWeight.bold),
-              ),
               const SizedBox(height: 20),
               TextField(
                 controller: _name,

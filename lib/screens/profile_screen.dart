@@ -530,7 +530,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Column(
                     children: [
                       _infoRow('رقم العضوية',
-                          user.memberNumber.isEmpty ? '—' : user.memberNumber),
+                          user.memberNumber.isEmpty ? '—' : '\u2066${user.memberNumber}\u2069'),
                       _infoRow('تاريخ الانضمام',
                           '${user.joinedAt.day}/${user.joinedAt.month}/${user.joinedAt.year}'),
                       _infoRow('عدد الأصدقاء', '$_friendsCount'),
@@ -596,7 +596,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: ElevatedButton.icon(
                     onPressed: isPairBlocked(store.me, user) ||
                             isUserBanned(user) ||
-                            isPersonallyBlocked(store.me, user)
+                            isPersonallyBlocked(store.me, user) ||
+                            store.chatRequests.any((r) =>
+                                r.fromUserId == store.me.id &&
+                                r.toUserId == user.id &&
+                                r.status == ChatRequestStatus.pending)
                         ? null
                         : () async {
                             // لو فيه شات خاص موجود: افتحه. لو مفيش:
@@ -636,7 +640,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   : user.personalBlockedIds
                                           .contains(store.me.id)
                                       ? '${user.name} حظرك 🚫'
-                                      : 'ابعت رسالة 💬',
+                                      : store.chatRequests.any((r) =>
+                                              r.fromUserId == store.me.id &&
+                                              r.toUserId == user.id &&
+                                              r.status ==
+                                                  ChatRequestStatus.pending)
+                                          ? '⏳ طلبك اتبعت — مستني القبول'
+                                          : 'ابعت رسالة 💬',
                     ),
                   ),
                 ),
@@ -825,7 +835,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ListTile(
                   leading: const Icon(Icons.logout, color: Colors.red),
                   title: const Text('تسجيل الخروج / تبديل مستخدم'),
-                  subtitle: const Text('جرّب حساب تاني من الحسابات التجريبية'),
+                  subtitle: const Text('سجّل خروج وادخل بحساب تاني'),
                   onTap: () async {
                     await store.logout();
                   },
