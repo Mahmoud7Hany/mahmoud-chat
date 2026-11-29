@@ -1257,6 +1257,21 @@ class ChatStore extends ChangeNotifier {
         Map<String, bool>.from(current?.modPermissions ?? {});
     CloudSync.writerRole = role.name;
     CloudSync.writerFeatures = Map<String, bool>.from(current?.features ?? {});
+    // لو الأساس لسه فاضي (دخول سريع قبل ما أول قراءة سحابية
+    // تخلص)، جيّبه الأول — من غيره الرفع بيفتكر كل المستندات
+    // «جديدة» و_canWrite بيرفض تحديث سجلات غيره (عطل #4).
+    // القراءة دي مرة واحدة في الجلسة كحد أقصى.
+    if (_lastCloudJson == null) {
+      final snap = await CloudSync.loadSnapshot(
+        userId: currentUserId,
+        isStaff: _realIsStaff(),
+      );
+      if (snap != null) _lastCloudJson = _stripLocalKeys(snap);
+    }
+    // من غير أساس مفيش رفع آمن: كل مستند هيبان «جديد» والكتابة
+    // على مستند موجود (زي سجل النشاط) هتترفض كـ update — فالرفع
+    // يتأجّل للحفظ الجاي بدل ما يبوّظ دفعات بلا داعي.
+    if (_lastCloudJson == null) return;
     final data = _toCloudJson();
     // الأساس بيتحدّث بس لو الرفع نجح — لو فشل، الفرق هيترفع
     // تاني في أقرب حفظ (من غير ما يضيع).
@@ -1279,6 +1294,17 @@ class ChatStore extends ChangeNotifier {
     );
     if (remote == null) return;
     await _mergeRemote(remote, baseAtRead);
+    // أساس الـ diff = حالة السحابة لحظة القراءة. من غير السطر ده
+    // الأساس بيفضل فاضي لما التطبيق يفتح من غير جلسة (load ما
+    // لقاش cloudData) والمستخدم يدخل بعدين — فأي رفع بعد الدخول
+    // بيفتكر كل مستند «جديد» و_canWrite بيرفض تحديث سجل وصول
+    // حد تاني (عطل #4: تبديل صلاحية مودريتور كان بيتخطى بصمت
+    // ويرجع بعد الـ reload). التعديلات المحلية المحفوظة في
+    // الدمج لسه مختلفة عن الأساس ده فهتترفع عادي في أقرب حفظ.
+    // ملحوظة: push ممكن يحدّث الأساس أثناء القراءة، فالسطر ده
+    // ممكن يرجّع نسخة أقدم — أسوأ ما فيها إعادة رفع مرة واحدة
+    // (set متكرر)، مش ضياع تغيير.
+    _lastCloudJson = _stripLocalKeys(remote);
     notifyListeners();
   }
 

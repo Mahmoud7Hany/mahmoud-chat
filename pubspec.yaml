@@ -5,7 +5,7 @@
 name: chat_app
 description: "تطبيق شات عربي - محادثات فردية وجماعية، خدمة عملاء، أدوار وصلاحيات، مع لوحة تحكم. باك-إند حقيقي على Firebase."
 publish_to: 'none'
-version: 1.4.10+30
+version: 1.4.11+31
 
 environment:
   sdk: ^3.5.4
