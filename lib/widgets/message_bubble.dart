@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import '../core/app_theme.dart';
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
+import '../services/media_picker.dart';
 import 'badge_chip.dart';
 
 /// فقاعة رسالة واحدة في الشات: الشكل واللون بيختلفوا حسب دور المُرسل
@@ -278,35 +279,48 @@ class MessageBubble extends StatelessWidget {
                     ),
                   ),
                 ),
+              // صورة حقيقية: بتتعرض من رابطها (Storage أو data URL
+              // base64) — والضغط عليها بيكبّرها. رسالة صورة قديمة
+              // من غير ميديا بتظهر كتسمية بس.
               if (message.type == MessageType.image && !message.isDeleted)
-                Container(
-                  height: 120,
-                  margin: const EdgeInsets.only(bottom: 6),
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryLight,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.image, size: 40, color: AppTheme.primary),
-                        Text('صورة (تجريبية)',
-                            style: TextStyle(color: AppTheme.primary)),
-                      ],
-                    ),
-                  ),
-                ),
+                message.mediaUrl != null
+                    ? GestureDetector(
+                        onTap: () =>
+                            _showFullImage(context, message.mediaUrl!),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.network(
+                            message.mediaUrl!,
+                            height: 180,
+                            width: 240,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, e, s) => const SizedBox(
+                              height: 120,
+                              width: 240,
+                              child: Center(
+                                  child: Icon(Icons.broken_image, size: 40)),
+                            ),
+                          ),
+                        ),
+                      )
+                    : const Text(
+                        '📷 صورة',
+                        style: TextStyle(
+                            color: Colors.grey, fontStyle: FontStyle.italic),
+                      ),
+              // رسالة صوتية حقيقية: زرار تشغيل/إيقاف + المدة.
+              // رسالة قديمة من غير ميديا بتظهر كتسمية بس.
               if (message.type == MessageType.voice && !message.isDeleted)
-                const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.play_circle_fill,
-                        color: AppTheme.primary, size: 28),
-                    SizedBox(width: 6),
-                    Text('رسالة صوتية • 0:12 (تجريبية)'),
-                  ],
-                ),
+                message.mediaUrl != null
+                    ? _VoicePlayButton(
+                        url: message.mediaUrl!,
+                        seconds: message.mediaDurationSec,
+                      )
+                    : const Text(
+                        '🎤 رسالة صوتية',
+                        style: TextStyle(
+                            color: Colors.grey, fontStyle: FontStyle.italic),
+                      ),
               // نص الرسالة: بيظهر لأي رسالة مش صورة/صوت، أو لأي رسالة
               // محذوفة (displayText وقتها بيبقى "تم حذف هذه الرسالة").
               // الصور والصوت ليهم عرض خاص فوق (أيقونة)، فالنص مبيتكررش.
@@ -366,6 +380,91 @@ class MessageBubble extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// بيفتح الصورة مكبّرة في حوار (مع زوم بالسحب).
+void _showFullImage(BuildContext context, String url) {
+  showDialog<void>(
+    context: context,
+    builder: (ctx) => Dialog(
+      backgroundColor: Colors.black,
+      insetPadding: const EdgeInsets.all(12),
+      child: InteractiveViewer(
+        child: Image.network(
+          url,
+          fit: BoxFit.contain,
+          errorBuilder: (_, e, s) => const Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'الصورة مش متاحة',
+              style: TextStyle(color: Colors.white),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// زرار تشغيل رسالة صوتية: أيقونة تشغيل/إيقاف + مدة الرسالة.
+/// التشغيل عن طريق AudioElement على الويب (media_picker).
+class _VoicePlayButton extends StatefulWidget {
+  const _VoicePlayButton({required this.url, this.seconds});
+
+  /// رابط الصوت (Storage أو data URL).
+  final String url;
+
+  /// مدة الرسالة بالثواني (null = مش معروفة).
+  final int? seconds;
+
+  @override
+  State<_VoicePlayButton> createState() => _VoicePlayButtonState();
+}
+
+class _VoicePlayButtonState extends State<_VoicePlayButton> {
+  bool _playing = false;
+
+  String get _label {
+    final s = widget.seconds ?? 0;
+    return 'رسالة صوتية • ${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _toggle() async {
+    if (_playing) {
+      stopAudio();
+      if (mounted) setState(() => _playing = false);
+      return;
+    }
+    setState(() => _playing = true);
+    await playAudioUrl(widget.url);
+    if (mounted) setState(() => _playing = false);
+  }
+
+  @override
+  void dispose() {
+    if (_playing) stopAudio();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          icon: Icon(
+            _playing ? Icons.stop_circle : Icons.play_circle_fill,
+            color: AppTheme.primary,
+            size: 28,
+          ),
+          onPressed: _toggle,
+        ),
+        const SizedBox(width: 6),
+        Text(_label),
+      ],
     );
   }
 }

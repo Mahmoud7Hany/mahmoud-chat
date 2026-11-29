@@ -8,6 +8,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -34,6 +35,7 @@ enum SendResult {
   rateLimited, // عدّى حد الرسائل في الدقيقة
   featureLocked, // الميزة المطلوبة (مؤقتة مثلاً) مقفولة عندك
   globalBanned, // محظور من الشات العالمي بس
+  mediaTooBig, // ملف الميديا أكبر من الحد (700KB) — لازم يتصغّر
 }
 
 class ChatStore extends ChangeNotifier {
@@ -1180,6 +1182,9 @@ class ChatStore extends ChangeNotifier {
 
   /// إرسال رسالة نصية/صورة/صوتية. بيرجع سبب المنع لو اتمنعت.
   /// [expiresIn]: مدة الرسالة المؤقتة (null = رسالة عادية).
+  /// [mediaBytes]: بايتات الصورة/الصوت — بتترفع على Storage لو
+  /// متاح، ولو مش متاح بتتخزّن base64 جوه الرسالة نفسها
+  /// (من غير Blaze ومن غير بطاقة).
   Future<SendResult> sendMessage({
     required String conversationId,
     required String text,
@@ -1188,6 +1193,9 @@ class ChatStore extends ChangeNotifier {
     String? replyToText,
     Duration? expiresIn,
     bool anonymous = false, // انشر كمجهول (في الشات العالمي بس)
+    Uint8List? mediaBytes,
+    String? mediaContentType,
+    int? mediaDurationSec,
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return SendResult.empty;
@@ -1242,8 +1250,24 @@ class ChatStore extends ChangeNotifier {
       }
     }
     _mySentTimes.add(DateTime.now());
+    final msgId = 'm_${DateTime.now().millisecondsSinceEpoch}';
+    // رفع الميديا (لو فيه): Storage لو متاح، وإلا base64 جوه
+    // الرسالة نفسها — والرفع بيتعمل هنا (قبل إنشاء الرسالة)
+    // عشان مسار التخزين يستخدم معرّف الرسالة نفسه.
+    String? mediaUrl;
+    if (mediaBytes != null) {
+      mediaUrl = await FirebaseBackend.uploadMediaOrDataUrl(
+        storagePath:
+            'chat/$conversationId/$msgId${type == MessageType.voice ? '.webm' : '.jpg'}',
+        bytes: mediaBytes,
+        contentType: mediaContentType ??
+            (type == MessageType.voice ? 'audio/webm' : 'image/jpeg'),
+      );
+      // null = الملف أكبر من الحد — مفيش رسالة اتبعتت.
+      if (mediaUrl == null) return SendResult.mediaTooBig;
+    }
     final msg = ChatMessage(
-      id: 'm_${DateTime.now().millisecondsSinceEpoch}',
+      id: msgId,
       senderId: currentUserId,
       senderName: me.name, // لقطة الاسم وقت الإرسال (الشات العالمي)
       text: trimmed,
@@ -1253,6 +1277,8 @@ class ChatStore extends ChangeNotifier {
       replyToId: replyToId,
       replyToText: replyToText,
       expiresAt: expiresIn == null ? null : DateTime.now().add(expiresIn),
+      mediaUrl: mediaUrl,
+      mediaDurationSec: mediaDurationSec,
       // المجهول مسموح في الشات العالمي بس — والهوية الحقيقية
       // (senderId) بتتحفظ دايماً عشان الأدمن يعرف مين المجهول.
       isAnonymous: anonymous && conv.isGlobal,

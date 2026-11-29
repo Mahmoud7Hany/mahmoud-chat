@@ -6,7 +6,10 @@
 //  2) تسجيل الدخول الحقيقي (Firebase Auth): اسم المستخدم بيتحوّل
 //     لإيميل داخلي مخفي (username@mahmoud-chat.app) فالباسورد يبقى
 //     مشفّر عند جوجل بدل ما يتخزن نص عادي زي قبل كده.
-//  3) رفع الملفات (صور/صوت/لوجو) على Firebase Storage بروابط حقيقية.
+//  3) رفع الملفات (صور/صوت/لوجو): على Firebase Storage بروابط
+//     حقيقية لما يكون متاح، ولو مش متاح (مفيش Blaze) بيرجع
+//     data URL base64 يتخزّن جوه Firestore — الرفع شغال
+//     من غير بطاقة على الخطة المجانية.
 //  4) بصمة جهاز مستقرة (device_info_plus) للحظر الشامل الحقيقي.
 //  5) دوال عامة للقراءة والكتابة والاستماع اللحظي على Firestore.
 // ملاحظة: ملف firebase_options.dart بيتولّد من إعدادات مشروع Firebase
@@ -278,6 +281,29 @@ class FirebaseBackend {
       bytes,
       contentType: 'image/jpeg',
     );
+  }
+
+  /// أقصى حجم ملف ميديا يتخزّن كـ base64 جوه مستند Firestore
+  /// (المستند سقفه 1MB — بنسيب هامش للنص وباقي الحقول).
+  static const int maxInlineMediaBytes = 700 * 1024;
+
+  /// رفع ميديا (صورة/صوت): بيحاول Storage الأول، ولو مش متاح
+  /// (مفيش Blaze فمفيش Bucket أصلاً) بيرجع data URL base64
+  /// يتخزّن جوه مستند الرسالة نفسه في Firestore — فالرفع
+  /// شغال على خطة Spark المجانية من غير بطاقة. لما Blaze
+  /// يتفعّل بعدين، الرفع بيرجع تلقائياً لـ Storage بروابط
+  /// https من غير أي تغيير في الكود. بيرجع null لو الملف
+  /// أكبر من الحد (المُرسل يبلّغ المستخدم يصغّر الملف).
+  static Future<String?> uploadMediaOrDataUrl({
+    required String storagePath,
+    required Uint8List bytes,
+    required String contentType,
+  }) async {
+    if (bytes.length > maxInlineMediaBytes) return null;
+    final url = await uploadBytes(storagePath, bytes,
+        contentType: contentType);
+    if (url != null) return url;
+    return 'data:$contentType;base64,${base64Encode(bytes)}';
   }
 
   /// رفع رسالة صوتية — بيرجع رابطها أو null لو فشل.

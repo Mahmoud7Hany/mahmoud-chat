@@ -19,6 +19,8 @@ import 'package:chat_app/widgets/app_logo.dart';
 import 'package:chat_app/widgets/badge_chip.dart';
 import 'package:chat_app/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -2265,6 +2267,103 @@ void main() {
       expect(back.assignedAt, DateTime(2026, 11, 28, 10));
     });
 
+  });
+
+  group('الوسائط الحقيقية من غير Storage (v1.4.1)', () {
+    Future<ChatStore> loggedInStore(String username, String password) async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore(demoSeed: true);
+      await store.load();
+      expect(await store.login(username: username, password: password), 'ok');
+      return store;
+    }
+
+    test('ChatMessage بتحفظ mediaUrl ومدة الصوت في JSON وترجعها', () {
+      final msg = ChatMessage(
+        id: 'm1',
+        senderId: 'ahmed',
+        text: 'صورة',
+        time: DateTime(2026, 11, 29, 14, 0),
+        type: MessageType.image,
+        mediaUrl: 'data:image/jpeg;base64,AAAA',
+        mediaDurationSec: 12,
+      );
+      final back = ChatMessage.fromJson(msg.toJson());
+      expect(back.mediaUrl, 'data:image/jpeg;base64,AAAA');
+      expect(back.mediaDurationSec, 12);
+      // رسالة قديمة من غير ميديا: الحقلين null.
+      final old = ChatMessage.fromJson(ChatMessage(
+        id: 'm2',
+        senderId: 'ahmed',
+        text: 'أهلاً',
+        time: DateTime(2026, 11, 29, 14, 0),
+      ).toJson());
+      expect(old.mediaUrl, isNull);
+      expect(old.mediaDurationSec, isNull);
+    });
+
+    test('إرسال صورة ببايتات صغيرة بيتخزّن data URL (من غير Storage)', () async {
+      final store = await loggedInStore('ahmed', '123456');
+      final global = store.conversations.firstWhere((c) => c.isGlobal);
+      final before = global.messages.length;
+      final result = await store.sendMessage(
+        conversationId: global.id,
+        text: 'صورة',
+        type: MessageType.image,
+        mediaBytes: Uint8List.fromList(List<int>.generate(100, (i) => i % 256)),
+        mediaContentType: 'image/jpeg',
+      );
+      expect(result, SendResult.ok);
+      expect(global.messages.length, before + 1);
+      final sent = global.messages.last;
+      expect(sent.type, MessageType.image);
+      expect(sent.mediaUrl, startsWith('data:image/jpeg;base64,'));
+    });
+
+    test('إرسال رسالة صوتية بيحفظ المدة و data URL', () async {
+      final store = await loggedInStore('mahmoud', 'admin123');
+      final global = store.conversations.firstWhere((c) => c.isGlobal);
+      final result = await store.sendMessage(
+        conversationId: global.id,
+        text: 'رسالة صوتية',
+        type: MessageType.voice,
+        mediaBytes: Uint8List.fromList(List<int>.generate(50, (i) => i % 256)),
+        mediaContentType: 'audio/webm',
+        mediaDurationSec: 12,
+      );
+      expect(result, SendResult.ok);
+      final sent = global.messages.last;
+      expect(sent.type, MessageType.voice);
+      expect(sent.mediaUrl, startsWith('data:audio/webm;base64,'));
+      expect(sent.mediaDurationSec, 12);
+    });
+
+    test('ملف أكبر من الحد بيترفض (mediaTooBig) ومفيش رسالة بتتبعت', () async {
+      final store = await loggedInStore('mahmoud', 'admin123');
+      final global = store.conversations.firstWhere((c) => c.isGlobal);
+      final before = global.messages.length;
+      final result = await store.sendMessage(
+        conversationId: global.id,
+        text: 'صورة',
+        type: MessageType.image,
+        mediaBytes: Uint8List(701 * 1024),
+        mediaContentType: 'image/jpeg',
+      );
+      expect(result, SendResult.mediaTooBig);
+      expect(global.messages.length, before);
+    });
+
+    test('إرسال صورة من غير بايتات بيشتغل زي قبل كده (mediaUrl null)', () async {
+      final store = await loggedInStore('ahmed', '123456');
+      final global = store.conversations.firstWhere((c) => c.isGlobal);
+      final result = await store.sendMessage(
+        conversationId: global.id,
+        text: 'صورة',
+        type: MessageType.image,
+      );
+      expect(result, SendResult.ok);
+      expect(global.messages.last.mediaUrl, isNull);
+    });
   });
 
 }

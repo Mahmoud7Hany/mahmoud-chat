@@ -6,6 +6,8 @@
 // استطلاعات وتصويت، كتم/أرشفة المحادثة، مؤشر "يكتب الآن...".
 // فقاعات مميزة: رسائلي بلون مختلف، رسائل الأدمن ذهبية فخمة + شارة
 // 👑 ADMIN، رسائل الموثق بصح زرقاء، علامات ✓/✓✓/مقروءة.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -13,6 +15,7 @@ import '../core/app_theme.dart';
 import '../data/chat_store.dart';
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
+import '../services/media_picker.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/report_dialog.dart';
 import '../widgets/user_avatar.dart';
@@ -148,12 +151,18 @@ class _ChatScreenState extends State<ChatScreen> {
         _showSnack('🔒 الرسائل المؤقتة مقفولة عندك — اطلب التفعيل من الأدمن');
       case SendResult.globalBanned:
         _showSnack('⛔ إنت محظور من الشات العالمي — كلّم الأدمن');
+      case SendResult.mediaTooBig:
+        _showSnack('📷 الملف كبير أوي — جرّب ملف أصغر');
       case SendResult.empty:
         break;
     }
   }
 
-  /// إرسال صورة/صوتي — بس لو الميزة مفعّلة للمستخدم (المقفول بقفل).
+  /// إرسال صورة/صوتي حقيقي — بس لو الميزة مفعّلة للمستخدم
+  /// (المقفول بقفل). الصورة بتتختار من الجهاز وتتصغّر
+  /// تلقائياً؛ الصوت بيتسجّل من المايك (60 ثانية كحد أقصى).
+  /// الرفع على Storage لو متاح، وإلا بيتخزّن base64 جوه
+  /// الرسالة نفسها (من غير Blaze ومن غير بطاقة).
   Future<void> _sendMedia(MessageType type) async {
     final allowed = type == MessageType.image
         ? store.canSendImages()
@@ -164,13 +173,69 @@ class _ChatScreenState extends State<ChatScreen> {
       _showSnack('🔒 ميزة "$name" مقفولة عندك — اطلب التفعيل من الأدمن');
       return;
     }
-    final label = type == MessageType.image ? 'صورة' : 'رسالة صوتية';
+    if (type == MessageType.image) {
+      final bytes = await pickChatImageBytes();
+      if (bytes == null) return; // المستخدم ألغى الاختيار
+      final result = await store.sendMessage(
+        conversationId: conv.id,
+        text: 'صورة',
+        type: MessageType.image,
+        mediaBytes: bytes,
+        mediaContentType: 'image/jpeg',
+      );
+      if (!mounted) return;
+      if (result == SendResult.mediaTooBig) {
+        _showSnack('📷 الصورة كبيرة أوي — جرّب صورة أصغر');
+      } else if (result == SendResult.ok) {
+        _scrollToBottom();
+      }
+      return;
+    }
+    await _recordAndSendVoice();
+  }
+
+  /// تسجيل رسالة صوتية: بيبدأ التسجيل، وبيفتح حوار فيه مؤقّت
+  /// وزرار إيقاف وإرسال — وبعد الإيقاف بيبعت الصوت.
+  Future<void> _recordAndSendVoice() async {
+    final started = await startVoiceRecording();
+    if (!started) {
+      if (mounted) {
+        _showSnack('🎤 المايك مش متاح — اسمح للمتصفح بالمايك وحاول تاني');
+      }
+      return;
+    }
+    if (!mounted) {
+      cancelVoiceRecording();
+      return;
+    }
+    final send = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _VoiceRecordDialog(),
+    );
+    if (send != true) {
+      cancelVoiceRecording();
+      return;
+    }
+    final recorded = await stopVoiceRecording();
+    if (recorded == null) {
+      if (mounted) _showSnack('🎤 مفيش صوت اتسجّل — حاول تاني');
+      return;
+    }
     final result = await store.sendMessage(
       conversationId: conv.id,
-      text: label,
-      type: type,
+      text: 'رسالة صوتية',
+      type: MessageType.voice,
+      mediaBytes: recorded.bytes,
+      mediaContentType: 'audio/webm',
+      mediaDurationSec: recorded.seconds,
     );
-    if (result == SendResult.ok && mounted) _scrollToBottom();
+    if (!mounted) return;
+    if (result == SendResult.mediaTooBig) {
+      _showSnack('🎤 الرسالة طويلة أوي — سجّل رسالة أقصر');
+    } else if (result == SendResult.ok) {
+      _scrollToBottom();
+    }
   }
 
   /// المرسل اللي يظهر في الفقاعة:
@@ -918,6 +983,87 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+/// حوار تسجيل رسالة صوتية: بيظهر مؤقّت بالثواني ونقطة حمرا
+/// بتنبض، وزرار «إيقاف وإرسال» وزرار إلغاء — بحد أقصى
+/// 60 ثانية (بعدها بيقفل لوحده وبيبعت).
+class _VoiceRecordDialog extends StatefulWidget {
+  const _VoiceRecordDialog();
+
+  @override
+  State<_VoiceRecordDialog> createState() => _VoiceRecordDialogState();
+}
+
+class _VoiceRecordDialogState extends State<_VoiceRecordDialog> {
+  static const int _maxSeconds = 60;
+  int _seconds = 0;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() => _seconds++);
+      if (_seconds >= _maxSeconds) Navigator.of(context).pop(true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  String get _label {
+    final m = _seconds ~/ 60;
+    final s = _seconds % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('🎤 تسجيل رسالة صوتية'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 12,
+                height: 12,
+                decoration: const BoxDecoration(
+                  color: Colors.red,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                _label,
+                style:
+                    const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text('بيتسجّل دلوقتي — دوس «إيقاف وإرسال» لما تخلص'),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('إلغاء'),
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('إيقاف وإرسال'),
+        ),
+      ],
     );
   }
 }

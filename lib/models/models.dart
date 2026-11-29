@@ -534,6 +534,9 @@ class ChatMessage {
     this.isAnonymous = false, // اتبعتت كمجهول في الشات العالمي
     this.senderName, // لقطة اسم المرسل وقت الإرسال (عشان الاسم الجديد
     // يظهر في الرسائل الجديدة بس، والقديمة تفضل باسمها وقتها)
+    this.mediaUrl, // رابط الميديا (Storage) أو data URL base64
+    // (لما Storage مش متاح) — للصور والصوت بس
+    this.mediaDurationSec, // مدة الرسالة الصوتية بالثواني
   });
 
   final String id;
@@ -555,6 +558,10 @@ class ChatMessage {
   // صورة ولا اسم — لكن عند الأدمن تظهر بهوية صاحبها الحقيقية
   // مع علامة إنها كانت مجهولة (senderId الحقيقي محفوظ دايماً).
   String? senderName; // اسم المرسل وقت ما بعت الرسالة
+  String? mediaUrl; // رابط صورة/صوت الرسالة (https من Storage،
+  // أو data:...;base64 لما Storage مش متاح — بيتخزّن جوه
+  // مستند الرسالة نفسه في Firestore)
+  int? mediaDurationSec; // مدة الرسالة الصوتية بالثواني (للصوت بس)
 
   /// هل الرسالة مؤقتة ولسه ما انتهتش؟
   bool get isEphemeral => expiresAt != null;
@@ -580,6 +587,8 @@ class ChatMessage {
         'readAt': readAt?.toIso8601String(),
         'isAnonymous': isAnonymous,
         'senderName': senderName,
+        'mediaUrl': mediaUrl,
+        'mediaDurationSec': mediaDurationSec,
       };
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
@@ -611,6 +620,8 @@ class ChatMessage {
           : null,
       isAnonymous: json['isAnonymous'] as bool? ?? false,
       senderName: json['senderName'] as String?,
+      mediaUrl: json['mediaUrl'] as String?,
+      mediaDurationSec: json['mediaDurationSec'] as int?,
     );
   }
 }
