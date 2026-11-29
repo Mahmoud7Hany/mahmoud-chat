@@ -94,6 +94,8 @@ class ChatUser {
         dismissedBroadcastIds, // معرّفات بث شافه وقفله (البث بيظهر مرة واحدة بس)
     this.joinedViaInvite = false,
     this.inviteCodeUsed,
+    this.authUid = '', // معرّف Firebase Auth — ربط الهوية (بيتثبت عند التسجيل ومبيتغيّرش)
+    this.inviteCodeId = '', // معرّف مستند كود الدعوة (للتحقق من المميزات في القواعد)
     // --- بصمة الجهاز: آخر جهاز دخل منه المستخدم ---
     // معرّف الجهاز اللي سجّل منه الدخول آخر مرة — الأدمن بيحظر
     // الجهاز ده لما يختار "حظر جهازه" من صفحة المستخدم.
@@ -175,6 +177,8 @@ class ChatUser {
   List<String> dismissedBroadcastIds; // بث شافه المستخدم وقفله — مش هيظهر تاني
   bool joinedViaInvite; // دخل التطبيق بكود دعوة (بيظهر في بروفايله)
   String? inviteCodeUsed; // الكود اللي دخل بيه (لو فيه)
+  String authUid; // معرّف Firebase Auth (uid) — بيتربط بيه مستند authUsers
+  String inviteCodeId; // معرّف مستند كود الدعوة اللي دخل بيه (لو فيه)
   String? lastDeviceId; // آخر جهاز دخل منه (بصمة الجهاز المحلية)
   Map<String, bool> features; // المزايا المفعّلة ليه (صور/مجموعات/صوتي)
   bool panelAccess; // المودريتور: المالك مدّيه إذن يفتح لوحة التحكم (افتراضياً ممنوع)
@@ -234,6 +238,7 @@ class ChatUser {
         'dismissedBroadcastIds': dismissedBroadcastIds,
         'joinedViaInvite': joinedViaInvite,
         'inviteCodeUsed': inviteCodeUsed,
+        'authUid': authUid,
         'lastDeviceId': lastDeviceId,
         'features': features,
         'panelAccess': panelAccess,
@@ -245,6 +250,110 @@ class ChatUser {
         'fcmTokens': fcmTokens,
         'fcmTokenUpdatedAt': fcmTokenUpdatedAt,
       };
+
+  /// الحقول الحساسة للوصول — دي مش بتتخزّن في مستند users العام
+  /// خالص (بيتقرا من أي مسجّل)، دي في مجموعة userAccess المنفصلة
+  /// (قراءتها لصاحبها والطاقم بس، وكتابتها للمالك بس). أي حقل هنا
+  /// لو وصل في مستند users (نسخة قديمة) بيتجاهل عند التحميل.
+  static const Set<String> accessFieldNames = {
+    'role',
+    'panelAccess',
+    'modPermissions',
+    'isBanned',
+    'banReason',
+    'banUntil',
+    'isBlocked',
+    'isMuted',
+    'supportBlocked',
+    'isHiddenFromUsers',
+    'securityQuestion',
+    'securityAnswer',
+    'fcmTokens',
+    'fcmTokenUpdatedAt',
+    'features',
+    'inviteCodeUsed',
+    'inviteCodeId',
+  };
+
+  /// نسخة البروفايل العام — اللي بتتكتب في مستند users (من غير
+  /// باسورد ومن غير أي حقل وصول حساس).
+  Map<String, dynamic> toPublicJson() {
+    final m = toJson()..remove('password');
+    for (final f in accessFieldNames) {
+      m.remove(f);
+    }
+    return m;
+  }
+
+  /// سجل الوصول — اللي بيتكتب في مستند userAccess/{id} (الدور
+  /// والصلاحيات والحظر وسؤال الأمان والمزايا).
+  Map<String, dynamic> toAccessJson() => {
+        'id': id,
+        'role': role.name,
+        'panelAccess': panelAccess,
+        'modPermissions': modPermissions,
+        'isBanned': isBanned,
+        'banReason': banReason,
+        'banUntil': banUntil?.toIso8601String(),
+        'isBlocked': isBlocked,
+        'isMuted': isMuted,
+        'supportBlocked': supportBlocked,
+        'isHiddenFromUsers': isHiddenFromUsers,
+        'securityQuestion': securityQuestion,
+        'securityAnswer': securityAnswer,
+        'fcmTokens': fcmTokens,
+        'fcmTokenUpdatedAt': fcmTokenUpdatedAt,
+        'features': features,
+        'inviteCodeUsed': inviteCodeUsed,
+        'inviteCodeId': inviteCodeId,
+      };
+
+  /// طبّق سجل وصول (من userAccess) على المستخدم ده — دي الطريقة
+  /// الوحيدة اللي الدور والصلاحيات والحظر بيتاخدوا بيها. لو مفيش
+  /// سجل (خريطة فاضية — كاش قديم قبل التقسيم) بيتساب زي ما هو.
+  void applyAccessJson(Map<String, dynamic> access) {
+    if (access.isEmpty) return;
+    role = UserRole.values.firstWhere(
+      (r) => r.name == access['role'],
+      orElse: () => UserRole.user,
+    );
+    panelAccess = access['panelAccess'] as bool? ?? false;
+    modPermissions =
+        (access['modPermissions'] as Map<String, dynamic>? ?? {})
+            .map((k, v) => MapEntry(k, v as bool));
+    isBanned = access['isBanned'] as bool? ?? false;
+    banReason = access['banReason'] as String?;
+    banUntil = access['banUntil'] != null
+        ? DateTime.parse(access['banUntil'] as String)
+        : null;
+    isBlocked = access['isBlocked'] as bool? ?? false;
+    isMuted = access['isMuted'] as bool? ?? false;
+    supportBlocked = access['supportBlocked'] as bool? ?? false;
+    isHiddenFromUsers = access['isHiddenFromUsers'] as bool? ?? false;
+    if (access.containsKey('securityQuestion')) {
+      securityQuestion =
+          access['securityQuestion'] as String? ?? securityQuestion;
+    }
+    if (access.containsKey('securityAnswer')) {
+      securityAnswer = access['securityAnswer'] as String? ?? securityAnswer;
+    }
+    if (access.containsKey('fcmTokens')) {
+      fcmTokens = (access['fcmTokens'] as List? ?? []).cast<String>();
+    }
+    if (access.containsKey('fcmTokenUpdatedAt')) {
+      fcmTokenUpdatedAt = access['fcmTokenUpdatedAt'] as String?;
+    }
+    if (access.containsKey('features')) {
+      features = (access['features'] as Map<String, dynamic>? ?? {})
+          .map((k, v) => MapEntry(k, v as bool));
+    }
+    if (access.containsKey('inviteCodeUsed')) {
+      inviteCodeUsed = access['inviteCodeUsed'] as String?;
+    }
+    if (access.containsKey('inviteCodeId')) {
+      inviteCodeId = access['inviteCodeId'] as String? ?? '';
+    }
+  }
 
   factory ChatUser.fromJson(Map<String, dynamic> json) {
     return ChatUser(
@@ -297,6 +406,8 @@ class ChatUser {
       badgeIds: (json['badgeIds'] as List? ?? []).cast<String>(),
       joinedViaInvite: json['joinedViaInvite'] as bool? ?? false,
       inviteCodeUsed: json['inviteCodeUsed'] as String?,
+      authUid: json['authUid'] as String? ?? '',
+      inviteCodeId: json['inviteCodeId'] as String? ?? '',
       lastDeviceId: json['lastDeviceId'] as String?,
       points: json['points'] as int? ?? 0,
       pointsToday: json['pointsToday'] as int? ?? 0,

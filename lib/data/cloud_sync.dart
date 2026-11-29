@@ -54,6 +54,7 @@ class CloudSync {
   // كل مفتاح JSON هنا مجموعة مستقلة، والمستند فيها = الكيان نفسه.
   static const Map<String, String> listCollections = {
     'users': 'users',
+    'userAccess': 'userAccess',
     'conversations': 'conversations',
     'tickets': 'tickets',
     'notifications': 'notifications',
@@ -226,6 +227,84 @@ class CloudSync {
   /// كتابة مباشرة لمستند مستخدم (من غير الـ diff): التسجيل
   /// بيكتب مستنده فوراً عشان ميتعلّقش على دفع ممكن يتأخر أو يفشل.
   /// الباسورد بيتشال قبل الكتابة — عمره ما بيترفع للسحابة.
+  /// إنشاء سجل وصول (userAccess) — بعد التسجيل مباشرة (بالافتراضي).
+  static Future<bool> createUserAccess(Map<String, dynamic> accessMap) async {
+    if (!enabled) return false;
+    final id = (accessMap['id'] as String?) ?? '';
+    if (id.isEmpty) return false;
+    try {
+      await FirebaseBackend.setDoc('userAccess', id, accessMap);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// قراءة سجل وصول مستخدم واحد (للدخول: فحص الحظر والدور).
+  static Future<Map<String, dynamic>?> getUserAccess(String userId) async {
+    if (!enabled || userId.isEmpty) return null;
+    try {
+      final doc = await FirebaseBackend.getDoc('userAccess', userId);
+      if (doc == null) return null;
+      return {..._sanitizeMap(doc), 'id': userId};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// تحميل سجلات الوصول للقراءة الكاملة: سجلي أنا دايماً،
+  /// والقايمة الكاملة لو سجلي بيقول إني طاقم.
+  static Future<List<Map<String, dynamic>>> _loadUserAccess(
+      String userId) async {
+    final out = <Map<String, dynamic>>[];
+    try {
+      final db = FirebaseBackend.firestore;
+      final own = await db.collection('userAccess').doc(userId).get();
+      if (own.exists && own.data() != null) {
+        out.add({..._sanitizeMap(own.data()!), 'id': own.id});
+      }
+      final ownData = out.isEmpty ? null : out.first;
+      final role = ownData?['role'] as String?;
+      final panel = ownData?['panelAccess'] as bool? ?? false;
+      final staff = role == 'superAdmin' ||
+          role == 'admin' ||
+          (role == 'moderator' && panel);
+      if (staff) {
+        final snap = await db.collection('userAccess').get();
+        return snap.docs
+            .map((d) => {..._sanitizeMap(d.data()), 'id': d.id})
+            .toList();
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  /// محاولة إعادة تعيين كلمة سر: الإنشاء نفسه هو التحقق — القاعدة
+  /// بتسمح بيه بس لو الإجابة مطابقة لسجل الوصول (السيرفر هو
+  /// اللي بيتحقق؛ الإجابة عمرها ما بتتقرا من التطبيق).
+  static Future<bool> createResetAttempt(
+      String attemptId, String userId, String answer) async {
+    if (!enabled) return false;
+    try {
+      await FirebaseBackend.setDoc('passwordResetAttempts', attemptId, {
+        'userId': userId,
+        'answer': answer,
+        'requesterUid': FirebaseBackend.currentUid,
+        'createdAt': DateTime.now().toIso8601String(),
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> deleteResetAttempt(String attemptId) async {
+    if (!enabled) return;
+    try {
+      await FirebaseBackend.deleteDoc('passwordResetAttempts', attemptId);
+    } catch (_) {}
+  }
+
   static Future<bool> createUserDoc(Map<String, dynamic> userMap) async {
     if (!enabled) return false;
     final id = (userMap['id'] as String?) ?? '';
@@ -326,7 +405,11 @@ class CloudSync {
       // تترفض قبل الدخول — بتتخطى بدل ما تبوّظ كل القراءة.
       for (final entry in listCollections.entries) {
         List<Map<String, dynamic>> docs;
-        if (entry.key == 'conversations') {
+        if (entry.key == 'userAccess') {
+          // سجلات الوصول: القايمة الكاملة للطاقم بس؛ المستخدم
+          // العادي بياخد سجله هو بس (القاعدة بتمنع القايمة عليه).
+          docs = await _loadUserAccess(userId);
+        } else if (entry.key == 'conversations') {
           // المحادثات بتتقرا مفلترة على القارئ (خصوصية) — مش
           // قراءة كل المجموعة.
           docs = await _loadVisibleConversations(userId, isStaff);
@@ -440,6 +523,28 @@ class CloudSync {
   static String? writerUserId;
   static bool writerIsStaff = false;
   static bool writerIsAdmin = false;
+
+  /// حقول الوصول الحساسة — لازم تبقى في userAccess بس، مش في
+  /// مستند users العام. (نفس قايمة ChatUser.accessFieldNames.)
+  static const Set<String> _accessUserKeys = {
+    'role',
+    'panelAccess',
+    'modPermissions',
+    'isBanned',
+    'banReason',
+    'banUntil',
+    'isBlocked',
+    'isMuted',
+    'supportBlocked',
+    'isHiddenFromUsers',
+    'securityQuestion',
+    'securityAnswer',
+    'fcmTokens',
+    'fcmTokenUpdatedAt',
+    'features',
+    'inviteCodeUsed',
+    'inviteCodeId',
+  };
   static bool writerIsSuperAdmin = false;
   static bool writerPanelAccess = false;
   static Map<String, bool> writerModPerms = {};
@@ -476,7 +581,9 @@ class CloudSync {
     if (isDelete) {
       switch (key) {
         case 'users':
-          return writerIsAdmin; // حذف مستخدم = أدمن/مالك بس
+          return writerIsSuperAdmin; // حذف مستخدم = المالك بس
+        case 'userAccess':
+          return writerIsSuperAdmin; // حذف سجل وصول = المالك بس
         case 'banRecords':
           return writerIsAdmin ||
               (writerModPerms['banUsers'] ?? false);
@@ -495,8 +602,90 @@ class CloudSync {
     }
     switch (key) {
       case 'users':
-        if (isNew) return true; // الإنشاء لأي مسجّل
-        if (writerIsAdmin) return true;
+        // الإنشاء: المستخدم نفسه بس، ومن غير أي حقل وصول حساس
+        // (الدور والصلاحيات والحظر وسؤال الأمان في userAccess).
+        if (isNew) {
+          if (id != writerUserId) return false;
+          final m = newEntity as Map?;
+          if (m == null) return false;
+          return !m.keys.any(_accessUserKeys.contains);
+        }
+        if (writerIsSuperAdmin) return true;
+        if (id != writerUserId) return false;
+        // تعديل بروفايله هو بس، ومن غير ما يغيّر أي حقل وصول
+        // حساس أو حقل بيديره التطبيق/المالك (دي للمالك بس).
+        const protected = [
+          'role',
+          'isBanned',
+          'banReason',
+          'banUntil',
+          'isBlocked',
+          'isMuted',
+          'supportBlocked',
+          'isHiddenFromUsers',
+          'panelAccess',
+          'modPermissions',
+          'securityQuestion',
+          'securityAnswer',
+          'fcmTokens',
+          'fcmTokenUpdatedAt',
+          'features',
+          'inviteCodeUsed',
+          'inviteCodeId',
+          'memberNumber',
+          'isVerified',
+          'joinedAt',
+        ];
+        final oldMap = oldEntity as Map? ?? {};
+        final newMap = newEntity as Map? ?? {};
+        for (final f in protected) {
+          if (jsonEncode(oldMap[f]) != jsonEncode(newMap[f])) {
+            // استثناء واحد: تثبيت authUid لأول مرة (مستند قديم
+            // من غيره) — القاعدة بتسمح بيه لو بيساوي الـ uid بتاعي.
+            if (f == 'authUid' &&
+                (oldMap[f] == null || oldMap[f] == '') &&
+                newMap[f] != null &&
+                newMap[f] != '') {
+              continue;
+            }
+            return false;
+          }
+        }
+        return true;
+      case 'userAccess':
+        // سجل الوصول: الإنشاء للمستخدم نفسه بس، بالافتراضي غير
+        // المميّز — أو بوت المالك 'me' (المالك بيتأسس superAdmin).
+        if (isNew) {
+          if (id != writerUserId) return false;
+          final m = newEntity as Map?;
+          if (m == null) return false;
+          final role = m['role'] as String?;
+          if (role == 'superAdmin') return id == 'me';
+          if (role != 'user') return false;
+          if (m['panelAccess'] == true) return false;
+          final perms = m['modPermissions'];
+          if (perms is Map && perms.isNotEmpty) return false;
+          for (final f in [
+            'isBanned',
+            'isBlocked',
+            'isMuted',
+            'supportBlocked',
+            'isHiddenFromUsers',
+          ]) {
+            if (m[f] == true) return false;
+          }
+          if (m['banReason'] != null || m['banUntil'] != null) return false;
+          // المميزات: فاضية، أو من كود دعوة (القاعدة بتتحقق
+          // إنها مطابقة لمميزات الكود في السحابة).
+          final feats = m['features'];
+          if (feats is Map &&
+              feats.isNotEmpty &&
+              (m['inviteCodeUsed'] == null || m['inviteCodeUsed'] == '')) {
+            return false;
+          }
+          return true;
+        }
+        if (writerIsSuperAdmin) return true;
         // مودريتور بصلاحية حظر: يعدّل حقول الحظر بس.
         if (writerModPerms['banUsers'] == true) {
           final changed = _changedKeys(oldEntity, newEntity);
@@ -516,24 +705,16 @@ class CloudSync {
             return true;
           }
         }
-        if (id != writerUserId) return false;
-        // تعديل بروفايله هو بس، ومن غير ما يغيّر الدور أو الحظر
-        // أو صلاحيات اللوحة (دي للمالك بس).
-        const protected = [
-          'role',
-          'isBanned',
-          'banReason',
-          'banUntil',
-          'isHiddenFromUsers',
-          'panelAccess',
-          'modPermissions',
-        ];
-        final oldMap = oldEntity as Map? ?? {};
-        final newMap = newEntity as Map? ?? {};
-        for (final f in protected) {
-          if (jsonEncode(oldMap[f]) != jsonEncode(newMap[f])) return false;
+        // المستخدم نفسه: توكنات الإشعارات بس.
+        if (id == writerUserId) {
+          final changed = _changedKeys(oldEntity, newEntity);
+          if (changed.isNotEmpty &&
+              changed.every((k) =>
+                  k == 'fcmTokens' || k == 'fcmTokenUpdatedAt')) {
+            return true;
+          }
         }
-        return true;
+        return false;
       case 'conversations':
         if (isNew) {
           if (writerIsStaff) return true;

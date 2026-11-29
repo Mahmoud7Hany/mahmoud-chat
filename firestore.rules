@@ -2,7 +2,13 @@
 // القاعدة العامة: مفيش أي قراءة أو كتابة من غير تسجيل دخول (Auth).
 // الهوية: معرّف المستخدم المحلي (مثلاً 'ahmed') مش هو الـ uid بتاع
 // Firebase Auth — الربط بينهم في مستند authUsers/{uid} اللي التطبيق
-// بيكتبه عند كل دخول. الأدوار بتتقرا من مستند المستخدم (users/{userId} → role):
+// بيكتبه عند كل دخول، والربط نفسه متأمّن: الإنشاء بيتطلب إن مستند
+// users/{userId} فيه authUid == الـ uid بتاعي (فمينفعش أربط نفسي
+// بحساب حد تاني)، وتغيير الربط بعد إنشائه ممنوع نهائياً.
+// الأدوار والصلاحيات والحظر وسؤال الأمان والمزايا بتتقرا من سجل
+// الوصول userAccess/{userId} بس — مستند users العام مفيهوش أي حقل
+// من دي (بيتقرا من أي مسجّل)، فالدور مبيتاخدش أبداً من وثيقة
+// المستخدم نفسه:
 //   - superAdmin: المالك (محمود) — كل الصلاحيات.
 //   - admin: أدمن معيّن — صلاحيات الإدارة.
 //   - moderator: مشرف — ممنوع من اللوحة افتراضياً؛ المالك يمنحه
@@ -37,13 +43,22 @@ service cloud.firestore {
     }
 
     function myRole() {
-      return get(/databases/$(database)/documents/users/$(myUserId()))
+      return get(/databases/$(database)/documents/userAccess/$(myUserId()))
           .data.role;
     }
 
-    // مستند المستخدم الحالي (للصلاحيات الفردية للمودريتور).
+    // سجل الوصول بتاعي (للصلاحيات الفردية للمودريتور).
     function myUserDoc() {
-      return get(/databases/$(database)/documents/users/$(myUserId())).data;
+      return get(/databases/$(database)/documents/userAccess/$(myUserId()))
+          .data;
+    }
+
+    // تغيير authUid في مستند users: ممنوع إلا تثبيته لأول مرة
+    // (مستند قديم من غيره) بقيمة تساوي الـ uid بتاعي.
+    function authUidUpdateOK() {
+      let oldAuth = resource.data.get('authUid', '');
+      let newAuth = request.resource.data.get('authUid', '');
+      return oldAuth == newAuth || (oldAuth == '' && newAuth == myUid());
     }
 
     // إذن فتح لوحة التحكم: المالك/الأدمن بالدور؛ المودريتور لازم
@@ -80,34 +95,126 @@ service cloud.firestore {
     }
 
     // ---------- ربط Auth بالمستخدم (uid ← userId) ----------
+    // الإنشاء: الربط لازم يطابق مستند users اللي الـ authUid
+    // بتاعه هو الـ uid بتاعي — مينفعش أربط نفسي بحساب حد تاني.
+    // التعديل: تغيير الربط لحساب تاني ممنوع نهائياً.
     match /authUsers/{uid} {
       allow read: if signedIn() && myUid() == uid;
-      allow create, update: if signedIn() && myUid() == uid;
-      allow delete: if isAdmin();
+      allow create: if signedIn() && myUid() == uid
+          && get(/databases/$(database)/documents/users/$(request.resource.data.userId))
+              .data.get('authUid', '') == myUid();
+      allow update: if signedIn() && myUid() == uid
+          && request.resource.data.userId == resource.data.userId;
+      allow delete: if isOwner();
     }
 
-    // ---------- المستخدمون ----------
+    // ---------- المستخدمون (بروفايلات عامة بس) ----------
+    // مستند users فيه البروفايل العام بس (اسم/صورة/رقم عضوية/نقاط) —
+    // مفيهوش دور ولا صلاحيات ولا حظر ولا سؤال أمان ولا مزايا (دي كلها
+    // في userAccess). أي مسجّل يقدر يشوف البروفايلات، بس الكتابة
+    // مقفولة: الإنشاء للمستخدم نفسه بس وبالحقول العامة بس، والتعديل
+    // لنفسه بالحقول العامة بس، والحذف والتعديل الكامل للمالك بس.
     match /users/{userId} {
-      // أي مسجّل يقدر يشوف المستخدمين (قايمة المستخدمين + البروفايلات).
       allow read: if signedIn();
-      // المستخدم يعدّل بروفايله هو بس، ومن غير ما يغيّر الدور أو الحظر.
-      allow update: if isMe(userId)
-        && !request.resource.data.diff(resource.data).affectedKeys()
-            .hasAny(['role', 'isBanned', 'banReason', 'banUntil', 'isHiddenFromUsers', 'panelAccess', 'modPermissions']);
-      // الإنشاء لأي مسجّل — البذرة الأولية بتتكتب مرة واحدة
-      // بأول دخول (وفيها مستندات مستخدمين تانيين)، والتطبيق
-      // هو اللي بيحدد مين ينشئ إيه؛ التعديل والحذف مقفولين.
-      allow create: if signedIn();
-      // الحذف للأدمن/المالك بس. التعديل الكامل للأدمن/المالك،
-      // والمودريتور بصلاحية فردية يعدّل حقول الحظر أو الكتم بس.
-      allow delete: if isAdmin();
-      allow update: if isAdmin()
-        || (myRole() == 'moderator' && myModPerm('banUsers')
-            && request.resource.data.diff(resource.data).affectedKeys()
-                .hasOnly(['isBanned', 'banReason', 'banUntil']))
-        || (myRole() == 'moderator' && myModPerm('muteUsers')
-            && request.resource.data.diff(resource.data).affectedKeys()
-                .hasOnly(['isMuted']));
+      allow create: if signedIn()
+          && request.resource.data.get('authUid', '') == myUid()
+          && request.resource.data.get('id', '') == userId
+          && request.resource.data.keys().hasOnly([
+            'id', 'name', 'username', 'avatarColorValue', 'avatarFrame',
+            'bio', 'memberNumber', 'joinedAt', 'isOnline', 'lastSeenAt',
+            'lastDeviceId', 'isVerified', 'whoCanSeePhoto',
+            'whoCanSeeStatus', 'whoCanSeeLastSeen', 'notificationsMuted',
+            'hideLuxuryLook', 'hiddenSections', 'blockedChatWithIds',
+            'personalBlockedIds', 'unlockedGroupIds', 'badgeIds',
+            'dismissedBroadcastIds', 'joinedViaInvite',
+            'points', 'pointsToday', 'pointsTodayDate',
+            'lastDailyBonusDate', 'authUid',
+          ]);
+      allow update: if isOwner()
+          || (isMe(userId) && authUidUpdateOK()
+              && !request.resource.data.diff(resource.data).affectedKeys()
+                  .hasAny([
+                    'role', 'panelAccess', 'modPermissions',
+                    'isBanned', 'banReason', 'banUntil', 'isBlocked',
+                    'isMuted', 'supportBlocked', 'isHiddenFromUsers',
+                    'securityQuestion', 'securityAnswer',
+                    'fcmTokens', 'fcmTokenUpdatedAt', 'features',
+                    'inviteCodeUsed', 'inviteCodeId',
+                    'memberNumber', 'isVerified', 'joinedAt',
+                  ]));
+      allow delete: if isOwner();
+    }
+
+    // ---------- سجلات الوصول (الدور والصلاحيات والحظر) ----------
+    // دي المجموعة الوحيدة اللي الدور بيتقرا منها. القراءة: صاحب
+    // السجل نفسه + الطاقم. الإنشاء: المستخدم نفسه بس، بالافتراضي
+    // غير المميّز (دور عادي، من غير صلاحيات/حظر/مزايا) — والمميزات
+    // لازم تبقى مطابقة لمميزات كود الدعوة اللي دخل بيه (لو فيه).
+    // الاستثناء الوحيد: بوت المالك 'me' بدور superAdmin، ولازم
+    // مستند users/me يكون مربوط بالـ uid بتاعي.
+    function userAccessCreateOK(data, userId) {
+      let roleOK = data.get('role', '') == 'user'
+          || (userId == 'me' && data.get('role', '') == 'superAdmin'
+              && get(/databases/$(database)/documents/users/me)
+                  .data.get('authUid', '') == myUid());
+      let defaultsOK = data.get('panelAccess', false) == false
+          && data.get('modPermissions', {}) == {}
+          && data.get('isBanned', false) == false
+          && data.get('isBlocked', false) == false
+          && data.get('isMuted', false) == false
+          && data.get('supportBlocked', false) == false
+          && data.get('isHiddenFromUsers', false) == false
+          && data.get('banReason', null) == null
+          && data.get('banUntil', null) == null;
+      let codeId = data.get('inviteCodeId', '');
+      let featsOK = codeId == ''
+          ? data.get('features', {}) == {}
+          : data.get('features', {}) ==
+              get(/databases/$(database)/documents/inviteCodes/$(codeId))
+                  .data.get('features', {});
+      return roleOK && defaultsOK && featsOK
+          && data.keys().hasOnly([
+            'id', 'role', 'panelAccess', 'modPermissions',
+            'isBanned', 'banReason', 'banUntil', 'isBlocked', 'isMuted',
+            'supportBlocked', 'isHiddenFromUsers',
+            'securityQuestion', 'securityAnswer',
+            'fcmTokens', 'fcmTokenUpdatedAt',
+            'features', 'inviteCodeUsed', 'inviteCodeId',
+          ]);
+    }
+    match /userAccess/{userId} {
+      allow read: if signedIn() && (isMe(userId) || isStaff());
+      allow create: if signedIn() && isMe(userId)
+          && userAccessCreateOK(request.resource.data, userId);
+      // التعديل: المالك أي حاجة؛ المودريتور بصلاحية فردية يعدّل
+      // حقول الحظر أو الكتم بس؛ المستخدم نفسه توكنات الإشعارات بس.
+      allow update: if isOwner()
+          || (myRole() == 'moderator' && myModPerm('banUsers')
+              && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['isBanned', 'banReason', 'banUntil']))
+          || (myRole() == 'moderator' && myModPerm('muteUsers')
+              && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['isMuted']))
+          || (isMe(userId)
+              && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['fcmTokens', 'fcmTokenUpdatedAt']));
+      allow delete: if isOwner();
+    }
+
+    // ---------- محاولات إعادة تعيين كلمة السر ----------
+    // الإنشاء نفسه هو التحقق: القاعدة بتسمح بيه بس لو الإجابة
+    // مطابقة لسجل الوصول (السيرفر بيتحقق؛ الإجابة عمرها ما
+    // بتتقرا من التطبيق). القراءة ممنوعة على الكل.
+    match /passwordResetAttempts/{attemptId} {
+      allow create: if signedIn()
+          && request.resource.data.get('userId', '') != ''
+          && request.resource.data.get('requesterUid', '') == myUid()
+          && get(/databases/$(database)/documents/userAccess/$(request.resource.data.userId))
+              .data.get('securityAnswer', '') ==
+              request.resource.data.get('answer', '');
+      allow read, update: if false;
+      allow delete: if signedIn()
+          && resource.data.get('requesterUid', '') == myUid();
     }
 
     // ---------- المحادثات والرسائل ----------

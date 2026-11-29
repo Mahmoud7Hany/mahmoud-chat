@@ -2929,6 +2929,83 @@ group('الأدوار والمزايا والرسايل الإجبارية (v1.4
       expect(store.readForcedMessageIds.contains(fm.id), isTrue);
     });
 
+  group('تقسيم الوصول الأمني (1.4.8)', () {
+    test('toPublicJson بيشيل الباسورد وحقول الوصول الحساسة', () {
+      final u = ChatUser(
+        id: 'u1',
+        name: 'اختبار',
+        username: 'test',
+        role: UserRole.moderator,
+        panelAccess: true,
+        modPermissions: {'banUsers': true},
+        isBanned: true,
+        securityAnswer: 'سري',
+        features: {'sendImages': true},
+      );
+      final pub = u.toPublicJson();
+      expect(pub.containsKey('password'), isFalse);
+      for (final f in ChatUser.accessFieldNames) {
+        expect(pub.containsKey(f), isFalse, reason: f);
+      }
+      expect(pub['name'], 'اختبار');
+      expect(pub['username'], 'test');
+    });
+
+    test('toAccessJson فيه الدور والصلاحيات والحظر', () {
+      final u = ChatUser(
+        id: 'u1',
+        name: 'x',
+        role: UserRole.moderator,
+        panelAccess: true,
+        isBanned: true,
+        banReason: 'سوء سلوك',
+      );
+      final a = u.toAccessJson();
+      expect(a['role'], 'moderator');
+      expect(a['panelAccess'], isTrue);
+      expect(a['isBanned'], isTrue);
+      expect(a['banReason'], 'سوء سلوك');
+    });
+
+    test('applyAccessJson بيطبّق سجل الوصول وبيتجاهل مستند users', () {
+      final u = ChatUser(id: 'u1', name: 'x', role: UserRole.superAdmin);
+      // مستند users مزوّر بدور مالك + سجل وصول بدور عادي → العادي هو اللي يتاخد.
+      u.applyAccessJson({'role': 'user', 'panelAccess': false});
+      expect(u.role, UserRole.user);
+      expect(u.panelAccess, isFalse);
+    });
+
+    test('applyAccessJson بخريطة فاضية بيسيب القيم زي ما هي (كاش قديم)', () {
+      final u = ChatUser(id: 'u1', name: 'x', role: UserRole.moderator);
+      u.applyAccessJson({});
+      expect(u.role, UserRole.moderator);
+    });
+
+    test('التحميل: دور مزوّر في مستند users بيتجاهل لما فيه سجل وصول', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore(demoSeed: true);
+      await store.load();
+      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+          'ok');
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(AppConstants.storageKey)!;
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      // زوّر دور ahmed في مستند users (كأنه كتب role=superAdmin بنفسه):
+      final usersJson = data['users'] as List;
+      final ahmedJson = usersJson
+          .firstWhere((u) => (u as Map)['id'] == 'ahmed') as Map<String, dynamic>;
+      ahmedJson['role'] = 'superAdmin';
+      // سجل الوصول الحقيقي بيقول: مستخدم عادي.
+      data['userAccess'] = [
+        {'id': 'ahmed', 'role': 'user', 'panelAccess': false},
+      ];
+      await prefs.setString(AppConstants.storageKey, jsonEncode(data));
+      final store2 = ChatStore(demoSeed: false);
+      await store2.load();
+      expect(store2.userById('ahmed').role, UserRole.user);
+    });
+  });
+
     test('تفعيل الصيانة مرتين مبيعملش تنبيهين', () async {
       final store = await ownerStore();
       await store.setMaintenance(true);

@@ -323,6 +323,19 @@ class ChatStore extends ChangeNotifier {
     users = (data['users'] as List)
         .map((e) => ChatUser.fromJson(e as Map<String, dynamic>))
         .toList();
+    // التقسيم الأمني (1.4.8): الدور والصلاحيات والحظر وسؤال الأمان
+    // والمزايا بتتاخد من userAccess بس — أي قيمة من دي في مستند
+    // users (نسخة قديمة) بتتجاهل. سجل الوصول الغايب (كاش قديم)
+    // بيتساب زي ما هو لحد ما توصل نسخة السحابة.
+    final accessList = (data['userAccess'] as List? ?? []);
+    final accessById = <String, Map<String, dynamic>>{
+      for (final a in accessList)
+        if (a is Map<String, dynamic>) (a['id'] as String? ?? ''): a,
+    };
+    for (final u in users) {
+      final access = accessById[u.id];
+      if (access != null) u.applyAccessJson(access);
+    }
     conversations = (data['conversations'] as List)
         .map((e) => Conversation.fromJson(e as Map<String, dynamic>))
         .toList();
@@ -922,6 +935,7 @@ class ChatStore extends ChangeNotifier {
         m['password'] = '';
         return m;
       }).toList(),
+      'userAccess': users.map((u) => u.toAccessJson()).toList(),
       'conversations': conversations.map((c) => c.toJson()).toList(),
       'groupDirectory': groupDirectory.map((e) => e.toJson()).toList(),
       'tickets': tickets.map((t) => t.toJson()).toList(),
@@ -1002,11 +1016,16 @@ class ChatStore extends ChangeNotifier {
     for (final key in CloudSync.localOnlyKeys) {
       data.remove(key);
     }
-    // باسوردات المستخدمين عمرها ما تطلع السحابة (عند Firebase Auth).
+    // باسوردات المستخدمين عمرها ما تطلع السحابة (عند Firebase Auth)،
+    // وحقول الوصول الحساسة (الدور/الصلاحيات/الحظر/سؤال الأمان)
+    // بتطلع في userAccess بس — مستند users العام من غيرها.
     final usersJson = (data['users'] as List?) ?? [];
     data['users'] = usersJson.map((u) {
       final m = Map<String, dynamic>.from(u as Map<String, dynamic>);
       m.remove('password');
+      for (final f in ChatUser.accessFieldNames) {
+        m.remove(f);
+      }
       return m;
     }).toList();
     return data;
@@ -4482,10 +4501,10 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       memberNumber: '#${1000 + users.length + 1}',
       joinedViaInvite: true,
       inviteCodeUsed: found.code,
-      features: {
-        for (final entry in found.features.entries)
-          if (entry.value) entry.key: true,
-      },
+      inviteCodeId: found.id,
+      // المميزات بتتنسخ من الكود زي ما هي — القاعدة بتتحقق
+      // إنها مطابقة تماماً لمميزات مستند الكود في السحابة.
+      features: Map<String, bool>.from(found.features),
       badgeIds: [
         if (found.badgeId != null) found.badgeId!,
       ],
@@ -4496,6 +4515,19 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     found.usedAt = DateTime.now();
     if (!found.usedByNames.contains(newUser.name)) {
       found.usedByNames.add(newUser.name);
+    }
+    // حساب Auth حقيقي للمستخدم الجديد (عشان القواعد تعرف هويته) —
+    // من غيره مستند users و userAccess مبيتكتبوش في السحابة.
+    if (CloudSync.enabled) {
+      final authUid =
+          await FirebaseBackend.register(newUser.username, newUser.password);
+      if (authUid != null) {
+        newUser.authUid = authUid;
+        await CloudSync.createUserDoc(newUser.toPublicJson());
+        await _linkAuthUid(authUid, newUser.id);
+        await CloudSync.createUserAccess(newUser.toAccessJson());
+        unawaited(FirebaseBackend.initMessaging(newUser.id));
+      }
     }
     // رسالة فورية بمميزات الكود.
     final openedFeatures = found.features.entries
@@ -5237,6 +5269,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
         m['password'] = '';
         return m;
       }).toList(),
+      'userAccess': users.map((u) => u.toAccessJson()).toList(),
       'conversations': conversations.map((c) => c.toJson()).toList(),
       'groupDirectory': groupDirectory.map((e) => e.toJson()).toList(),
       'tickets': tickets.map((t) => t.toJson()).toList(),
@@ -5681,6 +5714,8 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       username: username.trim(),
       password: password,
       role: UserRole.user,
+      authUid: authUid ?? '',
+      inviteCodeId: code?.id ?? '',
       isOnline: true,
       lastSeenAt: DateTime.now(),
       lastDeviceId: deviceId,
@@ -5692,11 +5727,9 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       // لو دخل بكود دعوة: المميزات المرتبطة بالكود تتفتح له تلقائياً.
       joinedViaInvite: code != null,
       inviteCodeUsed: code?.code,
-      features: {
-        for (final entry
-            in (code?.features.entries ?? <MapEntry<String, bool>>[]))
-          if (entry.value) entry.key: true,
-      },
+      // المميزات بتتنسخ من الكود زي ما هي (حتى الـ false) — القاعدة
+      // بتتحقق إنها مطابقة تماماً لمميزات مستند الكود في السحابة.
+      features: Map<String, bool>.from(code?.features ?? {}),
       badgeIds: [
         if (code?.badgeId != null) code!.badgeId!,
       ],
@@ -5704,10 +5737,29 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     users.add(user);
     // احفظ الباسورد على الجهاز ده بس (للدخول الأوفلاين).
     localPasswords[user.id] = password;
+    // كتابة مستند المستخدم العام أولاً (لازم يتوجد قبل ربط الـ uid —
+    // القاعدة بتشترط إن authUid في المستند يساوي الـ uid بتاعي).
+    if (CloudSync.enabled) {
+      await CloudSync.createUserDoc(user.toPublicJson());
+    }
     // ربط حساب Auth بالمستخدم المحلي (عشان قواعد Firestore تعرف دوره).
     if (authUid != null) {
       await _linkAuthUid(authUid, user.id);
       unawaited(FirebaseBackend.initMessaging(user.id));
+    }
+    // سجل الوصول (الدور/المزايا) — بالافتراضي غير المميّز، والمميزات
+    // من الكود لو فيه. لو فشل (مميزات مش مطابقة للكود) بيتعمل
+    // تاني من غير مميزات عشان الحساب يفضل شغال.
+    if (CloudSync.enabled) {
+      var created = await CloudSync.createUserAccess(user.toAccessJson());
+      if (!created && user.features.isNotEmpty) {
+        final fallback = user.toAccessJson()
+          ..['features'] = <String, bool>{}
+          ..['inviteCodeId'] = '';
+        if (await CloudSync.createUserAccess(fallback)) {
+          user.features = {};
+        }
+      }
     }
     // أي مستخدم جديد بيتضاف للشات العالمي تلقائياً.
     for (final conv in conversations) {
@@ -5725,11 +5777,6 @@ Future<bool> removeGroupMember(String convId, String userId) async {
         userId: user.id,
       );
       if (joined != null) _noteJoinedConversation(joined);
-    }
-    // كتابة مباشرة لمستند المستخدم في السحابة — من غير ما
-    // تتعلّق على دفع الـ diff (ممكن يتأخر أو يفشل).
-    if (CloudSync.enabled) {
-      await CloudSync.createUserDoc(user.toJson());
     }
     if (code != null) {
       code.usesCount++;
@@ -5794,6 +5841,19 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     } else if (found.password != password) {
       return 'wrong';
     }
+    // ربط الـ uid الأول — عشان سجل الوصول (الحظر/الدور) يتقرا
+    // من السحابة (القاعدة بتسمح لصاحب السجل بس يقراه).
+    if (CloudSync.enabled) {
+      await _linkAuthUid(FirebaseBackend.currentUid, found.id);
+      final access = await CloudSync.getUserAccess(found.id);
+      if (access != null) found.applyAccessJson(access);
+      // بوت البذرة ('me') لسه من غير authUid محلي — ثبّته من
+      // الجلسة الحالية عشان مستند users يتكتب صح.
+      if (found.authUid.isEmpty &&
+          (FirebaseBackend.currentUid ?? '').isNotEmpty) {
+        found.authUid = FirebaseBackend.currentUid!;
+      }
+    }
     if (isUserBanned(found)) {
       // المحظور يشوف شاشة "تم حظرك" بالسبب والمدة بعد محاولة الدخول.
       currentUserId = found.id;
@@ -5818,11 +5878,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     // احفظ الباسورد على الجهاز ده بس (للدخول الأوفلاين) —
     // مش بيتزامن للسحابة أبداً.
     localPasswords[found.id] = password;
-    // احفظ الباسورد على الجهاز ده بس (للدخول الأوفلاين) —
-    // مش بيتزامن للسحابة أبداً.
-    localPasswords[found.id] = password;
     if (CloudSync.enabled) {
-      await _linkAuthUid(FirebaseBackend.currentUid, found.id);
       unawaited(FirebaseBackend.initMessaging(found.id));
     }
     // مكافأة الدخول اليومي: مرة واحدة في اليوم.
@@ -6436,13 +6492,25 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       if (u.username.toLowerCase() == clean) found = u;
     }
     if (found == null) return 'مفيش حساب بالاسم ده';
-    if (found.securityAnswer.trim().toLowerCase() !=
-        answer.trim().toLowerCase()) {
-      return 'إجابة سؤال الأمان غلط';
-    }
     if (newPassword.length < 4) {
       return 'كلمة السر الجديدة لازم 4 حروف على الأقل';
     }
+    // التحقق من الإجابة بيتم على السيرفر (قاعدة Firestore):
+    // محاولة إعادة تعيين بتتكتب بس لو الإجابة مطابقة لسجل الوصول
+    // (الإجابة عمرها ما بتتقرا من التطبيق). أوفلاين: الفحص
+    // المحلي من الكاش بتاع الجهاز ده بس.
+    var ok = false;
+    if (CloudSync.enabled) {
+      final attemptId =
+          'att_${found.id}_${DateTime.now().millisecondsSinceEpoch}';
+      ok = await CloudSync.createResetAttempt(
+          attemptId, found.id, answer.trim());
+      if (ok) unawaited(CloudSync.deleteResetAttempt(attemptId));
+    } else {
+      ok = found.securityAnswer.trim().toLowerCase() ==
+          answer.trim().toLowerCase();
+    }
+    if (!ok) return 'إجابة سؤال الأمان غلط';
     found.password = newPassword;
     await _saveAndNotify();
     return null;

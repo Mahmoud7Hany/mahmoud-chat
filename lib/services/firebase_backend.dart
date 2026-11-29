@@ -379,11 +379,11 @@ class FirebaseBackend {
       final oldToken = prefs.getString(_fcmTokenKey);
       if (oldToken != token) {
         await prefs.setString(_fcmTokenKey, token);
-        // التوكن بيتسجّل في مستند المستخدم فالسيرفر (Cloud Functions)
+        // التوكن بيتسجّل في سجل الوصول فالسيرفر (Cloud Functions)
         // يقدر يبعتله إشعارات Push حتى والتطبيق مقفول.
-        // set بدمج (مش update) — عشان التوكن يتسجّل حتى لو مستند
-        // المستخدم لسه ما اترفعش للسحابة (التسجيل لسه جديد).
-        await firestore.collection('users').doc(userId).set(
+        // set بدمج (مش update) — عشان التوكن يتسجّل حتى لو سجل
+        // الوصول لسه ما اترفعش للسحابة (التسجيل لسه جديد).
+        await firestore.collection('userAccess').doc(userId).set(
           {
             'fcmTokens': FieldValue.arrayUnion([token]),
             'fcmTokenUpdatedAt': FieldValue.serverTimestamp(),
