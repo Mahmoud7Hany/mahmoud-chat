@@ -39,6 +39,18 @@ enum SendResult {
   failed, // فشل غير متوقع أثناء الإرسال — لازم المستخدم يشوف خطأ
 }
 
+/// نتيجة محاولة الانضمام لمجموعة.
+enum JoinGroupResult {
+  /// انضم بنجاح.
+  ok,
+  /// كلمة المرور غلط (أو الجروب مقفول ومفيش كلمة مرور).
+  wrongPassword,
+  /// فشل تاني (شبكة/سحابة) — جرّب تاني.
+  failed,
+  /// عضو فيها أصلاً.
+  alreadyMember,
+}
+
 class ChatStore extends ChangeNotifier {
   /// للاختبارات بس: لو true، load() بيزرع البيانات التجريبية
   /// (المستخدمين والمحادثات الوهمية) بدل الحالة الحقيقية.
@@ -68,6 +80,7 @@ class ChatStore extends ChangeNotifier {
 /// المستخدمين والمحادثات والتذاكر والإشعارات.
   List<ChatUser> users = [];
   List<Conversation> conversations = [];
+  List<GroupDirectoryEntry> groupDirectory = []; // دليل الجروبات العامة (v1.4.7)
   List<SupportTicket> tickets = [];
   List<AppNotification> notifications = [];
   int _notificationSeq = 0; // عدّاد يخلي معرّف كل إشعار فريد
@@ -182,7 +195,10 @@ class ChatStore extends ChangeNotifier {
   bool notificationPermissionAsked = false; // اتسأل عن إذن إشعارات المتصفح؟
   bool browserNotificationsEnabled = false; // إشعارات المتصفح (خارج التطبيق)
   bool adminNotificationsOff = false; // الأدمن قافل الإشعارات عن الكل
-  String accountPassword = '1234'; // كلمة سر حسابي (بتتغير من "حسابي")
+  // باسوردات المستخدمين اللي دخلوا من الجهاز ده بس (عشان الدخول
+  // الأوفلاين) — محلية فقط، مش بتتزامن للسحابة أبداً ولا بتتحط
+  // في النسخة الاحتياطية. باسورد أي مستخدم تاني مش موجود هنا.
+  Map<String, String> localPasswords = {};
 
   // ================= تخصيص التطبيق من الأدمن (من غير تعديل كود) =================
   String appName = 'شات';
@@ -262,10 +278,6 @@ class ChatStore extends ChangeNotifier {
   /// لون التطبيق الفعّال: لون المستخدم (لو اختار) وإلا لون الأدمن.
   Color get effectiveThemeColor =>
       Color(userThemeColorValue ?? primaryColorValue);
-/// كلمة سر لوحة الأدمن — الافتراضية 1234 من الثوابت،
-/// والمالك يقدر يغيّرها من changeAdminPassword.
-  String adminPassword = AppConstants.defaultAdminPassword;
-
   /// المفاتيح العامة للمزايا (لو الأدمن قفل ميزة عالمياً بتتقفل على الكل).
   Map<String, bool> globalFeatures = {
     AppConstants.featureImages: true,
@@ -309,6 +321,9 @@ class ChatStore extends ChangeNotifier {
         .toList();
     conversations = (data['conversations'] as List)
         .map((e) => Conversation.fromJson(e as Map<String, dynamic>))
+        .toList();
+    groupDirectory = (data['groupDirectory'] as List? ?? [])
+        .map((e) => GroupDirectoryEntry.fromJson(e as Map<String, dynamic>))
         .toList();
 
     tickets = (data['tickets'] as List)
@@ -407,7 +422,14 @@ class ChatStore extends ChangeNotifier {
     browserNotificationsEnabled =
         data['browserNotificationsEnabled'] as bool? ?? false;
     adminNotificationsOff = data['adminNotificationsOff'] as bool? ?? false;
-    accountPassword = data['accountPassword'] as String? ?? '1234';
+    localPasswords =
+        (data['localPasswords'] as Map<String, dynamic>? ?? {})
+            .map((k, v) => MapEntry(k, v.toString()));
+    // رجّع باسوردات الجهاز ده لكل مستخدم (الدخول الأوفلاين) —
+    // الباسوردات مش بتتحفظ في قايمة المستخدمين نفسها أبداً.
+    for (final u in users) {
+      u.password = localPasswords[u.id] ?? '';
+    }
     appName = data['appName'] as String? ?? 'شات';
     welcomeMessage = data['welcomeMessage'] as String? ??
         'أهلاً بيك في شات 👋 ابعت رسالة وابدأ المحادثة!';
@@ -451,8 +473,6 @@ class ChatStore extends ChangeNotifier {
     blockLinks = data['blockLinks'] as bool? ?? true;
     blockDuplicates = data['blockDuplicates'] as bool? ?? true;
     blockedWords = (data['blockedWords'] as List? ?? []).cast<String>();
-    adminPassword = data['adminPassword'] as String? ??
-        AppConstants.defaultAdminPassword;
     globalFeatures =
         (data['globalFeatures'] as Map<String, dynamic>? ?? {}).map(
       (k, v) => MapEntry(k, v as bool),
@@ -462,8 +482,17 @@ class ChatStore extends ChangeNotifier {
     lastLoginAt = data['lastLoginAt'] == null
         ? null
         : DateTime.parse(data['lastLoginAt'] as String);
-    oneTimeAdminCodes =
-        (data['oneTimeAdminCodes'] as List? ?? []).cast<String>();
+    oneTimeAdminCodes = (data['adminCodes'] as List? ?? []).map((e) {
+      if (e is Map) {
+        return e['code'] as String? ?? e['id'] as String? ?? '';
+      }
+      return e.toString();
+    }).where((c) => c.isNotEmpty).toList();
+    if (oneTimeAdminCodes.isEmpty) {
+      // ترحيل من التخزين القديم (settings/admin).
+      oneTimeAdminCodes =
+          (data['oneTimeAdminCodes'] as List? ?? []).cast<String>();
+    }
     accessGrants = (data['accessGrants'] as List? ?? [])
         .map((e) => AdminAccessGrant.fromJson(e as Map<String, dynamic>))
         .toList();
@@ -489,6 +518,55 @@ class ChatStore extends ChangeNotifier {
   /// بتترفع للسحابة فوراً. بعد التحميل: بصمة جهاز حقيقية، واستماع
   /// لحظي للتغييرات من الأجهزة التانية، وبعدين فك الحظر المنتهي
   /// ومكافأة الدخول اليومي والمؤقت الدوري.
+  /// حالة التشغيل (v1.4.7): لو تهيئة Firebase أو تحميل البيانات
+  /// علّق (نت بطيء/مقطوع)، التطبيق بيفتح من الكاش وبيعرض رسالة
+  /// وزرار إعادة محاولة — بدل الشاشة البيضاء.
+  String? bootError;
+  bool bootSlow = false;
+
+  /// تشغيل التطبيق (v1.4.7): لازم يتنادى من main() من غير await —
+  /// الواجهة بتترسم أولاً (شاشة تحميل)، والتهيئة والتحميل بيحصلوا
+  /// في الخلفية بمهلة محددة. لو حاجة علّقت، bootError بتتملي
+  /// وشاشة التحميل بتعرض رسالة وزرار إعادة محاولة، وload() اللي
+  /// لسه شغال في الخلفية هيحدّث الحالة لما يخلص.
+  Future<void> boot() async {
+    bootError = null;
+    bootSlow = false;
+    isLoading = true;
+    notifyListeners();
+    try {
+      await FirebaseBackend.init().timeout(const Duration(seconds: 15));
+    } on TimeoutException catch (_) {
+      bootError = 'تعذّر الاتصال بالسيرفر (انتهت المهلة)';
+    } catch (e) {
+      bootError = 'تعذّر الاتصال بالسيرفر: $e';
+    }
+    try {
+      await load().timeout(const Duration(seconds: 25));
+    } on TimeoutException catch (_) {
+      // التحميل لسه شغال في الخلفية وهيحدّث الحالة لما يخلص؛
+      // بنسيب شاشة التحميل تعرض رسالة الخطأ وزرار المحاولة.
+      bootSlow = true;
+      bootError ??= 'تحميل البيانات بطيء — جرّب تاني أو كمّل من النسخة المحفوظة.';
+      notifyListeners();
+      return;
+    }
+    // load() خلص (أو وقع على الكاش) — هو بنفسه بيقفل isLoading.
+    // لو التهيئة فشلت بس التحميل خلص من الكاش، bootError بتفضل
+    // ظاهرة على شاشة الدخول (بانر) بدل ما تترمي.
+    if (bootError == null && isLoading) {
+      isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// المتابعة من غير اتصال — من زرار شاشة التحميل لما التهيئة
+  /// تفشل: بيفتح التطبيق من الكاش/البيانات الأولية.
+  void continueOffline() {
+    isLoading = false;
+    notifyListeners();
+  }
+
   Future<void> load() async {
     // الكاش المحلي بيتقري الأول عشان مفاتيحه المحلية (الجلسة
     // والتفضيلات) تتحفظ وتتركّب فوق نسخة السحابة بعدين.
@@ -701,7 +779,7 @@ class ChatStore extends ChangeNotifier {
     darkMode = false;
     notificationsEnabled = true;
     adminNotificationsOff = false;
-    accountPassword = '1234';
+    localPasswords = {for (final u in users) u.id: u.password};
     appName = 'شات';
     welcomeMessage = 'أهلاً بيك في شات 👋 ابعت رسالة وابدأ المحادثة!';
     primaryColorValue = 0xFF00796B;
@@ -712,7 +790,6 @@ class ChatStore extends ChangeNotifier {
     blockLinks = true;
     blockDuplicates = true;
     blockedWords = ['كلمة-سيئة'];
-    adminPassword = AppConstants.defaultAdminPassword;
     globalFeatures = {
       AppConstants.featureImages: true,
       AppConstants.featureGroups: true,
@@ -771,6 +848,7 @@ class ChatStore extends ChangeNotifier {
     ];
     scheduledMessages = [];
     inviteCodes = [];
+    groupDirectory = [];
     polls = [];
     badgeDefs = demoBadgeDefs();
     forcedMessages = [];
@@ -792,7 +870,7 @@ class ChatStore extends ChangeNotifier {
     darkMode = false;
     notificationsEnabled = true;
     adminNotificationsOff = false;
-    accountPassword = 'admin123';
+    localPasswords = {AppConstants.meId: users.first.password};
     appName = 'شات';
     welcomeMessage = 'أهلاً بيك في شات 👋 ابعت رسالة وابدأ المحادثة!';
     primaryColorValue = 0xFF00796B;
@@ -803,7 +881,6 @@ class ChatStore extends ChangeNotifier {
     blockLinks = true;
     blockDuplicates = true;
     blockedWords = ['كلمة-سيئة'];
-    adminPassword = AppConstants.defaultAdminPassword;
     globalFeatures = {
       AppConstants.featureImages: true,
       AppConstants.featureGroups: true,
@@ -819,8 +896,13 @@ class ChatStore extends ChangeNotifier {
   /// بناء خريطة JSON الكاملة للحالة (نفس اللي بتتحفظ محلياً).
   Map<String, dynamic> _buildSaveJson() {
     return {
-      'users': users.map((u) => u.toJson()).toList(),
+      'users': users.map((u) {
+        final m = u.toJson();
+        m['password'] = '';
+        return m;
+      }).toList(),
       'conversations': conversations.map((c) => c.toJson()).toList(),
+      'groupDirectory': groupDirectory.map((e) => e.toJson()).toList(),
       'tickets': tickets.map((t) => t.toJson()).toList(),
       'notifications': notifications.map((n) => n.toJson()).toList(),
       'banRecords': banRecords.map((b) => b.toJson()).toList(),
@@ -856,7 +938,7 @@ class ChatStore extends ChangeNotifier {
       'notificationPermissionAsked': notificationPermissionAsked,
       'browserNotificationsEnabled': browserNotificationsEnabled,
       'adminNotificationsOff': adminNotificationsOff,
-      'accountPassword': accountPassword,
+      'localPasswords': localPasswords,
       'appName': appName,
       'welcomeMessage': welcomeMessage,
       'primaryColorValue': primaryColorValue,
@@ -872,12 +954,11 @@ class ChatStore extends ChangeNotifier {
       'blockLinks': blockLinks,
       'blockDuplicates': blockDuplicates,
       'blockedWords': blockedWords,
-      'adminPassword': adminPassword,
       'globalFeatures': globalFeatures,
       'currentUserId': currentUserId,
       'sessionUserId': rememberMe ? sessionUserId : null,
       'lastLoginAt': lastLoginAt?.toIso8601String(),
-      'oneTimeAdminCodes': oneTimeAdminCodes,
+      'adminCodes': oneTimeAdminCodes.map((c) => {'id': c, 'code': c}).toList(),
       'accessGrants': accessGrants.map((g) => g.toJson()).toList(),
       'activeGrantId': activeGrantId,
       'rememberMe': rememberMe,
@@ -1095,6 +1176,41 @@ class ChatStore extends ChangeNotifier {
   /// من آخر مزامنة بيفضل محلي (وهيترفع في أقرب حفظ)، والباقي
   /// بياخد النسخة السحابية — فالحذف من جهاز تاني بيوصل،
   /// والتعديل المحلي مش بيضيع.
+  /// دمج قائمة كيانات واحدة (ثلاثي، خالص للاختبار): نسخة السحابة
+  /// أساس، والتعديل المحلي يفضل، والجديد المحلي اللي لسه ما
+  /// اترفعش بيتضاف — بس الكيان اللي كان في الأساس واختفى من
+  /// السحابة اتمسح من جهاز تاني (أو من الكونسول) فبيتفضل ممسوح
+  /// ومش بيرجع تاني (ده اللي كان بيرجّع الحسابات المحذوفة).
+  static List<dynamic> mergeEntityLists(
+    List<dynamic> base,
+    List<dynamic> local,
+    List<dynamic> remote,
+  ) {
+    final baseById = {for (final e in base) _cloudEntityId(e): e};
+    final localById = {for (final e in local) _cloudEntityId(e): e};
+    final remoteById = {for (final e in remote) _cloudEntityId(e): e};
+    final out = <dynamic>[];
+    for (final e in remote) {
+      final id = _cloudEntityId(e);
+      final b = baseById[id];
+      final l = localById[id];
+      if (l != null && b != null && jsonEncode(l) != jsonEncode(b)) {
+        out.add(l); // اتعدّل محلياً — يفضل محلي
+      } else {
+        out.add(e); // نسخة السحابة (أو جديد من السحابة)
+      }
+    }
+    for (final e in local) {
+      final id = _cloudEntityId(e);
+      // جديد محلي لسه ما اترفعش: مش في السحابة ومش في الأساس.
+      // لو في الأساس وغايب من السحابة يبقى اتمسح — يتساب ممسوح.
+      if (!remoteById.containsKey(id) && !baseById.containsKey(id)) {
+        out.add(e);
+      }
+    }
+    return out;
+  }
+
   Future<void> _mergeRemote(
     Map<String, dynamic> remote, [
     Map<String, dynamic>? baseOverride,
@@ -1103,28 +1219,11 @@ class ChatStore extends ChangeNotifier {
     final local = _toCloudJson();
     final merged = Map<String, dynamic>.from(remote);
     for (final key in CloudSync.listCollections.keys) {
-      final baseList = (base[key] as List?) ?? [];
-      final localList = (local[key] as List?) ?? [];
-      final remoteList = (remote[key] as List?) ?? [];
-      final baseById = {for (final e in baseList) _cloudEntityId(e): e};
-      final localById = {for (final e in localList) _cloudEntityId(e): e};
-      final remoteById = {for (final e in remoteList) _cloudEntityId(e): e};
-      final out = <dynamic>[];
-      for (final e in remoteList) {
-        final id = _cloudEntityId(e);
-        final b = baseById[id];
-        final l = localById[id];
-        if (l != null && b != null && jsonEncode(l) != jsonEncode(b)) {
-          out.add(l); // اتعدّل محلياً — يفضل محلي
-        } else {
-          out.add(e); // نسخة السحابة (أو جديد من السحابة)
-        }
-      }
-      for (final e in localList) {
-        final id = _cloudEntityId(e);
-        if (!remoteById.containsKey(id)) out.add(e); // جديد محلي لسه ما اترفعش
-      }
-      merged[key] = out;
+      merged[key] = mergeEntityLists(
+        (base[key] as List?) ?? [],
+        (local[key] as List?) ?? [],
+        (remote[key] as List?) ?? [],
+      );
     }
     for (final key in CloudSync.settingsKeys) {
       final b = base[key];
@@ -1133,13 +1232,6 @@ class ChatStore extends ChangeNotifier {
         merged[key] = l; // إعداد اتعدّل محلياً — يفضل محلي
       }
       // غير كده: قيمة السحابة (موجودة في remote أصلاً).
-    }
-    if (remote.containsKey('oneTimeAdminCodes')) {
-      final b = base['oneTimeAdminCodes'];
-      final l = local['oneTimeAdminCodes'];
-      if (l != null && b != null && jsonEncode(l) != jsonEncode(b)) {
-        merged['oneTimeAdminCodes'] = l;
-      }
     }
     // المفاتيح المحلية (الجلسة والتفضيلات) مش موجودة في السحابة
     // أصلاً — لازم تتركّب من الحالة الحالية قبل التعبئة،
@@ -1157,7 +1249,7 @@ class ChatStore extends ChangeNotifier {
   }
 
   /// معرّف الكيان من الـ JSON (id ← code ← deviceId).
-  String _cloudEntityId(dynamic entity) {
+  static String _cloudEntityId(dynamic entity) {
     final map = entity as Map<String, dynamic>;
     return (map['id'] ?? map['code'] ?? map['deviceId'] ?? '').toString();
   }
@@ -1585,6 +1677,18 @@ class ChatStore extends ChangeNotifier {
       isGroup: true,
     );
     conversations.insert(0, conv);
+    // مدخل في دليل الجروبات عشان أي مستخدم يقدر يكتشفها وينضم لها.
+    groupDirectory.insert(
+      0,
+      GroupDirectoryEntry(
+        convId: conv.id,
+        title: conv.title,
+        memberCount: conv.memberIds.length,
+        isLocked: false,
+        createdBy: currentUserId,
+        createdAt: DateTime.now().toIso8601String(),
+      ),
+    );
     // إنشاء مجموعة = نقاط.
     _awardPoints(currentUserId, pointsPerGroup, 'إنشاء مجموعة 👥');
     await _saveAndNotify();
@@ -1598,6 +1702,13 @@ class ChatStore extends ChangeNotifier {
     final conv = conversations.where((c) => c.id == conversationId).firstOrNull;
     if (conv == null || !conv.isGroup) return false;
     conv.groupPassword = password.trim().isEmpty ? null : password.trim();
+    // زامن حالة القفل مع دليل الجروبات (اللي بيشوفه الكل).
+    final dirIdx =
+        groupDirectory.indexWhere((e) => e.convId == conversationId);
+    if (dirIdx >= 0) {
+      groupDirectory[dirIdx] = groupDirectory[dirIdx]
+          .copyWith(isLocked: conv.groupPassword != null);
+    }
     _logActivity(
       conv.groupPassword == null ? 'فك قفل مجموعة' : 'قفل مجموعة بكلمة مرور',
       conv.title,
@@ -1629,6 +1740,107 @@ class ChatStore extends ChangeNotifier {
     return true;
   }
 
+/// الانضمام لمجموعة من دليل الجروبات — بيستخدم الانضمام المباشر
+/// (arrayUnion) فالقواعد نفسها بتفرض كلمة المرور، مش الواجهة بس.
+/// الجروب المقفول من غير كلمة مرور صح بيرجع wrongPassword.
+Future<JoinGroupResult> joinGroup(
+    String convId, String passwordAttempt) async {
+  if (currentUserId.isEmpty) return JoinGroupResult.failed;
+  if (conversations.any((c) =>
+      c.id == convId && c.memberIds.contains(currentUserId))) {
+    return JoinGroupResult.alreadyMember;
+  }
+  final joined = await CloudSync.joinConversation(
+    convId: convId,
+    userId: currentUserId,
+    passwordAttempt: passwordAttempt,
+  );
+  if (joined == null) {
+    // الانضمام اترفض: لو الجروب مقفول في الدليل فالسبب الأرجح
+    // كلمة مرور غلط — لو مفتوح فهو فشل شبكة/سحابة.
+    final entry =
+        groupDirectory.where((e) => e.convId == convId).firstOrNull;
+    if (entry != null && entry.isLocked) {
+      return JoinGroupResult.wrongPassword;
+    }
+    return JoinGroupResult.failed;
+  }
+  // حط المحادثة في القايمة المحلية (مكنتش ظاهرة — مش عضو)
+  // واشترك في رسايلها، وزوّد عدد الأعضاء في الدليل.
+  final conv = Conversation.fromJson(joined);
+  conversations.insert(0, conv);
+  _noteJoinedConversation(joined);
+  final dirIdx = groupDirectory.indexWhere((e) => e.convId == convId);
+  if (dirIdx >= 0) {
+    groupDirectory[dirIdx] = groupDirectory[dirIdx].copyWith(
+        memberCount: groupDirectory[dirIdx].memberCount + 1);
+  }
+  _restartListeners();
+  await _saveAndNotify();
+  return JoinGroupResult.ok;
+}
+
+/// مغادرة مجموعة أنا عضو فيها (مش الشات العالمي ولا شات خاص) —
+/// العضوية بتتشال مباشرة (arrayRemove) فالقواعد بتسمح بيها
+/// لصاحبها، والمحادثة بتتشال من قايمتي وعدد الأعضاء بينقص 1.
+/// الجروب نفسه بيفضل موجود لباقي الأعضاء.
+Future<bool> leaveGroup(String convId) async {
+  final conv = conversations.where((c) => c.id == convId).firstOrNull;
+  if (conv == null || conv.isGlobal || !conv.isGroup) return false;
+  if (!conv.memberIds.contains(currentUserId)) return false;
+  final ok = await CloudSync.leaveConversation(
+    convId: convId,
+    userId: currentUserId,
+  );
+  if (!ok) return false;
+  conversations.removeWhere((c) => c.id == convId);
+  me.unlockedGroupIds.remove(convId);
+  final dirIdx = groupDirectory.indexWhere((e) => e.convId == convId);
+  if (dirIdx >= 0) {
+    final count = groupDirectory[dirIdx].memberCount;
+    groupDirectory[dirIdx] = groupDirectory[dirIdx]
+        .copyWith(memberCount: count > 0 ? count - 1 : 0);
+  }
+  // شيل المحادثة من أساس الدفع عشان الدفع الجاي مايحاولش
+  // يمسحها من السحابة (المغادرة مش حذف — الجروب بيفضل لباقي
+  // الأعضاء؛ ولو الأدمن هو اللي غادر، دي أهم نقطة).
+  if (_lastCloudJson != null) {
+    final baseConvs =
+        ((_lastCloudJson!['conversations'] as List?) ?? []).toList();
+    baseConvs.removeWhere((e) => (e as Map?)?['id'] == convId);
+    _lastCloudJson!['conversations'] = baseConvs;
+  }
+  await _saveAndNotify();
+  return true;
+}
+
+/// إزالة عضو من مجموعة — أدمن بس (مش الشات العالمي). العضوية
+/// بتتشال مباشرة (arrayRemove) فالقواعد بتسمح بيها للطاقم،
+/// والمحادثة بتختفي من عند العضو في أول مزامنة (فلتر الرؤية)،
+/// وعدد الأعضاء في الدليل بينقص 1. (الدفع العادي بعدها بيبعت
+/// نفس memberIds — update مسموح للطاقم — فمفيش تعارض.)
+Future<bool> removeGroupMember(String convId, String userId) async {
+  if (!canControlUsers(effectiveRole, activePermissions)) return false;
+  final conv = conversations.where((c) => c.id == convId).firstOrNull;
+  if (conv == null || conv.isGlobal || !conv.isGroup) return false;
+  if (userId == currentUserId) return false; // شيل نفسك = مغادرة
+  if (!conv.memberIds.contains(userId)) return false;
+  final ok = await CloudSync.leaveConversation(
+    convId: convId,
+    userId: userId,
+  );
+  if (!ok) return false;
+  conv.memberIds.remove(userId);
+  final dirIdx = groupDirectory.indexWhere((e) => e.convId == convId);
+  if (dirIdx >= 0) {
+    final count = groupDirectory[dirIdx].memberCount;
+    groupDirectory[dirIdx] = groupDirectory[dirIdx]
+        .copyWith(memberCount: count > 0 ? count - 1 : 0);
+  }
+  await _saveAndNotify();
+  return true;
+}
+
 /// حذف محادثة كاملة من عندي — محلي بس، مش بيمسحها
 /// من عند الطرف التاني (مفيش سيرفر يزامن الحذف).
   Future<void> deleteConversation(String conversationId) async {
@@ -1638,6 +1850,7 @@ class ChatStore extends ChangeNotifier {
         conversations.where((c) => c.id == conversationId).firstOrNull;
     if (conv == null || conv.isGlobal) return;
     conversations.removeWhere((c) => c.id == conversationId);
+    groupDirectory.removeWhere((e) => e.convId == conversationId);
     await _saveAndNotify();
   }
 
@@ -2857,18 +3070,6 @@ class ChatStore extends ChangeNotifier {
 
   // ================= إعدادات وكلمة سر الأدمن =================
 
-  /// تغيير كلمة سر لوحة التحكم — الأدمن الرئيسي فقط.
-  /// محدش غيره يقدر يغيّرها (لا أدمن معيّن ولا مشرف ولا مستخدم).
-  Future<bool> changeAdminPassword(
-      String oldPassword, String newPassword) async {
-    if (me.role != UserRole.superAdmin) return false;
-    if (oldPassword != adminPassword) return false;
-    if (newPassword.trim().length < 4) return false;
-    adminPassword = newPassword.trim();
-    _logActivity('تغيير كلمة سر الأدمن', 'بواسطة الأدمن الرئيسي');
-    await _saveAndNotify();
-    return true;
-  }
 
   /// هل المستخدم الحالي مسموح له يدخل لوحة التحكم؟
   /// (أدمن رئيسي / أدمن معيّن / مشرف — المشرف بيشوف تبويبات محدودة.
@@ -4653,19 +4854,33 @@ class ChatStore extends ChangeNotifier {
     showWebNotification(title, body);
   }
 
-  /// تغيير كلمة سر حسابي.
+  /// تغيير كلمة سر حسابي: التحقق من القديمة بيتم عبر Auth
+  /// (أونلاين) أو من نسخة الجهاز (أوفلاين) — والباسورد الجديد
+  /// بيتخزّن في localPasswords بس (مش في قايمة المستخدمين).
   Future<bool> changeAccountPassword(
       String oldPassword, String newPassword) async {
-    if (oldPassword != accountPassword) return false;
     final minLength = CloudSync.enabled ? 6 : 4;
     if (newPassword.trim().length < minLength) return false;
+    var oldOk = false;
+    if (CloudSync.enabled) {
+      try {
+        final uid = await FirebaseBackend.signIn(me.username, oldPassword);
+        oldOk = uid != null;
+      } catch (_) {
+        oldOk = false;
+      }
+    } else {
+      oldOk =
+          oldPassword == (localPasswords[currentUserId] ?? me.password);
+    }
+    if (!oldOk) return false;
     if (CloudSync.enabled) {
       // الباسورد الحقيقي عند Firebase Auth — لازم يتغيّر هناك
       // كمان، ولو رفض (محتاج دخول حديث) بنرجع false.
       final ok = await FirebaseBackend.changePassword(newPassword.trim());
       if (!ok) return false;
     }
-    accountPassword = newPassword.trim();
+    localPasswords[currentUserId] = newPassword.trim();
     // مزامنة الباسورد المحلي للمستخدم (كان بيتساب قديم — خلل قديم).
     if (hasSession) me.password = newPassword.trim();
     await _saveAndNotify();
@@ -4887,8 +5102,13 @@ class ChatStore extends ChangeNotifier {
       'version': '1.0.0+1',
       'exportedAt': DateTime.now().toIso8601String(),
       'deviceBans': deviceBans.map((b) => b.toJson()).toList(),
-      'users': users.map((u) => u.toJson()).toList(),
+      'users': users.map((u) {
+        final m = u.toJson();
+        m['password'] = '';
+        return m;
+      }).toList(),
       'conversations': conversations.map((c) => c.toJson()).toList(),
+      'groupDirectory': groupDirectory.map((e) => e.toJson()).toList(),
       'tickets': tickets.map((t) => t.toJson()).toList(),
       'notifications': notifications.map((n) => n.toJson()).toList(),
       'banRecords': banRecords.map((b) => b.toJson()).toList(),
@@ -4920,7 +5140,6 @@ class ChatStore extends ChangeNotifier {
       'bubbleRounded': bubbleRounded,
       'rolePermissions': rolePermissions,
       'blockedWords': blockedWords,
-      'adminPassword': adminPassword,
       'globalFeatures': globalFeatures,
       'appName': appName,
       'welcomeMessage': welcomeMessage,
@@ -4936,7 +5155,7 @@ class ChatStore extends ChangeNotifier {
       'blockLinks': blockLinks,
       'blockDuplicates': blockDuplicates,
       'adminNotificationsOff': adminNotificationsOff,
-      'oneTimeAdminCodes': oneTimeAdminCodes,
+      'adminCodes': oneTimeAdminCodes.map((c) => {'id': c, 'code': c}).toList(),
       'accessGrants': accessGrants.map((g) => g.toJson()).toList(),
       'darkMode': darkMode,
       'notificationsEnabled': notificationsEnabled,
@@ -4952,6 +5171,11 @@ class ChatStore extends ChangeNotifier {
       users = (data['users'] as List)
           .map((e) => ChatUser.fromJson(e as Map<String, dynamic>))
           .toList();
+      // رجّع باسوردات الجهاز ده (الدخول الأوفلاين) — الباسوردات
+      // مش بتتحفظ في النسخة الاحتياطية.
+      for (final u in users) {
+        u.password = localPasswords[u.id] ?? '';
+      }
       conversations = (data['conversations'] as List)
           .map((e) => Conversation.fromJson(e as Map<String, dynamic>))
           .toList();
@@ -4970,6 +5194,9 @@ class ChatStore extends ChangeNotifier {
       globalBannedIds = (data['globalBannedIds'] as List? ?? []).cast<String>();
       chatRequests = (data['chatRequests'] as List? ?? [])
           .map((e) => ChatRequest.fromJson(e as Map<String, dynamic>))
+          .toList();
+      groupDirectory = (data['groupDirectory'] as List? ?? [])
+          .map((e) => GroupDirectoryEntry.fromJson(e as Map<String, dynamic>))
           .toList();
       nameChangeHistory = (data['nameChangeHistory'] as List? ?? [])
           .map((e) => NameChangeRecord.fromJson(e as Map<String, dynamic>))
@@ -5064,8 +5291,16 @@ class ChatStore extends ChangeNotifier {
       blockDuplicates = data['blockDuplicates'] as bool? ?? blockDuplicates;
       adminNotificationsOff =
           data['adminNotificationsOff'] as bool? ?? adminNotificationsOff;
-      oneTimeAdminCodes =
-          (data['oneTimeAdminCodes'] as List? ?? []).cast<String>();
+      oneTimeAdminCodes = (data['adminCodes'] as List? ?? []).map((e) {
+        if (e is Map) {
+          return e['code'] as String? ?? e['id'] as String? ?? '';
+        }
+        return e.toString();
+      }).where((c) => c.isNotEmpty).toList();
+      if (oneTimeAdminCodes.isEmpty) {
+        oneTimeAdminCodes =
+            (data['oneTimeAdminCodes'] as List? ?? []).cast<String>();
+      }
       accessGrants = (data['accessGrants'] as List? ?? [])
           .map((e) => AdminAccessGrant.fromJson(e as Map<String, dynamic>))
           .toList();
@@ -5073,7 +5308,6 @@ class ChatStore extends ChangeNotifier {
       notificationsEnabled =
           data['notificationsEnabled'] as bool? ?? notificationsEnabled;
       blockedWords = (data['blockedWords'] as List? ?? []).cast<String>();
-      adminPassword = data['adminPassword'] as String? ?? adminPassword;
       appName = data['appName'] as String? ?? appName;
       if (data.containsKey('appLogoBase64')) {
         appLogoBase64 = data['appLogoBase64'] as String?;
@@ -5306,6 +5540,8 @@ class ChatStore extends ChangeNotifier {
       ],
     );
     users.add(user);
+    // احفظ الباسورد على الجهاز ده بس (للدخول الأوفلاين).
+    localPasswords[user.id] = password;
     // ربط حساب Auth بالمستخدم المحلي (عشان قواعد Firestore تعرف دوره).
     if (authUid != null) {
       await _linkAuthUid(authUid, user.id);
@@ -5412,6 +5648,12 @@ class ChatStore extends ChangeNotifier {
     // سجّل بصمة الجهاز اللي دخل منه — عشان الأدمن يقدر يحظر جهازه.
     found.lastDeviceId = deviceId;
     lastLoginAt = DateTime.now();
+    // احفظ الباسورد على الجهاز ده بس (للدخول الأوفلاين) —
+    // مش بيتزامن للسحابة أبداً.
+    localPasswords[found.id] = password;
+    // احفظ الباسورد على الجهاز ده بس (للدخول الأوفلاين) —
+    // مش بيتزامن للسحابة أبداً.
+    localPasswords[found.id] = password;
     if (CloudSync.enabled) {
       await _linkAuthUid(FirebaseBackend.currentUid, found.id);
       unawaited(FirebaseBackend.initMessaging(found.id));
@@ -5648,6 +5890,12 @@ class ChatStore extends ChangeNotifier {
     found.lastSeenAt = DateTime.now();
     found.lastDeviceId = deviceId;
     lastLoginAt = DateTime.now();
+    // احفظ الباسورد على الجهاز ده بس (للدخول الأوفلاين) —
+    // مش بيتزامن للسحابة أبداً.
+    localPasswords[found.id] = password;
+    // احفظ الباسورد على الجهاز ده بس (للدخول الأوفلاين) —
+    // مش بيتزامن للسحابة أبداً.
+    localPasswords[found.id] = password;
     if (CloudSync.enabled) {
       await _linkAuthUid(FirebaseBackend.currentUid, found.id);
       unawaited(FirebaseBackend.initMessaging(found.id));
@@ -5755,7 +6003,7 @@ class ChatStore extends ChangeNotifier {
     final code =
         'GRANT-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
     final grant = AdminAccessGrant(
-      id: 'g_${DateTime.now().millisecondsSinceEpoch}',
+      id: code, // معرّف المستند = الكود نفسه (عشان الاسترداد المباشر)
       code: code,
       permissions: clean,
       maxUses: maxUses,
@@ -5800,9 +6048,18 @@ class ChatStore extends ChangeNotifier {
   /// دخوله يقدر يستخدم الكود — الدخول نفسه مش محتاج دور أدمن.
   Future<String> redeemAccessGrant(String code) async {
     final clean = code.trim().toUpperCase();
-    final grant = accessGrants
+    var grant = accessGrants
         .where((g) => g.code.toUpperCase() == clean)
         .firstOrNull;
+    // مش في القايمة المحلية (مستخدم عادي — القواعد بتمنعه يعمل
+    // list على التصاريح): اقرا التصريح مباشرة بالكود من السيرفر.
+    if (grant == null) {
+      final map = await CloudSync.getAccessGrantByCode(clean);
+      if (map != null) {
+        grant = AdminAccessGrant.fromJson(map);
+        accessGrants.add(grant);
+      }
+    }
     if (grant == null) return 'invalid';
     if (grant.revoked) return 'revoked';
     if (grant.isExpired) return 'expired';
@@ -5815,6 +6072,15 @@ class ChatStore extends ChangeNotifier {
     _logActivity('دخول بتصريح مؤقت',
         currentUserId.isEmpty ? grant.code : '${grant.code} — ${me.name} (@${me.username})');
     await _saveAndNotify();
+    // سجّل الاستخدام في السحابة مباشرة (pushDiff بيرفض كتابة
+    // غير السوبر أدمن على التصاريح — القواعد بتسمح بتغيير
+    // الاستخدام بس).
+    unawaited(CloudSync.recordGrantUse(
+      grantId: grant.id,
+      usesCount: grant.usesCount,
+      lastUsedAt: grant.lastUsedAt!.toIso8601String(),
+      lastUsedBy: grant.lastUsedBy ?? '',
+    ));
     return 'ok';
   }
 
@@ -5887,7 +6153,12 @@ class ChatStore extends ChangeNotifier {
   }) async {
     final clean = code.trim().toUpperCase();
     if (!oneTimeAdminCodes.contains(clean)) {
-      return 'الكود ده غلط أو مستخدم قبل كده';
+      // مش في القايمة المحلية (مستخدم جديد — القواعد بتمنعه
+      // يعمل list على الأكواد): اقرا الكود مباشرة من السيرفر.
+      final map = await CloudSync.getAdminCode(clean);
+      if (map == null) {
+        return 'الكود ده غلط أو مستخدم قبل كده';
+      }
     }
     if (role == UserRole.superAdmin || role == UserRole.user) {
       return 'الدور لازم يكون أدمن أو مشرف';
@@ -5914,6 +6185,10 @@ class ChatStore extends ChangeNotifier {
       memberNumber: '#${1000 + users.length + 1}',
     );
     users.add(user);
+    // احفظ الباسورد على الجهاز ده بس (للدخول الأوفلاين).
+    localPasswords[user.id] = password;
+    // استهلك الكود من السيرفر مباشرة (من غير pushDiff).
+    unawaited(CloudSync.consumeAdminCode(clean));
     for (final conv in conversations) {
       if (conv.isGlobal && !conv.memberIds.contains(user.id)) {
         conv.memberIds.add(user.id);

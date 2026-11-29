@@ -2431,9 +2431,17 @@ class _GroupsTab extends StatelessWidget {
       itemCount: groups.length,
       itemBuilder: (context, index) {
         final conv = groups[index];
+        // أسماء الأعضاء (اللي ليهم حساب في القايمة) — عشان الأدمن
+        // يشوف مين في كل جروب من غير ما يدوّر في تبويب المستخدمين.
+        final memberNames = conv.memberIds.map((id) {
+          final found = store.users.where((u) => u.id == id).toList();
+          return found.isEmpty
+              ? id
+              : '${found.first.name} (@${found.first.username})';
+        }).toList();
         return _DarkCard(
           title:
-              '${conv.isGlobal ? '🌍 الشات العالمي' : '👥 ${conv.title}'} (${conv.memberIds.length} أعضاء)',
+              '${conv.isGlobal ? '\u{1F30D} الشات العالمي' : '\u{1F465} ${conv.title}'} (${conv.memberIds.length} أعضاء)',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -2441,9 +2449,43 @@ class _GroupsTab extends StatelessWidget {
                   style: TextStyle(color: _mutC(context))),
               if (conv.groupPassword != null && conv.groupPassword!.isNotEmpty)
                 const Text(
-                  '🔐 مقفولة بكلمة مرور — اللي مش فاتحها لازم يكتبها عشان يدخل',
+                  '\u{1F510} مقفولة بكلمة مرور — اللي مش فاتحها لازم يكتبها عشان يدخل',
                   style: TextStyle(color: Colors.amber),
                 ),
+              ExpansionTile(
+                title: Text('الأعضاء (${conv.memberIds.length})',
+                    style: TextStyle(color: _txtC(context))),
+                children: [
+                  for (var i = 0; i < conv.memberIds.length; i++)
+                    ListTile(
+                      dense: true,
+                      title: Text(memberNames[i],
+                          style: TextStyle(color: _txtC(context))),
+                      // إزالة عضو (أدمن بس، مش الشات العالمي،
+                      // ومش نفسك — شيل نفسك = مغادرة من شاشة الجروب).
+                      trailing: (!conv.isGlobal &&
+                              conv.memberIds[i] != store.currentUserId)
+                          ? IconButton(
+                              icon: const Icon(Icons.person_remove,
+                                  color: Colors.red),
+                              tooltip: 'إزالة العضو من الجروب',
+                              onPressed: () async {
+                                final ok = await store.removeGroupMember(
+                                    conv.id, conv.memberIds[i]);
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                        content: Text(ok
+                                            ? 'تمت إزالة العضو من الجروب ✅'
+                                            : 'مقدرتش أشيل العضو — حاول تاني')),
+                                  );
+                                }
+                              },
+                            )
+                          : null,
+                    ),
+                ],
+              ),
               const SizedBox(height: 8),
               const Text('مزايا المجموعة (تغلّب على إعداد الشخص):',
                   style: TextStyle(color: _goldLight)),
@@ -5924,8 +5966,6 @@ class _SettingsTab extends StatefulWidget {
 class _SettingsTabState extends State<_SettingsTab> {
   final _nameCtrl = TextEditingController();
   final _welcomeCtrl = TextEditingController();
-  final _oldPassCtrl = TextEditingController();
-  final _newPassCtrl = TextEditingController();
   int _color = 0xFF00796B;
 
   /// أسامي الصلاحيات بالعربي (مفاتيحها زي `Permissions`) —
@@ -5960,8 +6000,6 @@ class _SettingsTabState extends State<_SettingsTab> {
   void dispose() {
     _nameCtrl.dispose();
     _welcomeCtrl.dispose();
-    _oldPassCtrl.dispose();
-    _newPassCtrl.dispose();
     super.dispose();
   }
 
@@ -6117,52 +6155,6 @@ class _SettingsTabState extends State<_SettingsTab> {
             ],
           ),
         ),
-        if (_isSuper)
-          _DarkCard(
-            title: '🔑 تغيير كلمة سر الأدمن (الرئيسي بس)',
-            child: Column(
-              children: [
-                TextField(
-                  controller: _oldPassCtrl,
-                  obscureText: true,
-                  style: TextStyle(color: _txtC(context)),
-                  decoration: InputDecoration(
-                    labelText: 'كلمة السر الحالية',
-                    labelStyle: TextStyle(color: _mutC(context)),
-                  ),
-                ),
-                TextField(
-                  controller: _newPassCtrl,
-                  obscureText: true,
-                  style: TextStyle(color: _txtC(context)),
-                  decoration: InputDecoration(
-                    labelText: 'كلمة السر الجديدة',
-                    labelStyle: TextStyle(color: _mutC(context)),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ElevatedButton(
-                  onPressed: () async {
-                    final ok = await store.changeAdminPassword(
-                      _oldPassCtrl.text,
-                      _newPassCtrl.text,
-                    );
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                            content: Text(ok
-                                ? 'تم تغيير كلمة سر الأدمن ✅'
-                                : 'كلمة السر الحالية غلط أو قصيرة')),
-                      );
-                    }
-                  },
-                  style: ElevatedButton.styleFrom(backgroundColor: _gold),
-                  child: const Text('تغيير كلمة السر',
-                      style: TextStyle(color: Colors.black)),
-                ),
-              ],
-            ),
-          ),
         if (_isSuper)
           _DarkCard(
             title: '👑 ظهوري كأدمن رئيسي',

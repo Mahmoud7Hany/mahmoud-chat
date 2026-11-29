@@ -1862,3 +1862,57 @@ class AdminAccessGrant {
     );
   }
 }
+
+/// مدخل في دليل الجروبات العامة (v1.4.7) — اللي بيخلي أي مستخدم
+/// يقدر يكتشف الجروبات وينضم لها من غير ما يكون عضو أصلاً
+/// (قواعد الخصوصية بتمنع قراءة محادثات مش عضو فيها، فالدليل
+/// هو القايمة العامة الوحيدة: عنوان + عدد أعضاء + مقفولة ولا لأ).
+class GroupDirectoryEntry {
+  final String convId;
+  final String title;
+  final int memberCount;
+  final bool isLocked;
+  final String createdBy;
+  final String createdAt;
+
+  const GroupDirectoryEntry({
+    required this.convId,
+    required this.title,
+    this.memberCount = 0,
+    this.isLocked = false,
+    required this.createdBy,
+    required this.createdAt,
+  });
+
+  GroupDirectoryEntry copyWith(
+          {int? memberCount, bool? isLocked, String? title}) =>
+      GroupDirectoryEntry(
+        convId: convId,
+        title: title ?? this.title,
+        memberCount: memberCount ?? this.memberCount,
+        isLocked: isLocked ?? this.isLocked,
+        createdBy: createdBy,
+        createdAt: createdAt,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': convId,
+        'convId': convId,
+        'title': title,
+        'memberCount': memberCount,
+        'isLocked': isLocked,
+        'createdBy': createdBy,
+        'createdAt': createdAt,
+      };
+
+  factory GroupDirectoryEntry.fromJson(Map<String, dynamic> json) {
+    return GroupDirectoryEntry(
+      convId: json['convId'] as String? ?? json['id'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      memberCount: json['memberCount'] as int? ?? 0,
+      isLocked: json['isLocked'] as bool? ?? false,
+      createdBy: json['createdBy'] as String? ?? '',
+      createdAt: json['createdAt'] as String? ?? '',
+    );
+  }
+}

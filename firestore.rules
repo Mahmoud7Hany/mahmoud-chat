@@ -147,6 +147,24 @@ service cloud.firestore {
     }
 
     // ---------- تذاكر الدعم ----------
+    // دليل الجروبات العامة — أي مسجّل يقراه، والإنشاء لصاحب
+    // الجروب أو الطاقم، وعدد الأعضاء يتغيّر بمقدار 1 بس
+    // (انضمام/مغادرة) لأي مسجّل، والحذف للطاقم أو صاحب الجروب.
+    match /groupDirectory/{docId} {
+      allow read: if signedIn();
+      allow create: if signedIn() &&
+          (isStaff() || request.resource.data.createdBy == myUserId());
+      allow update: if signedIn() && (isStaff() ||
+          (request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['memberCount']) &&
+              ((request.resource.data.memberCount -
+                          resource.data.memberCount) == 1 ||
+                  (request.resource.data.memberCount -
+                          resource.data.memberCount) == -1)));
+      allow delete: if signedIn() && (isStaff() ||
+          resource.data.createdBy == myUserId());
+    }
+
     match /tickets/{ticketId} {
       allow read: if signedIn()
         && (resource.data.userId == myUserId() || isStaff());
@@ -270,9 +288,33 @@ service cloud.firestore {
       allow read: if signedIn();
       allow write: if isAdmin();
     }
+    // أكواد الأدمن لمرة واحدة — الكود نفسه هو السر: أي مسجّل
+    // يقدر يعمل get لكود واحد بالمعرّف، والقايمة والإنشاء
+    // للسوبر أدمن بس، والحذف للي معاه الكود (استهلاكه).
+    match /adminCodes/{code} {
+      allow get: if signedIn();
+      allow list: if isStaff();
+      allow create, update: if isSuperAdmin();
+      allow delete: if signedIn();
+    }
+
     match /accessGrants/{grantId} {
-      allow read: if isStaff();
-      allow write: if isSuperAdmin();
+      // القراءة: الطاقم بيعمل list؛ أي مسجّل يقدر يعمل get
+      // لتصريح واحد بالكود (الكود نفسه هو السر).
+      allow get: if signedIn();
+      allow list: if isStaff();
+      allow create, delete: if isSuperAdmin();
+      // التعديل: السوبر أدمن أي حاجة؛ والمستخدِم نفسه بس
+      // يسجّل استخدام (usesCount +1 مع آخر استخدام) لتصريح
+      // ساري ومش ملغي ومش مستنفد.
+      allow update: if isSuperAdmin() || (signedIn() &&
+          !resource.data.revoked &&
+          request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['usesCount', 'lastUsedAt', 'lastUsedBy']) &&
+          request.resource.data.usesCount ==
+              resource.data.usesCount + 1 &&
+          (resource.data.maxUses == 0 ||
+              resource.data.usesCount < resource.data.maxUses));
     }
 
     // ---------- نقاط المستخدمين ----------

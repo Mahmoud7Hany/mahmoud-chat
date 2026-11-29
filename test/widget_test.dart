@@ -2,6 +2,8 @@
 // - الكلمات المحظورة والسبام والصلاحيات والحظر والأرشيف والمستويات.
 // - قاعدة الـ AI الصارمة: أي طلب فك حظر/شارة/ميزة/دور لازم يتحوّل للأدمن.
 // - التحديث الفوري: المخزن يعمل notifyListeners عند تغيير إعداد.
+import 'dart:convert';
+
 import 'package:chat_app/core/constants.dart';
 import 'package:chat_app/data/chat_store.dart';
 import 'package:chat_app/data/cloud_sync.dart';
@@ -1544,21 +1546,21 @@ void main() {
       expect(store.notificationPermissionAsked, isTrue);
     });
 
-    testWidgets('سويتش الدعوة الإجباري في صفحة دخول الأدمن',
+    testWidgets('دخول اللوحة للطاقم مباشر من غير كلمة سر (v1.4.7)',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
           await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
-      expect(store.inviteRequired, isTrue);
       await tester.pumpWidget(
           MaterialApp(home: AdminLoginScreen(store: store)));
       await tester.pumpAndSettle();
-      expect(find.textContaining('كود الدعوة إجباري'), findsOneWidget);
-      await tester.tap(find.textContaining('كود الدعوة إجباري'));
-      await tester.pumpAndSettle();
-      expect(store.inviteRequired, isFalse);
+      // اللوحة نفسها ظهرت مباشرة (الداشبورد) — من غير حقل
+      // كلمة سر ومن غير أي إشارة لكلمة ثابتة.
+      expect(find.textContaining('المستخدمون'), findsWidgets);
+      expect(find.textContaining('كلمة سر الأدمن'), findsNothing);
+      expect(find.textContaining('1234'), findsNothing);
     });
 
     testWidgets('شاشة نقاطي بتعرض الرصيد والمكافآت', (tester) async {
@@ -2545,6 +2547,180 @@ void main() {
       expect(merged.length, 1);
       // والـ fromJson المتسامح بيحوّله لكائن سليم (مع id فاضي).
       expect(ChatUser.fromJson(merged.first).name, 'Sara Test');
+    });
+  });
+
+  group('الجروبات + إصلاح الدمج (v1.4.7)', () {
+    test('GroupDirectoryEntry: تحويل JSON متسامح ذهاب ورجوع', () {
+      final e = GroupDirectoryEntry.fromJson({'convId': 'c_9'});
+      expect(e.convId, 'c_9');
+      expect(e.title, '');
+      expect(e.memberCount, 0);
+      expect(e.isLocked, false);
+      final back = GroupDirectoryEntry.fromJson(e.toJson());
+      expect(back.convId, 'c_9');
+      expect(back.toJson()['id'], 'c_9'); // معرّف المستند = convId
+    });
+
+    test('mergeEntityLists: كيان اتمسح من السحابة ميرجعش تاني', () {
+      final base = [
+        {'id': 'a', 'name': 'A'},
+        {'id': 'b', 'name': 'B'},
+      ];
+      final local = [
+        {'id': 'a', 'name': 'A'},
+        {'id': 'b', 'name': 'B'},
+        {'id': 'c', 'name': 'C'}, // جديد محلي لسه ما اترفعش
+      ];
+      final remote = [
+        {'id': 'a', 'name': 'A'},
+      ]; // 'b' اتمسح من جهاز تاني
+      final out = ChatStore.mergeEntityLists(base, local, remote);
+      final ids = out.map((e) => (e as Map)['id']).toList();
+      expect(ids, contains('a'));
+      expect(ids, isNot(contains('b'))); // ممسوح — ميرجعش
+      expect(ids, contains('c')); // جديد محلي — يفضل
+    });
+
+    test('mergeEntityLists: تعديل محلي يفضل على نسخة السحابة', () {
+      final base = [
+        {'id': 'a', 'name': 'A'},
+      ];
+      final local = [
+        {'id': 'a', 'name': 'A-new'},
+      ];
+      final remote = [
+        {'id': 'a', 'name': 'A'},
+      ];
+      final out = ChatStore.mergeEntityLists(base, local, remote);
+      expect((out.first as Map)['name'], 'A-new');
+    });
+
+    test('createGroup بيضيف مدخل في دليل الجروبات', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore(demoSeed: true);
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      final conv = await store.createGroup('جروب الاختبار', []);
+      expect(conv, isNotNull);
+      final entry =
+          store.groupDirectory.where((e) => e.convId == conv!.id).firstOrNull;
+      expect(entry, isNotNull);
+      expect(entry!.title, 'جروب الاختبار');
+      expect(entry.memberCount, 1); // المنشئ بس
+      expect(entry.isLocked, false);
+      expect(entry.createdBy, store.currentUserId);
+    });
+
+    test('setGroupPassword بيزامن حالة القفل مع الدليل', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore(demoSeed: true);
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      final conv = await store.createGroup('جروب مقفول', []);
+      expect(conv, isNotNull);
+      await store.setGroupPassword(conv!.id, 'secret123');
+      final entry =
+          store.groupDirectory.where((e) => e.convId == conv.id).firstOrNull;
+      expect(entry, isNotNull);
+      expect(entry!.isLocked, true);
+      await store.setGroupPassword(conv.id, '');
+      expect(
+          store.groupDirectory
+              .where((e) => e.convId == conv.id)
+              .firstOrNull!
+              .isLocked,
+          false);
+    });
+
+    test('joinGroup: عضو أصلاً بيرجع alreadyMember من غير شبكة', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore(demoSeed: true);
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      final conv = await store.createGroup('جروب الأعضاء', []);
+      expect(conv, isNotNull);
+      final result = await store.joinGroup(conv!.id, '');
+      expect(result, JoinGroupResult.alreadyMember);
+    });
+
+    test('leaveGroup: بيرفض الشات العالمي والشات الخاص', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore(demoSeed: true);
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      expect(await store.leaveGroup('c_global'), false);
+      // شات خاص من بيانات العرض (أول محادثة مش جروب).
+      final dm = store.conversations.where((c) => !c.isGroup).firstOrNull;
+      if (dm != null) {
+        expect(await store.leaveGroup(dm.id), false);
+      }
+    });
+  });
+
+
+  group('الأمان والتشغيل (v1.4.7)', () {
+    test('boot() بيخلص من غير ما يعلّق وبيقفل التحميل', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore(demoSeed: true);
+      expect(store.isLoading, isTrue);
+      await store.boot();
+      expect(store.isLoading, isFalse);
+    });
+
+    test('الباسوردات مش بتتحفظ في النسخة المحلية ولا الاحتياطية', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore(demoSeed: true);
+      await store.load();
+      expect(
+          await store.login(username: 'ahmed', password: '123456'), 'ok');
+      final json =
+          jsonDecode(store.exportBackupJson()) as Map<String, dynamic>;
+      final usersJson = json['users'] as List;
+      final ahmedJson = usersJson
+          .firstWhere((u) => (u as Map)['username'] == 'ahmed') as Map;
+      expect(ahmedJson['password'], '');
+      // والنسخة المحلية نفسها (اللي بتروح localStorage) برضه فاضية.
+      final prefs = await SharedPreferences.getInstance();
+      final saved = jsonDecode(
+          prefs.getString(AppConstants.storageKey)!) as Map<String, dynamic>;
+      final savedUsers = saved['users'] as List;
+      final savedAhmed = savedUsers
+          .firstWhere((u) => (u as Map)['username'] == 'ahmed') as Map;
+      expect(savedAhmed['password'], '');
+      // بس الدخول الأوفلاين لسه شغال من نسخة الجهاز.
+      expect(store.localPasswords['ahmed'], '123456');
+    });
+
+    test('changeAccountPassword بيتحقق من القديمة وبيحدّث الجديدة',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore(demoSeed: true);
+      await store.load();
+      expect(
+          await store.login(username: 'ahmed', password: '123456'), 'ok');
+      expect(await store.changeAccountPassword('غلط', '654321'), isFalse);
+      expect(await store.changeAccountPassword('123456', '654321'), isTrue);
+      expect(store.me.password, '654321');
+      expect(store.localPasswords['ahmed'], '654321');
+    });
+
+    test('removeGroupMember بيرفض العالمي والغير عضو ونفسه', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore(demoSeed: true);
+      await store.load();
+      expect(
+          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+      expect(await store.removeGroupMember('c_global', 'ahmed'), isFalse);
+      final group = await store.createGroup('جروب الإزالة', ['ahmed']);
+      expect(group, isNotNull);
+      expect(await store.removeGroupMember(group!.id, 'sara'), isFalse);
+      expect(await store.removeGroupMember(group.id, store.currentUserId),
+          isFalse);
     });
   });
 

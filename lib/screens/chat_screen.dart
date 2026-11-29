@@ -746,6 +746,30 @@ class _ChatScreenState extends State<ChatScreen> {
                         await store.deleteConversation(conv.id);
                         if (context.mounted) Navigator.of(context).pop();
                       }
+                    case 'leave':
+                      final leaveOk = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('مغادرة المجموعة؟'),
+                          content: Text(
+                              'هتخرج من "${conv.title}" ومش هتشوف رسايلها تاني — تقدر ترجع تنضم من قايمة الجروبات.'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.of(ctx).pop(false),
+                              child: const Text('إلغاء'),
+                            ),
+                            TextButton(
+                              onPressed: () => Navigator.of(ctx).pop(true),
+                              child: const Text('مغادرة',
+                                  style: TextStyle(color: Colors.red)),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (leaveOk == true && mounted) {
+                        await store.leaveGroup(conv.id);
+                        if (context.mounted) Navigator.of(context).pop();
+                      }
                   }
                 },
                 itemBuilder: (ctx) => [
@@ -768,6 +792,12 @@ class _ChatScreenState extends State<ChatScreen> {
                   ),
                   // الشات العالمي محمي من الحذف (مفيش طريقة ترجّعه)،
                   // فعنصر الحذف مخفي لما المحادثة دي هي العالمي.
+                  if (conv.isGroup && !conv.isGlobal)
+                    const PopupMenuItem(
+                      value: 'leave',
+                      child: Text('🚪 مغادرة المجموعة',
+                          style: TextStyle(color: Colors.red)),
+                    ),
                   if (!conv.isGlobal)
                     const PopupMenuItem(
                       value: 'delete',

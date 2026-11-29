@@ -43,7 +43,7 @@ List<ChatUser> demoUsers() {
       isOnline: true,
       lastSeenAt: DateTime.now(),
       username: 'mahmoud', // حساب الأدمن الرئيسي (منفصل ولا يمكن حذفه)
-      password: 'admin123', // دخول الأدمن بكلمة سر لوحة التحكم 1234 كمان
+      password: 'admin123', // دخول حساب المالك
       bio: 'صاحب التطبيق 👋',
       joinedAt: DateTime(2026, 1, 1),
       memberNumber: '#1001',

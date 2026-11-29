@@ -10,10 +10,10 @@
 //    بيعيد القراءة ويدمج (three-way merge على أساس آخر نسخة متزامنة)
 //    فالتعديل المحلي اللي لسه ما اترفعش مش بيضيع.
 // مفاتيح بتفضل محلية بس وعمرها ما تطلع السحابة:
-//  - الباسوردات (accountPassword / adminPassword) — عند Firebase Auth.
+//  - الباسوردات (localPasswords) — على الجهاز ده بس، وعند Firebase Auth.
 //  - الجلسة والجهاز (currentUserId / sessionUserId / deviceId / ...).
-//  - أكواد الأدمن لمرة واحدة — بتروح مستند settings/admin المقفول
-//    (مش settings/app المقروء للكل).
+//  - أكواد الأدمن لمرة واحدة — بتروح مجموعة adminCodes
+//    (الكود نفسه هو السر؛ القايمة للطاقم بس).
 import 'dart:async';
 import 'dart:convert';
 
@@ -31,8 +31,7 @@ class CloudSync {
 
   // ---------- مفاتيح محلية فقط (مش بتتزامن) ----------
   static const Set<String> localOnlyKeys = {
-    'accountPassword', // باسوردات نص عادي — عند Auth بس
-    'adminPassword', // باسورد لوحة الأدمن — بوابة محلية
+    'localPasswords', // باسوردات الجهاز ده بس (أوفلاين)
     'currentUserId',
     'sessionUserId',
     'lastLoginAt',
@@ -76,6 +75,8 @@ class CloudSync {
     'pointsLog': 'pointsLog',
     'deviceBans': 'deviceBans',
     'accessGrants': 'accessGrants',
+    'groupDirectory': 'groupDirectory',
+    'adminCodes': 'adminCodes',
   };
 
   // ---------- مفاتيح الإعدادات المفردة ← مستند settings/app ----------
@@ -137,7 +138,6 @@ class CloudSync {
 
   static const String _settingsCollection = 'settings';
   static const String _settingsDoc = 'app';
-  static const String _adminSettingsDoc = 'admin';
 
   static final List<StreamSubscription> _subscriptions = [];
   static Timer? _debounceTimer;
@@ -326,23 +326,6 @@ class CloudSync {
           data.addAll(_sanitizeMap(settingsSnap.data()!));
         }
       } catch (_) {}
-      // أكواد الأدمن لمرة واحدة (مستند مقفول للطاقم بس).
-      DocumentSnapshot<Map<String, dynamic>>? adminSnap;
-      try {
-        adminSnap = await db
-            .collection(_settingsCollection)
-            .doc(_adminSettingsDoc)
-            .get();
-      } catch (_) {
-        adminSnap = null;
-      }
-      if (adminSnap != null && adminSnap.exists) {
-        final adminData = adminSnap.data()!;
-        if (adminData.containsKey('oneTimeAdminCodes')) {
-          data['oneTimeAdminCodes'] = adminData['oneTimeAdminCodes'];
-        }
-      }
-
       // مشروع فاضي = مفيش مستخدمين أصلاً.
       final users = data['users'] as List?;
       if (users == null || users.isEmpty) return null;
@@ -419,6 +402,9 @@ class CloudSync {
         case 'banRecords':
         case 'chatRequests':
           return writerIsStaff;
+        case 'groupDirectory':
+          return writerIsStaff ||
+              (oldEntity as Map?)?['createdBy'] == writerUserId;
         case 'statuses':
           return (oldEntity as Map?)?['userId'] == writerUserId;
         case 'pairBlocks':
@@ -492,6 +478,22 @@ class CloudSync {
         return writerIsStaff;
       case 'accessGrants':
         return writerIsSuperAdmin;
+      case 'groupDirectory':
+        if (isNew) {
+          return writerIsStaff ||
+              (newEntity as Map?)?['createdBy'] == writerUserId;
+        }
+        if (writerIsStaff) return true;
+        // أي مسجّل يقدر يغيّر عدد الأعضاء بس، بمقدار 1
+        // (انضمام/مغادرة) — أي تغيير تاني في المدخل مرفوض.
+        final oldMap = Map<String, dynamic>.from(oldEntity as Map? ?? {});
+        final newMap = Map<String, dynamic>.from(newEntity as Map? ?? {});
+        final oldCount = oldMap.remove('memberCount');
+        final newCount = newMap.remove('memberCount');
+        if (jsonEncode(oldMap) != jsonEncode(newMap)) return false;
+        final o = oldCount is int ? oldCount : 0;
+        final n = newCount is int ? newCount : 0;
+        return (n - o).abs() == 1;
       default:
         return writerIsAdmin;
     }
@@ -595,17 +597,6 @@ class CloudSync {
         );
       }
 
-      // أكواد الأدمن لمرة واحدة — مستند مقفول منفصل.
-      final oldCodes = oldJson?['oneTimeAdminCodes'];
-      final newCodes = newJson['oneTimeAdminCodes'];
-      if (writerIsAdmin &&
-          jsonEncode(oldCodes) != jsonEncode(newCodes)) {
-        await settingsWriter.set(
-          db.collection(_settingsCollection).doc(_adminSettingsDoc),
-          {'oneTimeAdminCodes': newCodes},
-          merge: true,
-        );
-      }
 
       try {
         await settingsWriter.flush();
@@ -767,6 +758,98 @@ class CloudSync {
       return map;
     } catch (_) {
       return null;
+    }
+  }
+
+  /// مغادرة محادثة مباشرة (arrayRemove) — من غير ما تمر على pushDiff.
+  /// بترجع true لو اتنفذت، false لو اترفضت (قواعد/شبكة).
+  static Future<bool> leaveConversation({
+    required String convId,
+    required String userId,
+  }) async {
+    if (!enabled) return false;
+    try {
+      await FirebaseBackend.updateDoc('conversations', convId, {
+        'memberIds': FieldValue.arrayRemove([userId]),
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// قراءة تصريح واحد بالكود مباشرة (من غير list) — للمستخدم
+  /// العادي اللي القواعد بتمنعه يعمل list على accessGrants.
+  /// الكود نفسه هو السر: لازم تعرفه عشان تطلبه.
+  static Future<Map<String, dynamic>?> getAccessGrantByCode(
+      String code) async {
+    if (!enabled) return null;
+    try {
+      final doc = await FirebaseBackend.firestore
+          .collection('accessGrants')
+          .doc(code.trim().toUpperCase())
+          .get();
+      if (!doc.exists) return null;
+      final map = _sanitizeMap(doc.data()!);
+      map['id'] = doc.id;
+      return map;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// تسجيل استخدام تصريح مباشرة (usesCount +1) — من غير pushDiff
+  /// (اللي بيرفض كتابة غير السوبر أدمن على accessGrants).
+  /// القواعد بتسمح بيها بس لو التغيير هو الاستخدام وبس.
+  static Future<bool> recordGrantUse({
+    required String grantId,
+    required int usesCount,
+    required String lastUsedAt,
+    required String lastUsedBy,
+  }) async {
+    if (!enabled) return false;
+    try {
+      await FirebaseBackend.updateDoc('accessGrants', grantId, {
+        'usesCount': usesCount,
+        'lastUsedAt': lastUsedAt,
+        'lastUsedBy': lastUsedBy,
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// قراءة كود أدمن لمرة واحدة مباشرة بالكود (من غير list) —
+  /// للمستخدم الجديد اللي القواعد بتمنعه يعمل list على adminCodes.
+  static Future<Map<String, dynamic>?> getAdminCode(String code) async {
+    if (!enabled) return null;
+    try {
+      final doc = await FirebaseBackend.firestore
+          .collection('adminCodes')
+          .doc(code.trim().toUpperCase())
+          .get();
+      if (!doc.exists) return null;
+      final map = _sanitizeMap(doc.data()!);
+      map['id'] = doc.id;
+      return map;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// استهلاك كود أدمن (حذف مباشر) — بعد إنشاء الحساب بيه.
+  /// القواعد بتسمح بالحذف للي معاه الكود (الكود نفسه هو السر).
+  static Future<bool> consumeAdminCode(String code) async {
+    if (!enabled) return false;
+    try {
+      await FirebaseBackend.firestore
+          .collection('adminCodes')
+          .doc(code.trim().toUpperCase())
+          .delete();
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

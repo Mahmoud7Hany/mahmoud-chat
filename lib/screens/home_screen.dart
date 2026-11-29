@@ -14,6 +14,7 @@ import '../widgets/app_logo.dart';
 import '../widgets/user_avatar.dart';
 import 'admin_login_screen.dart';
 import 'chat_screen.dart';
+import 'groups_directory_screen.dart';
 import 'new_chat_screen.dart';
 import 'notifications_screen.dart';
 import 'profile_screen.dart';
@@ -444,6 +445,26 @@ class _HomeScreenState extends State<HomeScreen> {
         SliverToBoxAdapter(
           child: Column(
             children: [
+              if (groupsOnly)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                GroupsDirectoryScreen(store: store),
+                          ),
+                        );
+                        if (mounted) setState(() {});
+                      },
+                      icon: const Icon(Icons.explore),
+                      label: const Text('اكتشف جروبات 👥'),
+                    ),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
                 child: Row(

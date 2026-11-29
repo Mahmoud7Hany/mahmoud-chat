@@ -11,7 +11,7 @@ class AppConstants {
   static const String storageKey = 'chat_app_data_v1';
 
   /// كلمة سر لوحة التحكم الافتراضية — قابلة للتغيير من داخل لوحة التحكم.
-  static const String defaultAdminPassword = '1234';
+
 
   /// معرّف المستخدم الحالي (صاحب الجهاز — محمود، الأدمن الرئيسي).
   static const String meId = 'me';

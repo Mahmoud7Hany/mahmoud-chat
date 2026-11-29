@@ -70,9 +70,13 @@ class FirebaseBackend {
   /// مفيش إعدادات) التطبيق بيكمّل محلي عادي من الكاش.
   static Future<void> init() async {
     try {
-      await Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
-      );
+      // إعادة التهيئة (زرار «إعادة المحاولة») مبتعملش initializeApp
+      // تاني — التطبيق أصلاً متهيأ، وبنكمّل على طول.
+      if (Firebase.apps.isEmpty) {
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        );
+      }
       // الكاش الأوفلاين: Firestore بيحتفظ بنسخة محلية فالتطبيق يفتح
       // ويشتغل حتى من غير نت، ويزامن لوحده لما النت يرجع.
       firestore.settings = const Settings(persistenceEnabled: true);
@@ -83,7 +87,11 @@ class FirebaseBackend {
       // (مفيش نت أو المزوّد مقفول) التطبيق بيكمّل محلي من الكاش.
       try {
         if (auth.currentUser == null) {
-          await auth.signInAnonymously();
+          // مهلة للدخول المجهول: لو الشبكة معلّقة، التطبيق
+          // بيكمّل محلي من غير ما يستنى.
+          await auth.signInAnonymously().timeout(
+                const Duration(seconds: 10),
+              );
         }
       } catch (_) {
         // الدخول المجهول فشل — التطبيق بيكمّل محلي من الكاش.

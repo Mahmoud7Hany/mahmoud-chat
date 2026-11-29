@@ -68,6 +68,32 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
           padding: const EdgeInsets.all(24),
           child: Column(
             children: [
+              // بانر لو التشغيل فشل (نت بطيء/مقطوع): التطبيق شغال
+              // من النسخة المحفوظة، مع زرار إعادة محاولة.
+              if (store.bootError != null)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.shade50,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.orange.shade200),
+                  ),
+                  child: Column(
+                    children: [
+                      const Text(
+                        '⚠️ الاتصال بالسيرفر بطيء أو مقطوع — التطبيق شغال من النسخة المحفوظة',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () => store.boot(),
+                        child: const Text('إعادة المحاولة 🔄'),
+                      ),
+                    ],
+                  ),
+                ),
               // شاشة بداية متحركة مع اللوجو و3 شرائح تعريفية.
               SizedBox(
                 height: 250,
