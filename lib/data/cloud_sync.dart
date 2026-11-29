@@ -684,6 +684,85 @@ class CloudSync {
   /// بدء الاستماع على كل المجموعات: أي تغيير من أي جهاز بينادي
   /// onRemoteChange (بعد debounce قصير عشان التغييرات المتتالية).
   /// بترجع الاشتراكات — لازم stopListeners() عند إغلاق المخزن.
+  /// انضمام مباشر لمحادثة (arrayUnion على memberIds) — من غير
+  /// الـ set الكامل اللي الـ diff بيعمله: الـ set على مستند
+  /// موجود بيتقيّم كـ update، والقواعد بتمنع الـ update لغير
+  /// العضو، فالانضمام لازم يبقى تحديث بيضيف نفسي بس.
+  /// للجروب المقفول لازم محاولة انضمام (attempt) بكلمة المرور
+  /// الصح — القواعد بتتحقق منها قبل ما تسمح.
+  /// بيرجع خريطة المحادثة الكاملة (مع رسايلها) من السحابة
+  /// لو نجح، أو null لو اترفض.
+  static Future<Map<String, dynamic>?> joinConversation({
+    required String convId,
+    required String userId,
+    String? passwordAttempt,
+  }) async {
+    if (!enabled) return null;
+    final uid = FirebaseBackend.currentUid ?? '';
+    final attempt = (passwordAttempt ?? '').trim();
+    var attemptWritten = false;
+    try {
+      if (attempt.isNotEmpty && uid.isNotEmpty) {
+        await FirebaseBackend.firestore
+            .collection('conversations')
+            .doc(convId)
+            .collection('joinAttempts')
+            .doc(uid)
+            .set({
+          'userId': userId,
+          'passwordAttempt': attempt,
+          'createdAt': DateTime.now().toIso8601String(),
+        });
+        attemptWritten = true;
+      }
+      await FirebaseBackend.updateDoc('conversations', convId, {
+        'memberIds': FieldValue.arrayUnion([userId]),
+      });
+    } catch (_) {
+      if (attemptWritten) {
+        try {
+          await FirebaseBackend.firestore
+              .collection('conversations')
+              .doc(convId)
+              .collection('joinAttempts')
+              .doc(uid)
+              .delete();
+        } catch (_) {}
+      }
+      return null;
+    }
+    if (attemptWritten) {
+      try {
+        await FirebaseBackend.firestore
+            .collection('conversations')
+            .doc(convId)
+            .collection('joinAttempts')
+            .doc(uid)
+            .delete();
+      } catch (_) {}
+    }
+    // اقرا المحادثة بعد الانضمام (بقيت عضو فمسموح).
+    try {
+      final doc = await FirebaseBackend.firestore
+          .collection('conversations')
+          .doc(convId)
+          .get();
+      if (!doc.exists) return null;
+      final map = _sanitizeMap(doc.data()!);
+      map['id'] = doc.id;
+      final msgsSnap = await FirebaseBackend.firestore
+          .collection('conversations')
+          .doc(convId)
+          .collection('messages')
+          .get();
+      map['messages'] =
+          msgsSnap.docs.map((d) => _sanitizeMap(d.data())).toList();
+      return map;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static void startListeners(
     void Function() onRemoteChange, [
     List<String> conversationIds = const [],

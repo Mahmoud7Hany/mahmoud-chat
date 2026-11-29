@@ -570,6 +570,15 @@ class ChatStore extends ChangeNotifier {
       // بتتطبق على الحالة المحلية.
       if (preLoginData != null) {
         _applyPreLoginData(preLoginData);
+        // الأساس للـ diff: البيانات العامة اللي اتقريت قبل
+        // الدخول بقت معروفة للجهاز — من غيرها الـ push بعد
+        // التسجيل هيحاول ينشئ كل المستخدمين من الأول، والـ set
+        // على مستند موجود (زي محمود) هيترفض كـ update ويبوّظ
+        // الباتش كله (فالمستخدم الجديد ميوصلش للسحابة أبداً).
+        _lastCloudJson = {
+          ...?_lastCloudJson,
+          ..._stripLocalKeys(preLoginData),
+        };
       }
       // ارفع الحالة المحلية للسحابة (أول مزامنة / بذرة) — بس لما
       // يكون فيه مستخدم حقيقي (مش مجهول): البذرة المجهولة
@@ -5291,6 +5300,17 @@ class ChatStore extends ChangeNotifier {
         conv.memberIds.add(user.id);
       }
     }
+    // انضمام مباشر للشات العالمي في السحابة (arrayUnion) —
+    // الـ diff العادي مينفعش هنا: المحادثة موجودة أصلاً والـ set
+    // الكامل هيترفض كـ update من غير عضو. ولو نجح، حدّث
+    // الأساس بنسخة السحابة عشان الـ push ميحاولش ينشئها.
+    if (CloudSync.enabled) {
+      final joined = await CloudSync.joinConversation(
+        convId: 'c_global',
+        userId: user.id,
+      );
+      if (joined != null) _noteJoinedConversation(joined);
+    }
     if (code != null) {
       code.usesCount++;
       code.usedBy = user.name;
@@ -5535,6 +5555,42 @@ class ChatStore extends ChangeNotifier {
     // الـ snapshot (٢٤ مجموعة) بطيء، ولو الدخول استناه
     // الواجهة بتفضل معلّقة على شاشة الدخول.
     unawaited(_onRemoteChange());
+    // تأمين عضوية الشات العالمي (بيصلّح مستخدمين اتسجّلوا
+    // على 1.4.3 وموصلوش لعضوية الشات في السحابة).
+    await _ensureGlobalMembership();
+  }
+
+  /// سجّل محادثة انضممت ليها مباشرة في أساس الـ diff —
+  /// عشان الـ push الجاي ميرجعش يحاول ينشئها من الأول.
+  void _noteJoinedConversation(Map<String, dynamic> joined) {
+    _lastCloudJson ??= {};
+    final convs =
+        ((_lastCloudJson!['conversations'] as List?) ?? []).toList();
+    convs.removeWhere((e) => (e as Map?)?['id'] == joined['id']);
+    convs.add(joined);
+    _lastCloudJson!['conversations'] = convs;
+  }
+
+  /// لو المستخدم الحالي مش عضو في الشات العالمي (محلياً)،
+  /// انضم مباشرة (arrayUnion) — عشان رسايله تتقبل في السحابة.
+  /// لا-أوب عادي لو هو عضو أصلاً (مفيش أي كتابة).
+  Future<void> _ensureGlobalMembership() async {
+    if (!CloudSync.enabled || currentUserId.isEmpty) return;
+    final global =
+        conversations.where((c) => c.isGlobal).firstOrNull;
+    if (global == null ||
+        global.memberIds.contains(currentUserId)) {
+      return;
+    }
+    final joined = await CloudSync.joinConversation(
+      convId: global.id,
+      userId: currentUserId,
+    );
+    if (joined == null) return;
+    global.memberIds.add(currentUserId);
+    _noteJoinedConversation(joined);
+    await _saveLocal();
+    notifyListeners();
   }
 
   /// دخول الأدمن من نفس شاشة الدخول — بحساب مسجّل مسبقاً فقط:

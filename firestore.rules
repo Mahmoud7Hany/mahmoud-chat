@@ -93,6 +93,25 @@ service cloud.firestore {
       return newIds.difference(oldIds).hasOnly([myUserId()])
           && oldIds.difference(newIds).hasOnly([myUserId()]);
     }
+    // الانضمام: تحديث بيضيف نفسي بس لـ memberIds، من غير أي
+    // تغيير تاني في المستند — ده الطريق الوحيد لغير العضو
+    // إنه ينضم (الـ set الكامل على مستند موجود بيتقيّم
+    // كـ update وبيترفض لغير العضو).
+    function joinOnlySelf() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let oldIds = resource.data.memberIds.toSet();
+      let newIds = request.resource.data.memberIds.toSet();
+      return changed.hasOnly(['memberIds'])
+          && newIds.difference(oldIds).hasOnly([myUserId()])
+          && oldIds.difference(newIds).isEmpty();
+    }
+    // الانضمام مسموح للجروب المفتوح (من غير كلمة مرور)،
+    // وللمقفول بس لو فيه محاولة انضمام صحيحة مني (المحاولة
+    // بتتكتب في joinAttempts وبتتمسح بعد الانضمام).
+    function joinAllowed(convId) {
+      return resource.data.groupPassword == null
+          || get(/databases/$(database)/documents/conversations/$(convId)/joinAttempts/$(myUid())).data.passwordAttempt == resource.data.groupPassword;
+    }
     function parentConv(convId) {
       return get(/databases/$(database)/documents/conversations/$(convId)).data;
     }
@@ -101,7 +120,8 @@ service cloud.firestore {
       allow create: if signedIn() && (isStaff()
           || request.resource.data.memberIds.hasAny([myUserId()]));
       allow update: if signedIn() && (isStaff()
-          || (convVisible(resource.data) && memberIdsSelfOnly()));
+          || (convVisible(resource.data) && memberIdsSelfOnly())
+          || (joinOnlySelf() && joinAllowed(convId)));
       allow delete: if isAdmin();
       // الرسائل: مستند لكل رسالة — القراءة لأعضاء المحادثة بس،
       // والإنشاء لعضو بيبعت باسمه هو (أو الطاقم)، والتعديل/
@@ -115,6 +135,14 @@ service cloud.firestore {
                 && request.resource.data.senderId == myUserId()));
         allow update, delete: if isStaff()
           || resource.data.senderId == myUserId();
+      }
+      // محاولات الانضمام للجروب المقفول: إنشاء/قراءة/حذف
+      // لصاحب المحاولة (الـ uid هو معرّف المستند) أو الطاقم.
+      match /joinAttempts/{attemptId} {
+        allow create: if signedIn() && myUid() == attemptId;
+        allow read, delete: if signedIn()
+            && (myUid() == attemptId || isStaff());
+        allow update: if false;
       }
     }
 
