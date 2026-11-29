@@ -504,7 +504,7 @@ class ChatStore extends ChangeNotifier {
     }
     Map<String, dynamic>? cloudData;
     var skipCloudPush = false;
-    Map<String, dynamic>? preLoginSettings;
+    Map<String, dynamic>? preLoginData;
     if (CloudSync.enabled) {
       // الجلسة المحفوظة (من الكاش) بتحدد هوية القارئ: التحميل
       // السحابي الكامل بيحصل للمستخدم الحالي بس، وبحساب دوره
@@ -529,7 +529,7 @@ class ChatStore extends ChangeNotifier {
           isStaff: cachedIsStaff,
         );
       } else {
-        preLoginSettings = await CloudSync.loadSettingsOnly();
+        preLoginData = await CloudSync.loadPublicPreLogin();
       }
     }
     if (cloudData != null) {
@@ -565,10 +565,11 @@ class ChatStore extends ChangeNotifier {
           }
         }
       }
-      // إعدادات عامة اتقريت من السحابة من غير جلسة (بوابة
-      // الدعوات/الصيانة/الاسم) — بتتطبق على الحالة المحلية.
-      if (preLoginSettings != null) {
-        _applyPreLoginSettings(preLoginSettings);
+      // بيانات عامة اتقريت من السحابة من غير جلسة (المستخدمون
+      // عشان الدخول يلاقي الاسم + أكواد الدعوة + الإعدادات) —
+      // بتتطبق على الحالة المحلية.
+      if (preLoginData != null) {
+        _applyPreLoginData(preLoginData);
       }
       // ارفع الحالة المحلية للسحابة (أول مزامنة / بذرة) — بس لما
       // يكون فيه مستخدم حقيقي (مش مجهول): البذرة المجهولة
@@ -965,6 +966,29 @@ class ChatStore extends ChangeNotifier {
         staff,
       ),
     );
+  }
+
+  /// بيانات عامة اتقريت من السحابة قبل الدخول (من غير جلسة):
+  /// قائمة المستخدمين (بتندمج مع الكاش المحلي مع حفظ الباسوردات
+  /// المحلية) + أكواد الدعوة + الإعدادات العامة — من غير ما
+  /// تمس المحادثات أو أي قوائم تانية.
+  void _applyPreLoginData(Map<String, dynamic> data) {
+    final cloudUsers = data['users'];
+    if (cloudUsers is List && cloudUsers.isNotEmpty) {
+      final localJson = users.map((u) => u.toJson()).toList();
+      final cloudJson = cloudUsers
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      final merged = CloudSync.mergePublicUsers(localJson, cloudJson);
+      users = merged.map((e) => ChatUser.fromJson(e)).toList();
+    }
+    final cloudCodes = data['inviteCodes'];
+    if (cloudCodes is List) {
+      inviteCodes = cloudCodes
+          .map((e) => InviteCode.fromJson(e as Map<String, dynamic>))
+          .toList();
+    }
+    _applyPreLoginSettings(data);
   }
 
   /// إعدادات عامة اتقريت من السحابة قبل الدخول (من غير جلسة) —

@@ -159,19 +159,59 @@ class CloudSync {
     return false;
   }
 
-  /// قراءة الإعدادات العامة بس — للجهاز اللي لسه من غير جلسة
-  /// (عشان بوابة الدعوات ووضع الصيانة يظهروا صح قبل الدخول)،
-  /// من غير ما يقرا أي محادثات أو مستخدمين.
-  static Future<Map<String, dynamic>> loadSettingsOnly() async {
+  /// التحميل العام قبل الدخول — للجهاز اللي لسه من غير جلسة:
+  /// قائمة المستخدمين (عشان الدخول يلاقي الاسم أصلاً) + أكواد
+  /// الدعوة (عشان بوابة الدعوات تتحقق) + الإعدادات العامة.
+  /// دي بيانات عامة بالتصميم (مجموعة users مسموح قراءتها لأي
+  /// مسجّل في القواعد، وشاشة المستخدمين بتعرض الكل) — أما
+  /// المحادثات والرسايل فلسه مبتتحملش من غير جلسة أبداً.
+  /// المفتاح بيتحط في الخريطة بس لو القراءة نجحت، عشان الفشل
+  /// (أوفلاين) يسيب القائمة المحلية زي ما هي.
+  static Future<Map<String, dynamic>> loadPublicPreLogin() async {
     if (!enabled) return {};
+    final out = <String, dynamic>{};
+    try {
+      final usersSnap =
+          await FirebaseBackend.firestore.collection('users').get();
+      final usersList =
+          usersSnap.docs.map((d) => _sanitizeMap(d.data())).toList();
+      if (usersList.isNotEmpty) out['users'] = usersList;
+    } catch (_) {}
+    try {
+      final codesSnap = await FirebaseBackend.firestore
+          .collection('inviteCodes')
+          .get();
+      out['inviteCodes'] =
+          codesSnap.docs.map((d) => _sanitizeMap(d.data())).toList();
+    } catch (_) {}
     try {
       final snap = await FirebaseBackend.firestore
           .collection(_settingsCollection)
           .doc(_settingsDoc)
           .get();
-      if (snap.exists) return _sanitizeMap(snap.data()!);
+      if (snap.exists) out.addAll(_sanitizeMap(snap.data()!));
     } catch (_) {}
-    return {};
+    return out;
+  }
+
+  /// دمج قائمة المستخدمين العامة (من السحابة) مع الكاش المحلي:
+  /// السحابة هي المصدر (الاسم والدور)، بس الباسورد المحلي
+  /// (للمستخدمين اللي دخلوا من الجهاز ده قبل كده) بيتحفظ —
+  /// عشان الدخول الأوفلاين لنفس الجهاز يفضل شغال. الباسوردات
+  /// أصلاً مش موجودة في السحابة (بتتجرّد عند الرفع).
+  static List<Map<String, dynamic>> mergePublicUsers(
+    List<Map<String, dynamic>> local,
+    List<Map<String, dynamic>> cloud,
+  ) {
+    final localById = {
+      for (final u in local) (u['id'] as String?) ?? '': u,
+    };
+    return cloud.map((c) {
+      final out = Map<String, dynamic>.from(c);
+      final pw = (localById[out['id']] as Map?)?['password'];
+      if (pw is String && pw.isNotEmpty) out['password'] = pw;
+      return out;
+    }).toList();
   }
 
   /// محادثات المستخدم الحالي بس (خصوصية): الطاقم بيقرا الكل،
@@ -209,8 +249,8 @@ class CloudSync {
   /// قراءة كل حالة التطبيق من Firestore، بنفس شكل JSON اللي _save
   /// بيطلّعه (من غير المفاتيح المحلية). بترجع null لو المشروع فاضي
   /// (مفيش مستخدمين — أول تشغيل) أو لو القراءة فشلت — أو لو مفيش
-  /// جلسة أصلاً (من غير مستخدم مفيش تحميل سحابي كامل؛ الإعدادات
-  /// العامة بتتقرا بـ loadSettingsOnly لوحدها).
+  /// جلسة أصلاً (من غير مستخدم مفيش تحميل سحابي كامل؛ البيانات
+  /// العامة بتتقرا بـ loadPublicPreLogin لوحدها).
   static Future<Map<String, dynamic>?> loadSnapshot({
     String? userId,
     bool isStaff = false,

@@ -2412,6 +2412,29 @@ void main() {
   });
 
 
+  group('إصلاح الدخول v1.4.4 — دمج المستخدمين قبل الدخول', () {
+    test('mergePublicUsers: السحابة مصدر الاسم والدور، والباسورد المحلي بيتحفظ', () {
+      final merged = CloudSync.mergePublicUsers(
+        [
+          {'id': 'me', 'username': 'mahmoud', 'name': 'محمود', 'password': 'admin123'},
+          {'id': 'u_old', 'username': 'gone', 'name': 'راح', 'password': '123456'},
+        ],
+        [
+          {'id': 'me', 'username': 'mahmoud', 'name': 'محمود', 'password': ''},
+          {'id': 'u1', 'username': 'mosta6', 'name': 'Sara Test', 'password': ''},
+        ],
+      );
+      expect(merged.length, 2);
+      // السحابة هي المصدر: المستخدم اللي اتمسح منها مش في النتيجة.
+      expect(merged.map((e) => e['id']), ['me', 'u1']);
+      // باسورد محمود المحلي اتحفظ (عشان الأوفلاين لنفس الجهاز).
+      expect(merged[0]['password'], 'admin123');
+      // مستخدم جديد من السحابة: باسورد فاضي (مش موجودة أصلاً).
+      expect(merged[1]['password'], '');
+      expect(merged[1]['name'], 'Sara Test');
+    });
+  });
+
   group('خصوصية المحادثات (v1.4.3) — الفلتر على أطراف المحادثة بس', () {
     test('محادثة خاصة مش بتاعتي مخفية، وبتاعتي ظاهرة', () {
       final dmMine = {
