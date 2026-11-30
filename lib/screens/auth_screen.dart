@@ -241,6 +241,7 @@ class AdminLoginEntry extends StatefulWidget {
 
 class _AdminLoginEntryState extends State<AdminLoginEntry> {
   final TextEditingController _username = TextEditingController();
+  bool _obscurePassword = true;
   final TextEditingController _password = TextEditingController();
   final TextEditingController _code = TextEditingController();
   final TextEditingController _codeName = TextEditingController();
@@ -281,6 +282,11 @@ class _AdminLoginEntryState extends State<AdminLoginEntry> {
             _error = 'الحساب ده مش أدمن — دخول الأدمن للأدمن والمشرفين بس');
       case 'maintenance':
         setState(() => _error = 'التطبيق تحت الصيانة');
+      case 'network':
+        setState(() => _error = 'مشكلة في الاتصال — اتأكد من النت وحاول تاني');
+      case 'too-many':
+        setState(
+            () => _error = 'محاولات دخول كتير — استنى شوية وحاول تاني');
       default:
         setState(() => _error = 'اسم المستخدم أو كلمة السر غلط');
     }
@@ -357,11 +363,19 @@ class _AdminLoginEntryState extends State<AdminLoginEntry> {
             const SizedBox(height: 12),
             TextField(
               controller: _password,
-              obscureText: true,
+              obscureText: _obscurePassword,
               decoration: InputDecoration(
                 labelText: 'كلمة السر',
                 errorText: _error,
                 border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: Icon(_obscurePassword
+                      ? Icons.visibility_off
+                      : Icons.visibility),
+                  tooltip: 'إظهار/إخفاء كلمة السر',
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
+                ),
               ),
               onSubmitted: (_) => _login(),
             ),
@@ -406,10 +420,18 @@ class _AdminLoginEntryState extends State<AdminLoginEntry> {
             const SizedBox(height: 12),
             TextField(
               controller: _codePassword,
-              obscureText: true,
-              decoration: const InputDecoration(
+              obscureText: _obscurePassword,
+              decoration: InputDecoration(
                 labelText: 'كلمة السر',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: Icon(_obscurePassword
+                      ? Icons.visibility_off
+                      : Icons.visibility),
+                  tooltip: 'إظهار/إخفاء كلمة السر',
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
+                ),
               ),
             ),
             DropdownButton<UserRole>(
@@ -492,6 +514,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _username = TextEditingController();
+  bool _obscurePassword = true;
   final TextEditingController _password = TextEditingController();
   bool _remember = true;
   String? _error;
@@ -525,104 +548,12 @@ class _LoginScreenState extends State<LoginScreen> {
     } else if (result == 'maintenance') {
       setState(() =>
           _error = 'التطبيق تحت الصيانة حالياً — الأدمن بس يقدر يدخل دلوقتي.');
+    } else if (result == 'network') {
+      setState(() => _error = 'مشكلة في الاتصال — اتأكد من النت وحاول تاني');
+    } else if (result == 'too-many') {
+      setState(() => _error = 'محاولات دخول كتير — استنى شوية وحاول تاني');
     } else {
       setState(() => _error = 'اسم المستخدم أو كلمة السر غلط — حاول تاني');
-    }
-  }
-
-  /// استعادة كلمة السر على خطوتين: الأولى اسم المستخدم
-  /// (بيعرض سؤال الأمان بتاعه)، والتانية الإجابة + كلمة
-  /// السر الجديدة — من غير إيميل أو رسالة خارجية.
-  Future<void> _forgotPassword() async {
-    final userCtrl = TextEditingController();
-    final answerCtrl = TextEditingController();
-    final newCtrl = TextEditingController();
-    var step = 0; // 0 = اسم المستخدم، 1 = سؤال الأمان
-    String? question;
-    String? error;
-    final done = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialog) => AlertDialog(
-          title: const Text('نسيت كلمة السر؟'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (step == 0)
-                TextField(
-                  controller: userCtrl,
-                  decoration: const InputDecoration(labelText: 'اسم المستخدم'),
-                )
-              else ...[
-                Text(question ?? '',
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                TextField(
-                  controller: answerCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'إجابة سؤال الأمان'),
-                ),
-                TextField(
-                  controller: newCtrl,
-                  obscureText: true,
-                  decoration:
-                      const InputDecoration(labelText: 'كلمة السر الجديدة'),
-                ),
-              ],
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child:
-                      Text(error!, style: const TextStyle(color: Colors.red)),
-                ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('إلغاء'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                if (step == 0) {
-                  final name = userCtrl.text.trim();
-                  ChatUser? found;
-                  for (final u in widget.store.users) {
-                    if (u.username.toLowerCase() == name.toLowerCase()) {
-                      found = u;
-                    }
-                  }
-                  if (found == null) {
-                    setDialog(() => error = 'مفيش حساب بالاسم ده');
-                    return;
-                  }
-                  setDialog(() {
-                    question = found!.securityQuestion;
-                    step = 1;
-                    error = null;
-                  });
-                } else {
-                  final err = await widget.store.resetPasswordViaSecurity(
-                    username: userCtrl.text,
-                    answer: answerCtrl.text,
-                    newPassword: newCtrl.text,
-                  );
-                  if (err != null) {
-                    setDialog(() => error = err);
-                  } else {
-                    if (ctx.mounted) Navigator.of(ctx).pop(true);
-                  }
-                }
-              },
-              child: Text(step == 0 ? 'التالي' : 'تغيير كلمة السر'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (done == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('✅ كلمة السر اتغيرت — ادخل بيها دلوقتي')),
-      );
     }
   }
 
@@ -647,11 +578,19 @@ class _LoginScreenState extends State<LoginScreen> {
             const SizedBox(height: 12),
             TextField(
               controller: _password,
-              obscureText: true,
+              obscureText: _obscurePassword,
               decoration: InputDecoration(
                 labelText: 'كلمة السر',
                 errorText: _error,
                 border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: Icon(_obscurePassword
+                      ? Icons.visibility_off
+                      : Icons.visibility),
+                  tooltip: 'إظهار/إخفاء كلمة السر',
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
+                ),
               ),
               onSubmitted: (_) => _login(),
             ),
@@ -669,10 +608,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     ? const CircularProgressIndicator(color: Colors.white)
                     : const Text('دخول'),
               ),
-            ),
-            TextButton(
-              onPressed: _forgotPassword,
-              child: const Text('نسيت كلمة السر؟'),
             ),
             // دخول بكود أدمن لمرة واحدة — رابط صغير وهادي تحت، مش زر بارز،
             // عشان أكواد الأدمن اللي المالك بينشئها من اللوحة تفضل شغالة
@@ -727,10 +662,11 @@ class RegisterScreen extends StatefulWidget {
 class _RegisterScreenState extends State<RegisterScreen> {
   final TextEditingController _name = TextEditingController();
   final TextEditingController _username = TextEditingController();
+  bool _obscurePassword = true;
+  bool _obscureConfirm = true;
   final TextEditingController _password = TextEditingController();
   final TextEditingController _confirm = TextEditingController();
   final TextEditingController _invite = TextEditingController();
-  final TextEditingController _answer = TextEditingController();
   String? _error;
   bool _busy = false;
   List<String> _suggestions = [];
@@ -769,7 +705,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _password.dispose();
     _confirm.dispose();
     _invite.dispose();
-    _answer.dispose();
     super.dispose();
   }
 
@@ -787,7 +722,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
       password: _password.text,
       confirmPassword: _confirm.text,
       inviteCode: _invite.text,
-      securityAnswer: _answer.text,
     );
     if (!mounted) return;
     setState(() => _busy = false);
@@ -834,11 +768,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
             const SizedBox(height: 12),
             TextField(
               controller: _password,
-              obscureText: true,
+              obscureText: _obscurePassword,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'كلمة السر',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: Icon(_obscurePassword
+                      ? Icons.visibility_off
+                      : Icons.visibility),
+                  tooltip: 'إظهار/إخفاء كلمة السر',
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
+                ),
               ),
             ),
             if (_password.text.isNotEmpty) ...[
@@ -864,10 +806,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
             const SizedBox(height: 12),
             TextField(
               controller: _confirm,
-              obscureText: true,
-              decoration: const InputDecoration(
+              obscureText: _obscureConfirm,
+              decoration: InputDecoration(
                 labelText: 'تأكيد كلمة السر',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: Icon(_obscureConfirm
+                      ? Icons.visibility_off
+                      : Icons.visibility),
+                  tooltip: 'إظهار/إخفاء كلمة السر',
+                  onPressed: () =>
+                      setState(() => _obscureConfirm = !_obscureConfirm),
+                ),
               ),
             ),
             const SizedBox(height: 12),
@@ -927,14 +877,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 },
               ),
             const SizedBox(height: 12),
-            TextField(
-              controller: _answer,
-              decoration: const InputDecoration(
-                labelText:
-                    'سؤال الأمان: ما اسم أول مدرسة؟ (لاستعادة كلمة السر)',
-                border: OutlineInputBorder(),
-              ),
-            ),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),

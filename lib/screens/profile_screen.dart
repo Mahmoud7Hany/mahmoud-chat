@@ -228,56 +228,148 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  /// تغيير كلمة سر حسابي: الحالية + الجديدة — لازم الحالية
-  /// تكون صح والجديدة مش قصيرة، وإلا بيظهر سبب الرفض.
+  /// تغيير كلمة سر حسابي: الحالية + الجديدة + تأكيد الجديدة —
+  /// كل فشل برسالة عربية مميزة (1.5.3+44)، ومفيش أي تغيير
+  /// بيحصل على أي فشل. كل حقل فيه زرار عين (إظهار/إخفاء).
   Future<void> _changePassword() async {
     final oldCtrl = TextEditingController();
     final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    var obscureOld = true;
+    var obscureNew = true;
+    var obscureConfirm = true;
+    String? error;
+    String messageFor(String code) {
+      final min = ChatStore.minPasswordLength;
+      switch (code) {
+        case 'empty':
+          return 'املا كل الحقول الأول';
+        case 'too-short':
+          return 'كلمة السر الجديدة لازم تكون $min حروف على الأقل';
+        case 'same':
+          return 'كلمة السر الجديدة لازم تختلف عن الحالية';
+        case 'mismatch':
+          return 'تأكيد كلمة السر مش مطابق للجديدة';
+        case 'wrong-current':
+          return 'كلمة السر الحالية غلط';
+        case 'network':
+          return 'مشكلة في الاتصال — اتأكد من النت وحاول تاني';
+        case 'too-many':
+          return 'محاولات كتير — استنى شوية وحاول تاني';
+        case 'recent-login':
+          return 'لازم تدخل تاني من الأول (الدخول الحالي قديم) — سجّل خروج وادخل تاني وبعدين غيّر الباسورد';
+        default:
+          return 'حصلت مشكلة — حاول تاني';
+      }
+    }
+
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('تغيير كلمة سر حسابي'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: oldCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'كلمة السر الحالية'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          title: const Text('تغيير كلمة سر حسابي'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: oldCtrl,
+                obscureText: obscureOld,
+                decoration: InputDecoration(
+                  labelText: 'كلمة السر الحالية',
+                  suffixIcon: IconButton(
+                    icon: Icon(obscureOld
+                        ? Icons.visibility_off
+                        : Icons.visibility),
+                    tooltip: 'إظهار/إخفاء كلمة السر',
+                    onPressed: () =>
+                        setDialog(() => obscureOld = !obscureOld),
+                  ),
+                ),
+              ),
+              TextField(
+                controller: newCtrl,
+                obscureText: obscureNew,
+                decoration: InputDecoration(
+                  labelText: 'كلمة السر الجديدة',
+                  suffixIcon: IconButton(
+                    icon: Icon(obscureNew
+                        ? Icons.visibility_off
+                        : Icons.visibility),
+                    tooltip: 'إظهار/إخفاء كلمة السر',
+                    onPressed: () =>
+                        setDialog(() => obscureNew = !obscureNew),
+                  ),
+                ),
+              ),
+              TextField(
+                controller: confirmCtrl,
+                obscureText: obscureConfirm,
+                decoration: InputDecoration(
+                  labelText: 'تأكيد كلمة السر الجديدة',
+                  suffixIcon: IconButton(
+                    icon: Icon(obscureConfirm
+                        ? Icons.visibility_off
+                        : Icons.visibility),
+                    tooltip: 'إظهار/إخفاء كلمة السر',
+                    onPressed: () =>
+                        setDialog(() => obscureConfirm = !obscureConfirm),
+                  ),
+                ),
+              ),
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    error!,
+                    style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء'),
             ),
-            TextField(
-              controller: newCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'كلمة السر الجديدة'),
+            ElevatedButton(
+              onPressed: () async {
+                final min = ChatStore.minPasswordLength;
+                String? code;
+                if (oldCtrl.text.isEmpty ||
+                    newCtrl.text.isEmpty ||
+                    confirmCtrl.text.isEmpty) {
+                  code = 'empty';
+                } else if (newCtrl.text.trim().length < min) {
+                  code = 'too-short';
+                } else if (newCtrl.text.trim() == oldCtrl.text) {
+                  code = 'same';
+                } else if (confirmCtrl.text != newCtrl.text) {
+                  code = 'mismatch';
+                }
+                if (code != null) {
+                  setDialog(() => error = messageFor(code!));
+                  return;
+                }
+                final result = await store.changeAccountPassword(
+                  oldCtrl.text,
+                  newCtrl.text,
+                );
+                if (result == 'ok') {
+                  if (ctx.mounted) Navigator.of(ctx).pop(true);
+                } else {
+                  setDialog(() => error = messageFor(result));
+                }
+              },
+              child: const Text('تغيير'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('إلغاء'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('تغيير'),
-          ),
-        ],
       ),
     );
     if (ok == true && mounted) {
-      final done = await store.changeAccountPassword(
-        oldCtrl.text,
-        newCtrl.text,
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('✅ كلمة السر اتغيرت')),
       );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(done
-                ? '✅ كلمة السر اتغيرت'
-                : 'كلمة السر الحالية غلط أو الجديدة قصيرة'),
-          ),
-        );
-      }
     }
   }
 

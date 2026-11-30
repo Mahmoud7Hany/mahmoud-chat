@@ -5323,35 +5323,58 @@ Future<bool> removeGroupMember(String convId, String userId) async {
   /// تغيير كلمة سر حسابي: التحقق من القديمة بيتم عبر Auth
   /// (أونلاين) أو من نسخة الجهاز (أوفلاين) — والباسورد الجديد
   /// بيتخزّن في localPasswords بس (مش في قايمة المستخدمين).
-  Future<bool> changeAccountPassword(
+  /// أقل طول لكلمة السر الجديدة — 6 لما السحابة شغالة (Firebase
+  /// بيحتاج 6)، و4 أوفلاين. الرسالة في الشاشة لازم تطابق الرقم ده.
+  static int get minPasswordLength => CloudSync.enabled ? 6 : 4;
+
+  /// تغيير كلمة سر حسابي — بترجع كود نتيجة (1.5.3+44):
+  /// 'ok' | 'empty' | 'too-short' | 'same' | 'wrong-current' |
+  /// 'network' | 'too-many' | 'recent-login' | 'failed'.
+  /// مفيش أي تغيير بيحصل على أي فشل.
+  Future<String> changeAccountPassword(
       String oldPassword, String newPassword) async {
-    if (oldPassword.isEmpty) return false;
-    final minLength = CloudSync.enabled ? 6 : 4;
-    if (newPassword.trim().length < minLength) return false;
+    if (oldPassword.isEmpty || newPassword.isEmpty) return 'empty';
+    final newClean = newPassword.trim();
+    if (newClean.length < minPasswordLength) return 'too-short';
+    if (newClean == oldPassword) return 'same';
     var oldOk = false;
     if (CloudSync.enabled) {
-      try {
-        final uid = await FirebaseBackend.signIn(me.username, oldPassword);
-        oldOk = uid != null;
-      } catch (_) {
-        oldOk = false;
+      // الباسورد الحقيقي عند Firebase Auth — لازم يتأكد هناك.
+      final check =
+          await FirebaseBackend.signInCode(me.username, oldPassword);
+      if (check == 'ok') {
+        oldOk = true;
+      } else if (check == 'wrong') {
+        return 'wrong-current';
+      } else {
+        return check; // 'network' أو 'too-many'
       }
     } else {
       oldOk =
           oldPassword == (localPasswords[currentUserId] ?? me.password);
     }
-    if (!oldOk) return false;
+    if (!oldOk) return 'wrong-current';
     if (CloudSync.enabled) {
       // الباسورد الحقيقي عند Firebase Auth — لازم يتغيّر هناك
-      // كمان، ولو رفض (محتاج دخول حديث) بنرجع false.
-      final ok = await FirebaseBackend.changePassword(newPassword.trim());
-      if (!ok) return false;
+      // كمان، وكل رفض بكوده (دخول قديم/شبكة/محاولات).
+      final result = await FirebaseBackend.changePassword(newClean);
+      if (result == 'ok') {
+        // كمّل للحفظ المحلي تحت.
+      } else if (result == 'requires-recent-login') {
+        return 'recent-login';
+      } else if (result == 'too-many-requests') {
+        return 'too-many';
+      } else if (result == 'network-request-failed') {
+        return 'network';
+      } else {
+        return 'failed';
+      }
     }
-    localPasswords[currentUserId] = newPassword.trim();
+    localPasswords[currentUserId] = newClean;
     // مزامنة الباسورد المحلي للمستخدم (كان بيتساب قديم — خلل قديم).
-    if (hasSession) me.password = newPassword.trim();
+    if (hasSession) me.password = newClean;
     await _saveAndNotify();
-    return true;
+    return 'ok';
   }
 
   // ================= التخصيص والصيانة والسبام (إعدادات الأدمن) =================
@@ -6206,10 +6229,12 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       if (u.username.toLowerCase() == clean) found = u;
     }
     if (found == null) return 'wrong';
-    // السحابة: التحقق من Firebase Auth (أو فحص محلي لو الشبكة
-    // واقعة) — والمحلي: الباسورد المخزّن.
+    // السحابة: التحقق من Firebase Auth — خطأ الشبكة والمحاولات
+    // الكتير بيرجعوا بكودهم (مش 'wrong') عشان الشاشة تعرض
+    // رسالة مميزة. والمحلي (من غير سحابة): الباسورد المخزّن.
     if (CloudSync.enabled) {
-      if (!await _authCheck(username, password, found)) return 'wrong';
+      final authResult = await _authCheck(username, password, found);
+      if (authResult != 'ok') return authResult;
     } else if (found.password != password) {
       return 'wrong';
     }
@@ -6268,28 +6293,22 @@ Future<bool> removeGroupMember(String convId, String userId) async {
   /// لو الإيميل الجديد مش لاقي حساب Auth، جرّب الأسماء القديمة
   /// (previousUsernames): إيميل Auth مشتق من اسم المستخدم، فبعد
   /// تغيير الاسم من اللوحة الحساب بيفضل على الإيميل القديم.
-  Future<bool> _authCheck(
+  /// التحقق من الباسورد أونلاين — بترجع كود نتيجة (1.5.3+44):
+  /// 'ok' | 'wrong' | 'network' | 'too-many'. لما السحابة
+  /// شغالة مفيش رجوع للباسورد المحلي على خطأ شبكة: خطأ الشبكة
+  /// بيفشل الدخول برسالة واضحة، مش دخول محلي صامت.
+  Future<String> _authCheck(
     String username,
     String password,
     ChatUser user,
   ) async {
-    try {
-      final uid = await FirebaseBackend.signIn(username, password);
-      if (uid != null) return true;
-    } catch (_) {
-      // مشكلة شبكة: ارجع للفحص المحلي لو الباسورد متخزّن.
-      return user.password.isNotEmpty && user.password == password;
-    }
+    final first = await FirebaseBackend.signInCode(username, password);
+    if (first != 'wrong') return first;
     for (final oldName in user.previousUsernames) {
-      try {
-        final uid = await FirebaseBackend.signIn(oldName, password);
-        if (uid != null) return true;
-      } catch (_) {
-        // الشبكة وقعت أثناء المحاولة — ارجع للفحص المحلي.
-        return user.password.isNotEmpty && user.password == password;
-      }
+      final r = await FirebaseBackend.signInCode(oldName, password);
+      if (r != 'wrong') return r;
     }
-    return false;
+    return 'wrong';
   }
 
   /// ربط حساب Auth (uid) بالمستخدم المحلي — عشان قواعد Firestore
@@ -6948,7 +6967,8 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     }
     if (found == null) return 'wrong';
     if (CloudSync.enabled) {
-      if (!await _authCheck(username, password, found)) return 'wrong';
+      final authResult = await _authCheck(username, password, found);
+      if (authResult != 'ok') return authResult;
     } else if (found.password != password) {
       return 'wrong';
     }
@@ -7333,53 +7353,6 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     }
     await _save();
     notifyListeners();
-  }
-
-  /// نسيت كلمة السر: إعادة تعيين محلية عبر سؤال الأمان.
-  /// (أو الأدمن يعمل إعادة تعيين من لوحة التحكم).
-  Future<String?> resetPasswordViaSecurity({
-    required String username,
-    required String answer,
-    required String newPassword,
-  }) async {
-    final clean = username.trim().toLowerCase();
-    ChatUser? found;
-    for (final u in users) {
-      if (u.username.toLowerCase() == clean) found = u;
-    }
-    if (found == null) return 'مفيش حساب بالاسم ده';
-    if (newPassword.length < 4) {
-      return 'كلمة السر الجديدة لازم 4 حروف على الأقل';
-    }
-    // التحقق من الإجابة بيتم على السيرفر (قاعدة Firestore):
-    // محاولة إعادة تعيين بتتكتب بس لو الإجابة مطابقة لسجل الوصول
-    // (الإجابة عمرها ما بتتقرا من التطبيق). أوفلاين: الفحص
-    // المحلي من الكاش بتاع الجهاز ده بس.
-    var ok = false;
-    if (CloudSync.enabled) {
-      final attemptId =
-          'att_${found.id}_${DateTime.now().millisecondsSinceEpoch}';
-      ok = await CloudSync.createResetAttempt(
-          attemptId, found.id, answer.trim());
-      if (ok) unawaited(CloudSync.deleteResetAttempt(attemptId));
-    } else {
-      ok = found.securityAnswer.trim().toLowerCase() ==
-          answer.trim().toLowerCase();
-    }
-    if (!ok) return 'إجابة سؤال الأمان غلط';
-    found.password = newPassword;
-    await _saveAndNotify();
-    return null;
-  }
-
-  /// الأدمن يعمل إعادة تعيين كلمة سر لأي مستخدم من لوحة التحكم.
-  Future<void> adminResetPassword(String userId, String newPassword) async {
-    if (!canManageRoles(me.role) && !canBanUsers(effectiveRole, activePermissions)) return;
-    if (newPassword.trim().length < 4) return;
-    final user = userById(userId);
-    user.password = newPassword.trim();
-    _logActivity('إعادة تعيين كلمة سر', user.name);
-    await _saveAndNotify();
   }
 
   // ================= إعادة تعيين =================

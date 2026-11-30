@@ -2821,8 +2821,12 @@ void main() {
       final pw = _setTestPw(store, 'ahmed');
       expect(await store.login(username: 'ahmed', password: pw), 'ok');
       final newPw = _genPw();
-      expect(await store.changeAccountPassword('غلط', newPw), isFalse);
-      expect(await store.changeAccountPassword(pw, newPw), isTrue);
+      expect(await store.changeAccountPassword('غلط', newPw),
+          'wrong-current');
+      expect(await store.changeAccountPassword(pw, pw), 'same');
+      expect(await store.changeAccountPassword(pw, 'ab'), 'too-short');
+      expect(await store.changeAccountPassword('', newPw), 'empty');
+      expect(await store.changeAccountPassword(pw, newPw), 'ok');
       expect(store.me.password, newPw);
       expect(store.localPasswords['ahmed'], newPw);
     });

@@ -145,6 +145,23 @@ class FirebaseBackend {
     }
   }
 
+  /// تسجيل دخول بكود نتيجة (1.5.3+44): 'ok' | 'wrong' |
+  /// 'network' | 'too-many'. (signIn بترجع null للبيانات
+  /// الغلط وبترمي استثناء لخطأ الشبكة والمحاولات الكتير —
+  /// دي بتغلّف الفرق ده في كود واحد.)
+  static Future<String> signInCode(String username, String password) async {
+    if (!_ready) return 'network';
+    try {
+      final uid = await signIn(username, password);
+      return uid != null ? 'ok' : 'wrong';
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'too-many-requests') return 'too-many';
+      return 'network';
+    } catch (_) {
+      return 'network';
+    }
+  }
+
   /// إنشاء حساب حقيقي جديد (للتسجيل): بيرجع الـ uid،
   /// أو null لو الاسم مستخدم قبل كده أو الباسورد قصير (< 6 حروف).
   static Future<String?> register(
@@ -168,14 +185,18 @@ class FirebaseBackend {
     }
   }
 
-  /// تغيير باسورد الحساب الحالي (من البروفايل).
-  static Future<bool> changePassword(String newPassword) async {
-    if (!_ready) return false;
+  /// تغيير باسورد الحساب الحالي (من البروفايل) — بترجع 'ok'
+  /// أو كود الخطأ ('requires-recent-login' | 'too-many-requests'
+  /// | 'network-request-failed' | 'not-ready' | ...).
+  static Future<String> changePassword(String newPassword) async {
+    if (!_ready) return 'not-ready';
     try {
       await auth.currentUser?.updatePassword(newPassword);
-      return true;
-    } on FirebaseAuthException {
-      return false;
+      return 'ok';
+    } on FirebaseAuthException catch (e) {
+      return e.code;
+    } catch (_) {
+      return 'unknown';
     }
   }
 

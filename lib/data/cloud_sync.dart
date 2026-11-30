@@ -320,32 +320,6 @@ class CloudSync {
     return out;
   }
 
-  /// محاولة إعادة تعيين كلمة سر: الإنشاء نفسه هو التحقق — القاعدة
-  /// بتسمح بيه بس لو الإجابة مطابقة لسجل الوصول (السيرفر هو
-  /// اللي بيتحقق؛ الإجابة عمرها ما بتتقرا من التطبيق).
-  static Future<bool> createResetAttempt(
-      String attemptId, String userId, String answer) async {
-    if (!enabled) return false;
-    try {
-      await FirebaseBackend.setDoc('passwordResetAttempts', attemptId, {
-        'userId': userId,
-        'answer': answer,
-        'requesterUid': FirebaseBackend.currentUid,
-        'createdAt': DateTime.now().toIso8601String(),
-      });
-      return true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  static Future<void> deleteResetAttempt(String attemptId) async {
-    if (!enabled) return;
-    try {
-      await FirebaseBackend.deleteDoc('passwordResetAttempts', attemptId);
-    } catch (_) {}
-  }
-
   static Future<bool> createUserDoc(Map<String, dynamic> userMap) async {
     if (!enabled) return false;
     final id = (userMap['id'] as String?) ?? '';
