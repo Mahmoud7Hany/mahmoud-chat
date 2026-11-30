@@ -3,7 +3,6 @@
 // مع اسم المحادثة ووقتها، والضغط عليها يفتح المحادثة الأصلية.
 import 'package:flutter/material.dart';
 
-import '../core/app_theme.dart';
 import '../data/chat_store.dart';
 import '../models/models.dart';
 import 'chat_screen.dart';
@@ -42,9 +41,11 @@ class SavedMessagesScreen extends StatelessWidget {
                   margin:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   child: ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: AppTheme.primaryLight,
-                      child: Icon(Icons.star, color: Colors.amber),
+                    leading: CircleAvatar(
+                      backgroundColor: Theme.of(context)
+                          .colorScheme
+                          .surfaceContainerHighest,
+                      child: const Icon(Icons.star, color: Colors.amber),
                     ),
                     title: Text(msg.displayText),
                     subtitle: Text(

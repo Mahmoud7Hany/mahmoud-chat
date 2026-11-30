@@ -160,12 +160,16 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(10),
-            color: AppTheme.primaryLight,
-            child: const Text(
+            color: AppTheme.softTintFor(Theme.of(context).brightness),
+            child: Text(
               'مساعد محلي ذكي (قواعد جاهزة) — من غير إنترنت. '
               'لو مشكلتك محتاجة إنسان، اكتب "كلّم الأدمن".',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: AppTheme.primary),
+              style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFF80CBC4)
+                      : AppTheme.primary),
             ),
           ),
           Expanded(
@@ -185,10 +189,16 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
                     margin: const EdgeInsets.symmetric(vertical: 4),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: isAi ? Colors.white : AppTheme.myBubble,
+                      color: isAi
+                          ? AppTheme.otherBubbleFor(
+                              Theme.of(context).brightness)
+                          : AppTheme.myBubbleFor(
+                              Theme.of(context).brightness),
                       borderRadius: BorderRadius.circular(14),
                       border: isAi
-                          ? Border.all(color: AppTheme.primaryLight)
+                          ? Border.all(
+                              color: AppTheme.softTintFor(
+                                  Theme.of(context).brightness))
                           : null,
                     ),
                     child: Text(msg['text'] ?? ''),
@@ -310,7 +320,8 @@ class _SupportAiScreenState extends State<SupportAiScreen> {
                       decoration: InputDecoration(
                         hintText: 'اكتب مشكلتك...',
                         filled: true,
-                        fillColor: Colors.white,
+                        fillColor: AppTheme.inputFillFor(
+                            Theme.of(context).brightness),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(24),
                           borderSide: BorderSide.none,

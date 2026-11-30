@@ -3,6 +3,7 @@
 // وتظهر في صف خاص بالحالات مع اسم صاحبها ووقتها والوقت المتبقي.
 import 'package:flutter/material.dart';
 
+import '../core/app_theme.dart';
 import '../data/chat_store.dart';
 
 /// شاشة الحالات (24 ساعة): عرض الحالات النشطة ونشر حالة جديدة
@@ -73,7 +74,7 @@ class _StatusesScreenState extends State<StatusesScreen> {
                             title: Text(status.userName),
                             // الساعات المتبقية قبل اختفاء الحالة (من expiresAt).
                             subtitle: Text(
-                              'من ${status.createdAt.hour}:${status.createdAt.minute.toString().padLeft(2, '0')} • '
+                              'من ${AppTheme.timeIsolate('${status.createdAt.hour.toString().padLeft(2, '0')}:${status.createdAt.minute.toString().padLeft(2, '0')}')} • '
                               'تختفي بعد ${status.hoursLeft} ساعة ⏳',
                             ),
                             trailing: isMine

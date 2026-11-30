@@ -14,8 +14,17 @@ import 'badge_chip.dart';
 /// لون خلفية الصورة: اللون اللي اختاره المستخدم، أو لون ثابت من اسمه.
 Color avatarBackgroundColor(ChatUser user) {
   if (user.avatarColorValue != null) {
-    return Color(user.avatarColorValue!);
+    final stored = Color(user.avatarColorValue!);
+    // قيمة فاتحة/بيضاء مخزّنة (أو من نسخة قديمة) بتخلي الحرف الأبيض
+    // يضيع — بنرجع للون المشتق من الاسم بدلها.
+    if (stored.computeLuminance() > 0.75) return _avatarColorFromName(user);
+    return stored;
   }
+  return _avatarColorFromName(user);
+}
+
+/// لون ثابت مشتق من الاسم (نفس الاسم = نفس اللون دايماً).
+Color _avatarColorFromName(ChatUser user) {
   const colors = [
     AppTheme.primary,
     Colors.deepOrange,
@@ -77,7 +86,7 @@ const List<({String key, String label})> avatarFrameOptions = [
       );
     case 'platinum':
       return (
-        gradient: const [Color(0xFFECEFF1), Color(0xFF78909C)],
+        gradient: const [Color(0xFFB0BEC5), Color(0xFF78909C)],
         badge: const Color(0xFF607D8B),
         glow: Colors.blueGrey,
       );
@@ -214,9 +223,9 @@ class UserAvatar extends StatelessWidget {
           child: hasFrame
               ? Container(
                   padding: const EdgeInsets.all(2),
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: Colors.white,
+                    color: Theme.of(context).colorScheme.surface,
                   ),
                   child: avatar,
                 )

@@ -30,7 +30,9 @@ class BannedScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final user = store.me;
     return Scaffold(
-      backgroundColor: Colors.red.shade50,
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF2A1210)
+          : Colors.red.shade50,
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -185,7 +187,7 @@ class _AdminReplyCard extends StatelessWidget {
     }
     if (lastAdminReply == null) {
       return Card(
-        color: Colors.amber.shade50,
+        color: AppTheme.amberSoftFor(Theme.of(context).brightness),
         child: const Padding(
           padding: EdgeInsets.all(14),
           child: Text(
@@ -198,7 +200,9 @@ class _AdminReplyCard extends StatelessWidget {
     final approved = lastAdminReply.text.contains('وافق') ||
         lastAdminReply.text.contains('✅');
     return Card(
-      color: approved ? Colors.green.shade50 : Colors.orange.shade50,
+      color: approved
+          ? AppTheme.greenSoftFor(Theme.of(context).brightness)
+          : AppTheme.amberSoftFor(Theme.of(context).brightness),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(

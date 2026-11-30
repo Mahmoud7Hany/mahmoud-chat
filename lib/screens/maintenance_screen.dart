@@ -18,7 +18,7 @@ class MaintenanceScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.background,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -47,17 +47,20 @@ class MaintenanceScreen extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                   decoration: BoxDecoration(
-                    color: AppTheme.primaryLight,
+                    color: AppTheme.softTintFor(
+                        Theme.of(context).brightness),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
                     '⏰ الوقت المتوقع للرجوع: '
                     '${store.maintenanceReturnAt!.day}/${store.maintenanceReturnAt!.month}/${store.maintenanceReturnAt!.year} '
-                    'الساعة ${store.maintenanceReturnAt!.hour}:${store.maintenanceReturnAt!.minute.toString().padLeft(2, '0')}',
+                    'الساعة ${AppTheme.timeIsolate('${store.maintenanceReturnAt!.hour.toString().padLeft(2, '0')}:${store.maintenanceReturnAt!.minute.toString().padLeft(2, '0')}')}',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontWeight: FontWeight.bold,
-                      color: AppTheme.primary,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFF80CBC4)
+                          : AppTheme.primary,
                     ),
                   ),
                 ),
@@ -67,7 +70,7 @@ class MaintenanceScreen extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(
                   'تنتهي الصيانة يوم ${store.scheduledMaintenanceEnd!.day}/${store.scheduledMaintenanceEnd!.month} '
-                  'الساعة ${store.scheduledMaintenanceEnd!.hour}:${store.scheduledMaintenanceEnd!.minute.toString().padLeft(2, '0')}',
+                  'الساعة ${AppTheme.timeIsolate('${store.scheduledMaintenanceEnd!.hour.toString().padLeft(2, '0')}:${store.scheduledMaintenanceEnd!.minute.toString().padLeft(2, '0')}')}',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.grey),
                 ),

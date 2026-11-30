@@ -76,9 +76,13 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   padding: const EdgeInsets.all(12),
                   margin: const EdgeInsets.only(bottom: 12),
                   decoration: BoxDecoration(
-                    color: Colors.orange.shade50,
+                    color: AppTheme.amberSoftFor(
+                        Theme.of(context).brightness),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.orange.shade200),
+                    border: Border.all(
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? Colors.amber.shade800
+                            : Colors.orange.shade200),
                   ),
                   child: Column(
                     children: [
@@ -692,7 +696,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
                   '🕐 آخر دخول: ${widget.store.lastLoginAt!.day}/${widget.store.lastLoginAt!.month}/${widget.store.lastLoginAt!.year} '
-                  '${widget.store.lastLoginAt!.hour}:${widget.store.lastLoginAt!.minute.toString().padLeft(2, '0')}',
+                  '${AppTheme.timeIsolate('${widget.store.lastLoginAt!.hour.toString().padLeft(2, '0')}:${widget.store.lastLoginAt!.minute.toString().padLeft(2, '0')}')}',
                   style: const TextStyle(color: Colors.grey, fontSize: 12),
                 ),
               ),
@@ -903,7 +907,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     margin: const EdgeInsets.only(top: 8),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: AppTheme.primaryLight,
+                      color: AppTheme.softTintFor(
+                          Theme.of(context).brightness),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Column(

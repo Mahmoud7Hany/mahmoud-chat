@@ -4,6 +4,7 @@
 // في إشعار خاص بيا وبيظهر هنا.
 import 'package:flutter/material.dart';
 
+import '../core/app_theme.dart';
 import '../data/chat_store.dart';
 
 /// شاشة "بلاغاتي": كل البلاغات اللي بعتها (عن مستخدم أو رسالة
@@ -61,8 +62,10 @@ class MyReportsScreen extends StatelessWidget {
                               label:
                                   Text(resolved ? 'تمت المراجعة ✅' : 'معلّق ⏳'),
                               backgroundColor: resolved
-                                  ? Colors.green.shade100
-                                  : Colors.amber.shade100,
+                                  ? AppTheme.greenSoftFor(
+                                      Theme.of(context).brightness)
+                                  : AppTheme.amberChipFor(
+                                      Theme.of(context).brightness),
                             ),
                           ],
                         ),
@@ -93,7 +96,8 @@ class MyReportsScreen extends StatelessWidget {
                               width: double.infinity,
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
-                                color: Colors.blue.shade50,
+                                color: AppTheme.blueSoftFor(
+                                    Theme.of(context).brightness),
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(color: Colors.blue.shade200),
                               ),

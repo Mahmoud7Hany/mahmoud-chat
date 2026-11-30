@@ -4,6 +4,7 @@
 // بتتفتح من لوحة الأدمن ← المزايا ومن التذكرة نفسها.
 import 'package:flutter/material.dart';
 
+import '../core/app_theme.dart';
 import '../core/constants.dart';
 import '../data/chat_store.dart';
 import '../models/models.dart';
@@ -70,7 +71,8 @@ Future<bool> showFeatureRequestDecisionDialog(
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Colors.amber.shade50,
+                  color: AppTheme.amberSoftFor(
+                      Theme.of(context).brightness),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: Colors.amber),
                 ),

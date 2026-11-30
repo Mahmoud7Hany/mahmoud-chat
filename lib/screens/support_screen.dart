@@ -75,10 +75,13 @@ class _SupportScreenState extends State<SupportScreen> {
                             label: Text(ticketStatusLabel(ticket.status)),
                             backgroundColor:
                                 ticket.status == TicketStatus.closed
-                                    ? Colors.grey.shade300
+                                    ? AppTheme.deletedBubbleFor(
+                                        Theme.of(context).brightness)
                                     : ticket.status == TicketStatus.waitingAdmin
-                                        ? Colors.orange.shade200
-                                        : AppTheme.primaryLight,
+                                        ? AppTheme.amberChipFor(
+                                            Theme.of(context).brightness)
+                                        : AppTheme.softTintFor(
+                                            Theme.of(context).brightness),
                           ),
                           onTap: () => _openTicket(context, ticket),
                         ),
@@ -103,7 +106,7 @@ class _SupportScreenState extends State<SupportScreen> {
       margin: const EdgeInsets.all(12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppTheme.primaryLight,
+        color: AppTheme.softTintFor(Theme.of(context).brightness),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
@@ -113,17 +116,19 @@ class _SupportScreenState extends State<SupportScreen> {
             child: Icon(Icons.smart_toy, color: Colors.white),
           ),
           const SizedBox(width: 12),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                const Text(
                   'المساعد الذكي 🤖',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
                 Text(
                   'هيرحب بيك ويسألك عن مشكلتك خطوة بخطوة، ويحوّلك للأدمن لو محتاج إنسان.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
               ],
             ),

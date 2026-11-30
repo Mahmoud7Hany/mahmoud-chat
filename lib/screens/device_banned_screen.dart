@@ -8,6 +8,7 @@
 // التثبيت أو جهاز جديد هيحتاج سيرفر بعدين.
 import 'package:flutter/material.dart';
 
+import '../core/app_theme.dart';
 /// شاشة بتظهر بدل التطبيق كله لما الجهاز يتحظر — مفيش أي
 /// تفاعل منها، والمستخدم لازم يتواصل مع الإدارة من جهاز تاني.
 class DeviceBannedScreen extends StatelessWidget {
@@ -30,7 +31,9 @@ class DeviceBannedScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.red.shade50,
+      backgroundColor: Theme.of(context).brightness == Brightness.dark
+          ? const Color(0xFF2A1210)
+          : Colors.red.shade50,
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -72,7 +75,7 @@ class DeviceBannedScreen extends StatelessWidget {
                             ? '⏱️ نوع الحظر: حظر جهاز دائم'
                             : '⏱️ حظر جهاز مؤقت — ينتهي يوم '
                                 '${until!.day}/${until!.month}/${until!.year} '
-                                'الساعة ${until!.hour}:${until!.minute.toString().padLeft(2, '0')}',
+                                'الساعة ${AppTheme.timeIsolate('${until!.hour.toString().padLeft(2, '0')}:${until!.minute.toString().padLeft(2, '0')}')}',
                       ),
                     ],
                   ),

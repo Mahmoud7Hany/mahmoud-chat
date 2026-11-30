@@ -124,16 +124,20 @@ class MyBadgesScreen extends StatelessWidget {
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
-                                color: Colors.amber.shade100,
+                                color: AppTheme.amberChipFor(
+                                    Theme.of(context).brightness),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(color: Colors.amber),
                               ),
-                              child: const Text(
+                              child: Text(
                                 '👑 دي شارتك الحالية — اللي ظاهرة جنب اسمك',
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.bold,
-                                  color: Colors.brown,
+                                  color: Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? Colors.amber.shade100
+                                      : Colors.brown,
                                 ),
                               ),
                             ),
@@ -188,7 +192,8 @@ class MyBadgesScreen extends StatelessWidget {
                   return Opacity(
                     opacity: 0.6,
                     child: Card(
-                      color: Colors.grey.shade200,
+                      color: AppTheme.deletedBubbleFor(
+                          Theme.of(context).brightness),
                       child: ListTile(
                         leading: Text(
                           badge.icon,

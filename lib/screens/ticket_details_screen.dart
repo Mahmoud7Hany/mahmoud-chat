@@ -90,7 +90,8 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                   margin: const EdgeInsets.all(12),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.green.shade50,
+                    color: AppTheme.greenSoftFor(
+                        Theme.of(context).brightness),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Colors.green),
                   ),
@@ -201,7 +202,8 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                   margin: const EdgeInsets.all(12),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.grey.shade100,
+                    color: AppTheme.surfaceFor(
+                        Theme.of(context).brightness),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Colors.grey.shade300),
                   ),
@@ -217,7 +219,8 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                   margin: const EdgeInsets.all(12),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.red.shade50,
+                    color: AppTheme.redSoftFor(
+                        Theme.of(context).brightness),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Colors.red),
                   ),
@@ -281,7 +284,8 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                   margin: const EdgeInsets.all(12),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Colors.amber.shade50,
+                    color: AppTheme.amberSoftFor(
+                        Theme.of(context).brightness),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Colors.amber),
                   ),
@@ -356,7 +360,8 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                   margin: const EdgeInsets.symmetric(horizontal: 12),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: AppTheme.primaryLight,
+                    color: AppTheme.softTintFor(
+                        Theme.of(context).brightness),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
@@ -386,10 +391,13 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: m.fromSupport
-                              ? AppTheme.primaryLight
+                              ? AppTheme.softTintFor(
+                                  Theme.of(context).brightness)
                               : fromMe
-                                  ? AppTheme.myBubble
-                                  : Colors.grey.shade200,
+                                  ? AppTheme.myBubbleFor(
+                                      Theme.of(context).brightness)
+                                  : AppTheme.deletedBubbleFor(
+                                      Theme.of(context).brightness),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Column(
@@ -405,12 +413,12 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                               ),
                             ),
                             Text(m.text),
-                            Text(
-                              '${m.time.hour}:${m.time.minute.toString().padLeft(2, '0')}',
-                              style: const TextStyle(
-                                fontSize: 10,
-                                color: Colors.grey,
-                              ),
+                            AppTheme.timeText(
+                              AppTheme.timeLabel(m.time),
+                              fontSize: 10,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
                             ),
                           ],
                         ),
@@ -428,7 +436,8 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                     margin: const EdgeInsets.all(12),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.red.shade50,
+                      color: AppTheme.redSoftFor(
+                        Theme.of(context).brightness),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: Colors.red),
                     ),
@@ -452,7 +461,8 @@ class _TicketDetailsScreenState extends State<TicketDetailsScreen> {
                     margin: const EdgeInsets.all(12),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.amber.shade50,
+                      color: AppTheme.amberSoftFor(
+                        Theme.of(context).brightness),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: Colors.amber),
                     ),

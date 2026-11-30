@@ -11,7 +11,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/app_theme.dart';import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants.dart';
 import '../core/password_hash.dart';
@@ -3421,7 +3422,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       if (msg.isDeleted) continue;
       final time = msg.time;
       final stamp =
-          '${time.day}/${time.month}/${time.year} ${time.hour}:${time.minute.toString().padLeft(2, '0')}';
+          '${time.day}/${time.month}/${time.year} ${AppTheme.timeIsolate('${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}')}';
       buffer.writeln('[${userName(msg.senderId)} - $stamp] ${msg.text}');
     }
     return buffer.toString();
@@ -4391,7 +4392,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       createdBy: me.name,
     ));
     _logActivity('جدولة إعلان',
-        'هيتبعت يوم ${at.day}/${at.month} الساعة ${at.hour}:${at.minute}');
+        'هيتبعت يوم ${at.day}/${at.month} الساعة ${AppTheme.timeIsolate('${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}')}');
     await _saveAndNotify();
   }
 
@@ -5394,8 +5395,8 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     if (returnAt != null) maintenanceReturnAt = returnAt;
     _logActivity(
       'جدولة صيانة',
-      'من ${start.day}/${start.month} ${start.hour}:${start.minute.toString().padLeft(2, '0')}'
-          '${end == null ? '' : ' إلى ${end.day}/${end.month} ${end.hour}:${end.minute.toString().padLeft(2, '0')}'}',
+      'من ${start.day}/${start.month} ${AppTheme.timeIsolate('${start.hour.toString().padLeft(2, '0')}:${start.minute.toString().padLeft(2, '0')}')}'
+          '${end == null ? '' : ' إلى ${end.day}/${end.month} ${AppTheme.timeIsolate('${end.hour.toString().padLeft(2, '0')}:${end.minute.toString().padLeft(2, '0')}')}'}',
     );
     await _saveAndNotify();
   }

@@ -475,13 +475,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
-                      colors: user.role == UserRole.moderator
-                          ? const [Color(0xFFF3E5F5), Color(0xFFE1BEE7)]
-                          : const [Color(0xFFFFF8E1), Color(0xFFFFECB3)],
+                      colors: Theme.of(context).brightness == Brightness.dark
+                          ? (user.role == UserRole.moderator
+                              ? const [Color(0xFF2D1B3D), Color(0xFF3D2350)]
+                              : const [Color(0xFF3E2F00), Color(0xFF4A3400)])
+                          : (user.role == UserRole.moderator
+                              ? const [Color(0xFFF3E5F5), Color(0xFFE1BEE7)]
+                              : const [
+                                  Color(0xFFFFF8E1),
+                                  Color(0xFFFFECB3)
+                                ]),
                     ),
                     borderRadius: BorderRadius.circular(12),
                     border:
-                        Border.all(color: roleAccent(user.role), width: 1.5),
+                        Border.all(
+                            color: roleAccentFor(
+                                Theme.of(context).brightness, user.role),
+                            width: 1.5),
                   ),
                   child: Row(
                     children: [
@@ -489,7 +499,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         user.role == UserRole.moderator
                             ? Icons.shield
                             : Icons.admin_panel_settings,
-                        color: roleAccent(user.role),
+                        color: roleAccentFor(
+                            Theme.of(context).brightness, user.role),
                         size: 28,
                       ),
                       const SizedBox(width: 10),
@@ -734,6 +745,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 _sectionTitle('الإعدادات'),
                 SwitchListTile(
                   title: const Text('الوضع الليلي 🌙'),
+                  subtitle: Text(store.darkMode
+                      ? 'مفعّل ✅ — ألوان غامقة مريحة للعين'
+                      : 'مطفي — ألوان فاتحة'),
                   value: store.darkMode,
                   onChanged: (v) async {
                     await store.setDarkMode(v);

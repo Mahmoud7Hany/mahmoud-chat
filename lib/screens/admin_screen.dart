@@ -12,7 +12,8 @@
 // في سجل النشاط. المشرف بيشوف تبويبات محدودة بس.
 // التحديث فوري: أي تغيير هنا بيسمع فوراً عند كل المستخدمين.
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
+import '../core/app_theme.dart';import 'package:flutter/services.dart';
 
 import '../core/constants.dart';
 import '../data/chat_store.dart';
@@ -1014,10 +1015,10 @@ class _Dashboard extends StatelessWidget {
                           TextStyle(color: _txtC(context), fontSize: 13),
                     ),
                   ),
-                  Text(
+                  AppTheme.timeText(
                     '${e.time.hour.toString().padLeft(2, '0')}:${e.time.minute.toString().padLeft(2, '0')}',
-                    style:
-                        TextStyle(color: _mutC(context), fontSize: 11),
+                    fontSize: 11,
+                    color: _mutC(context),
                   ),
                 ],
               ),
@@ -1481,7 +1482,7 @@ class _CalendarCard extends StatelessWidget {
                   title:
                       Text(e.label, style: TextStyle(color: _txtC(context))),
                   subtitle: Text(
-                    '${e.at.day}/${e.at.month}/${e.at.year} — ${e.at.hour}:${e.at.minute.toString().padLeft(2, '0')}',
+                    '${e.at.day}/${e.at.month}/${e.at.year} — ${AppTheme.timeIsolate('${e.at.hour.toString().padLeft(2, '0')}:${e.at.minute.toString().padLeft(2, '0')}')}',
                     style: TextStyle(color: _mutC(context)),
                   ),
                 );
@@ -3381,7 +3382,7 @@ class _NotificationsTabState extends State<_NotificationsTab> {
                           const SizedBox(height: 4),
                           Text(
                             '${n.time.day}/${n.time.month} '
-                            '${n.time.hour}:${n.time.minute.toString().padLeft(2, '0')} • '
+                            '${AppTheme.timeIsolate('${n.time.hour.toString().padLeft(2, '0')}:${n.time.minute.toString().padLeft(2, '0')}')} • '
                             '${n.isRead ? 'مقروء' : 'غير مقروء 🔴'}'
                             ' • ${n.category == 'staff' ? 'للطاقم 👑' : n.targetUserId == null ? 'للكل 👥' : 'لـ: ${store.userName(n.targetUserId!)} 👤'}'
                             '${n.isForced ? ' • إجباري 📢' : ''}'
@@ -3619,7 +3620,7 @@ class _ArchiveTabState extends State<_ArchiveTab> {
                         ),
                         subtitle: Text(
                           '${conv == null ? '' : store.displayTitle(conv)} • '
-                          '${m.time.day}/${m.time.month} ${m.time.hour}:${m.time.minute.toString().padLeft(2, '0')}',
+                          '${m.time.day}/${m.time.month} ${AppTheme.timeIsolate('${m.time.hour.toString().padLeft(2, '0')}:${m.time.minute.toString().padLeft(2, '0')}')}',
                           style: TextStyle(color: _mutC(context)),
                         ),
                         trailing: Row(
@@ -5624,7 +5625,7 @@ class _ScheduleTabState extends State<_ScheduleTab> {
                     subtitle: Text(
                       s.isSent
                           ? '✅ اتبعتت'
-                          : '⏳ ${s.scheduledAt.day}/${s.scheduledAt.month} ${s.scheduledAt.hour}:${s.scheduledAt.minute.toString().padLeft(2, '0')}',
+                          : '⏳ ${s.scheduledAt.day}/${s.scheduledAt.month} ${AppTheme.timeIsolate('${s.scheduledAt.hour.toString().padLeft(2, '0')}:${s.scheduledAt.minute.toString().padLeft(2, '0')}')}',
                       style: TextStyle(color: _mutC(context)),
                     ),
                     trailing: s.isSent

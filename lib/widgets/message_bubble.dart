@@ -69,13 +69,9 @@ class MessageBubble extends StatelessWidget {
   /// رسالة المشرف: بنفسجية فخمة مميزة عن رسايل المستخدمين العاديين.
   bool get _isModerator => sender.role == UserRole.moderator;
 
-  /// وقت الرسالة بصيغة 12 ساعة عربي (مثال: 3:05 م).
-  String get _timeLabel {
-    final t = message.time;
-    final hour = t.hour % 12 == 0 ? 12 : t.hour % 12;
-    final period = t.hour < 12 ? 'ص' : 'م';
-    return '$hour:${t.minute.toString().padLeft(2, '0')} $period';
-  }
+  /// وقت الرسالة بصيغة 12 ساعة عربي (مثال: 03:05 م) — من AppTheme
+  /// عشان الشكل يبقى ثابت، والعرض نفسه بـ Directionality LTR تحت.
+  String get _timeLabel => AppTheme.timeLabel(message.time);
 
   /// أيقونة علامة القراءة حسب حالة الرسالة.
   Widget _ticks() {
@@ -99,15 +95,16 @@ class MessageBubble extends StatelessWidget {
     // ألوان الفقاعة حسب النوع: المالك ذهبي فخم 👑، الأدمن أزرق
     // فولاذي، مشرف = بنفسجي فخم، أنا = أخضر فاتح، غيري = أبيض.
     // (الذهبي للمالك بس — الأدمن المعيّن لونه أزرق مش ذهبي.)
+    final brightness = Theme.of(context).brightness;
     final Color bubbleColor = message.isDeleted
-        ? Colors.grey.shade200
+        ? AppTheme.deletedBubbleFor(brightness)
         : _isAdmin
-            ? const Color(0xFFE3F2FD) // أزرق فاتح
+            ? AppTheme.adminBubbleFor(brightness)
             : _isModerator
-                ? const Color(0xFFF3E5F5) // بنفسجي فاتح فخم
+                ? AppTheme.modBubbleFor(brightness)
                 : isMine
-                    ? AppTheme.myBubble
-                    : AppTheme.otherBubble;
+                    ? AppTheme.myBubbleFor(brightness)
+                    : AppTheme.otherBubbleFor(brightness);
     final Border? border = _isOwner
         ? Border.all(color: const Color(0xFFB8860B), width: 2)
         : _isAdmin
@@ -223,8 +220,12 @@ class MessageBubble extends StatelessWidget {
                           color: _isOwner
                               ? const Color(0xFF6D4C00)
                               : _isModerator
-                                  ? const Color(0xFF6A1B9A)
-                                  : AppTheme.primary,
+                                  ? (brightness == Brightness.dark
+                                      ? const Color(0xFFCE93D8)
+                                      : const Color(0xFF6A1B9A))
+                                  : (brightness == Brightness.dark
+                                      ? const Color(0xFF4DB6AC)
+                                      : AppTheme.primary),
                           fontWeight: FontWeight.bold,
                           fontSize: 13,
                         ),
@@ -248,12 +249,17 @@ class MessageBubble extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 6, vertical: 1),
                           decoration: BoxDecoration(
-                            color: Colors.amber.shade100,
+                            color: AppTheme.amberChipFor(brightness),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
                             '⭐ $levelLabel',
-                            style: const TextStyle(fontSize: 10),
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: brightness == Brightness.dark
+                                  ? Colors.amber.shade100
+                                  : Colors.amber.shade900,
+                            ),
                           ),
                         ),
                       ],
@@ -275,7 +281,11 @@ class MessageBubble extends StatelessWidget {
                       '↩ ${message.replyToText!}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSurfaceVariant),
                     ),
                   ),
                 ),
@@ -337,20 +347,29 @@ class MessageBubble extends StatelessWidget {
                     fontWeight: _isOwner && !message.isDeleted
                         ? FontWeight.bold
                         : FontWeight.normal,
-                    color: message.isDeleted ? Colors.grey : Colors.black87,
+                    color: message.isDeleted
+                        ? Colors.grey
+                        : (_isOwner && !message.isDeleted
+                            ? Colors.black87
+                            : Theme.of(context).colorScheme.onSurface),
                   ),
                 ),
               const SizedBox(height: 2),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
+                  AppTheme.timeText(
                     _timeLabel,
-                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                   if (message.isEdited && !message.isDeleted)
-                    const Text(' • معدّلة',
-                        style: TextStyle(fontSize: 11, color: Colors.grey)),
+                    Text(' • معدّلة',
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant)),
                   if (message.isEphemeral && !message.isDeleted)
                     const Text(' • ⏳ رسالة مؤقتة',
                         style: TextStyle(fontSize: 11, color: Colors.orange)),
@@ -369,7 +388,9 @@ class MessageBubble extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Colors.grey.shade300),
                   ),
@@ -429,7 +450,7 @@ class _VoicePlayButtonState extends State<_VoicePlayButton> {
 
   String get _label {
     final s = widget.seconds ?? 0;
-    return 'رسالة صوتية • ${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+    return 'رسالة صوتية • ${AppTheme.timeIsolate('${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}')}';
   }
 
   Future<void> _toggle() async {

@@ -54,7 +54,8 @@ class MediaGalleryScreen extends StatelessWidget {
                 final isImage = msg.type == MessageType.image;
                 return Container(
                   decoration: BoxDecoration(
-                    color: AppTheme.primaryLight,
+                    color: AppTheme.softTintFor(
+                        Theme.of(context).brightness),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Column(
@@ -63,7 +64,9 @@ class MediaGalleryScreen extends StatelessWidget {
                       Icon(
                         isImage ? Icons.image : Icons.mic,
                         size: 36,
-                        color: AppTheme.primary,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFF80CBC4)
+                            : AppTheme.primary,
                       ),
                       const SizedBox(height: 6),
                       Text(
@@ -72,8 +75,11 @@ class MediaGalleryScreen extends StatelessWidget {
                       ),
                       Text(
                         store.userName(msg.senderId),
-                        style:
-                            const TextStyle(fontSize: 11, color: Colors.grey),
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

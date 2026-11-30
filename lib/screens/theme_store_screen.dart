@@ -3,6 +3,7 @@
 // ويتطبق فوراً على كل الشاشات.
 import 'package:flutter/material.dart';
 
+import '../core/app_theme.dart';
 import '../core/constants.dart';
 import '../data/chat_store.dart';
 
@@ -47,7 +48,8 @@ class ThemeStoreScreen extends StatelessWidget {
                   margin: const EdgeInsets.only(bottom: 16),
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: Colors.amber.shade100,
+                    color: AppTheme.amberChipFor(
+                        Theme.of(context).brightness),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: Colors.amber),
                   ),
@@ -157,7 +159,9 @@ class ThemeStoreScreen extends StatelessWidget {
               const SizedBox(height: 8),
               SwitchListTile(
                 title: const Text('الوضع الليلي 🌙'),
-                subtitle: const Text('ألوان غامقة مريحة للعين بالليل'),
+                subtitle: Text(store.darkMode
+                    ? 'مفعّل ✅ — ألوان غامقة مريحة للعين بالليل'
+                    : 'مطفي — ألوان فاتحة'),
                 value: store.darkMode,
                 onChanged: (v) async {
                   await store.setDarkMode(v);

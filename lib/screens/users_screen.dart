@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../data/chat_store.dart';
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
+import '../core/app_theme.dart';
 import '../widgets/badge_chip.dart';
 import '../widgets/user_avatar.dart';
 import 'profile_screen.dart';
@@ -63,7 +64,8 @@ class _UsersScreenState extends State<UsersScreen> {
                 hintText: 'ابحث عن مستخدم...',
                 prefixIcon: const Icon(Icons.search),
                 filled: true,
-                fillColor: Colors.white,
+                fillColor: AppTheme.inputFillFor(
+                    Theme.of(context).brightness),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(24),
                   borderSide: BorderSide.none,
@@ -99,29 +101,48 @@ class _UsersScreenState extends State<UsersScreen> {
                       final luxuryOwner = ownerLuxuryVisible(user);
                       final staff =
                           isStaffUser(user) && (!isOwner || luxuryOwner);
-                      final staffColor = roleAccent(user.role);
+                      final staffColor = roleAccentFor(
+                          Theme.of(context).brightness, user.role);
                       return Container(
                         margin: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 4),
                         decoration: staff
                             ? BoxDecoration(
                                 gradient: LinearGradient(
-                                  colors: user.role == UserRole.moderator
-                                      ? const [
-                                          Color(0xFFF3E5F5),
-                                          Color(0xFFE1BEE7),
-                                        ]
-                                      : luxuryOwner
+                                  // في الليلي التدرّجات غامقة عشان النص
+                                  // الفاتح (لون الدور) يبان عليها.
+                                  colors: Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? (user.role == UserRole.moderator
                                           ? const [
-                                              Color(0xFFFFECB3),
-                                              Color(0xFFFFD54F),
+                                              Color(0xFF2D1B3D),
+                                              Color(0xFF3D2350),
                                             ]
-                                          // الأدمن المعيّن: أزرق فولاذي
-                                          // فاتح — مش ذهبي (الذهبي للمالك بس).
-                                          : const [
-                                              Color(0xFFE3F2FD),
-                                              Color(0xFFBBDEFB),
-                                            ],
+                                          : luxuryOwner
+                                              ? const [
+                                                  Color(0xFF5A4300),
+                                                  Color(0xFF3E2F00),
+                                                ]
+                                              : const [
+                                                  Color(0xFF0D2B45),
+                                                  Color(0xFF123A5C),
+                                                ])
+                                      : (user.role == UserRole.moderator
+                                          ? const [
+                                              Color(0xFFF3E5F5),
+                                              Color(0xFFE1BEE7),
+                                            ]
+                                          : luxuryOwner
+                                              ? const [
+                                                  Color(0xFFFFECB3),
+                                                  Color(0xFFFFD54F),
+                                                ]
+                                              // الأدمن المعيّن: أزرق فولاذي
+                                              // فاتح — مش ذهبي (الذهبي للمالك بس).
+                                              : const [
+                                                  Color(0xFFE3F2FD),
+                                                  Color(0xFFBBDEFB),
+                                                ]),
                                 ),
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(

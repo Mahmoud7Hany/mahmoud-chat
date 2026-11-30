@@ -169,11 +169,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final day = DateTime(time.year, time.month, time.day);
-    if (day == today) {
-      final hour = time.hour % 12 == 0 ? 12 : time.hour % 12;
-      return '$hour:${time.minute.toString().padLeft(2, '0')} '
-          '${time.hour < 12 ? 'ص' : 'م'}';
-    }
+    if (day == today) return AppTheme.timeLabel(time);
     return '${time.day}/${time.month}/${time.year}';
   }
 
@@ -207,7 +203,7 @@ class _HomeScreenState extends State<HomeScreen> {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Colors.amber.shade100,
+                  color: AppTheme.amberChipFor(Theme.of(ctx).brightness),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.lock, color: Colors.amber),
@@ -475,7 +471,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           hintText: 'ابحث في المحادثات والرسايل...',
                           prefixIcon: const Icon(Icons.search),
                           filled: true,
-                          fillColor: Colors.white,
+                          fillColor: AppTheme.inputFillFor(
+                              Theme.of(context).brightness),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(24),
                             borderSide: BorderSide.none,
@@ -523,7 +520,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: AppTheme.primaryLight,
+                    color: AppTheme.softTintFor(
+                        Theme.of(context).brightness),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Column(
@@ -531,10 +529,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       Text(
                         _greeting,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
-                          color: AppTheme.primary,
+                          color: Theme.of(context).brightness ==
+                                  Brightness.dark
+                              ? const Color(0xFF80CBC4)
+                              : AppTheme.primary,
                         ),
                       ),
                       if (_friendSuggestions.isNotEmpty) ...[
@@ -703,9 +704,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: Colors.amber.shade50,
+                    color: AppTheme.amberSoftFor(
+                        Theme.of(context).brightness),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.amber.shade200),
+                    border: Border.all(
+                        color: Theme.of(context).brightness ==
+                                Brightness.dark
+                            ? Colors.amber.shade800
+                            : Colors.amber.shade200),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -717,7 +723,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(height: 6),
                       LinearProgressIndicator(
                         value: _nextBadge!.progress,
-                        backgroundColor: Colors.amber.shade100,
+                        backgroundColor: AppTheme.amberChipFor(
+                            Theme.of(context).brightness),
                         color: Colors.amber,
                       ),
                     ],
@@ -731,7 +738,8 @@ class _HomeScreenState extends State<HomeScreen> {
                           horizontal: 12, vertical: 4),
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: Colors.blue.shade50,
+                        color: AppTheme.blueSoftFor(
+                            Theme.of(context).brightness),
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: Colors.blue),
                       ),
@@ -779,7 +787,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.red.shade100,
+                      color: AppTheme.redSoftFor(
+                          Theme.of(context).brightness),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: Colors.red),
                     ),
@@ -804,7 +813,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     margin:
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFFF3C4),
+                      color: AppTheme.goldSoftFor(
+                          Theme.of(context).brightness),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: const Color(0xFFFFA000)),
                     ),
@@ -856,12 +866,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppTheme.primaryLight,
+                    color: AppTheme.softTintFor(
+                        Theme.of(context).brightness),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
                     '👋 ${store.welcomeMessage}',
-                    style: const TextStyle(color: AppTheme.primary),
+                    style: TextStyle(
+                        color: Theme.of(context).brightness ==
+                                Brightness.dark
+                            ? const Color(0xFF80CBC4)
+                            : AppTheme.primary),
                   ),
                 ),
             ],
@@ -996,10 +1011,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       if (last != null)
-                        Text(
+                        AppTheme.timeText(
                           _timeLabel(last.time),
-                          style:
-                              const TextStyle(fontSize: 12, color: Colors.grey),
+                          fontSize: 12,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSurfaceVariant,
                         ),
                       if (unread > 0)
                         Container(

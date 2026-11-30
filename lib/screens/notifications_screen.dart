@@ -336,7 +336,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             margin: const EdgeInsets.all(12),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.green.shade50,
+              color: AppTheme.greenSoftFor(Theme.of(context).brightness),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: Colors.green),
             ),
@@ -375,13 +375,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   itemBuilder: (context, index) {
                     final n = list[index];
                     return Card(
-                      color: n.isRead ? null : AppTheme.primaryLight,
+                      color: n.isRead
+                          ? null
+                          : AppTheme.softTintFor(
+                              Theme.of(context).brightness),
                       margin: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 4),
                       child: ListTile(
                         leading: CircleAvatar(
                           backgroundColor: n.isRead
-                              ? AppTheme.primaryLight
+                              ? Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainerHighest
                               : AppTheme.primary,
                           child: Icon(
                             _iconFor(n),
@@ -410,11 +415,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               ),
                           ],
                         ),
-                        trailing: Text(
+                        trailing: AppTheme.timeText(
                           '${n.time.day}/${n.time.month} '
-                          '${n.time.hour}:${n.time.minute.toString().padLeft(2, '0')}',
-                          style:
-                              const TextStyle(fontSize: 11, color: Colors.grey),
+                          '${n.time.hour.toString().padLeft(2, '0')}:${n.time.minute.toString().padLeft(2, '0')}',
+                          fontSize: 11,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onSurfaceVariant,
                         ),
                         onTap: () => _open(n),
                       ),

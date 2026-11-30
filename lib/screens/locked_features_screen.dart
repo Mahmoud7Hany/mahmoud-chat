@@ -138,10 +138,13 @@ class _LockedFeaturesScreenState extends State<LockedFeaturesScreen> {
                             height: 44,
                             decoration: BoxDecoration(
                               color: enabled
-                                  ? Colors.green.shade50
+                                  ? AppTheme.greenSoftFor(
+                                      Theme.of(context).brightness)
                                   : pending != null
-                                      ? Colors.amber.shade50
-                                      : Colors.grey.shade200,
+                                      ? AppTheme.amberSoftFor(
+                                          Theme.of(context).brightness)
+                                      : AppTheme.deletedBubbleFor(
+                                          Theme.of(context).brightness),
                               shape: BoxShape.circle,
                             ),
                             child: Center(
@@ -205,16 +208,20 @@ class _LockedFeaturesScreenState extends State<LockedFeaturesScreen> {
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: 10, vertical: 5),
                                       decoration: BoxDecoration(
-                                        color: Colors.amber.shade100,
+                                        color: AppTheme.amberChipFor(
+                                            Theme.of(context).brightness),
                                         borderRadius: BorderRadius.circular(12),
                                         border: Border.all(color: Colors.amber),
                                       ),
-                                      child: const Text(
+                                      child: Text(
                                         'طلبتها ⏳',
                                         style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.bold,
-                                          color: Colors.brown,
+                                          color: Theme.of(context).brightness ==
+                                                  Brightness.dark
+                                              ? Colors.amber.shade100
+                                              : Colors.brown,
                                         ),
                                       ),
                                     )

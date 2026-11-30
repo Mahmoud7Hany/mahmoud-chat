@@ -139,6 +139,19 @@ Color roleAccent(UserRole role) => switch (role) {
       UserRole.user => const Color(0xFF757575),
     };
 
+/// نظير فاتح لألوان الدور في الوضع الليلي — الألوان الغامقة
+/// بتضيع على الفقاعات الغامقة (ذهبي فاتح/أزرق فاتح/بنفسجي فاتح).
+Color roleAccentDark(UserRole role) => switch (role) {
+      UserRole.superAdmin => const Color(0xFFFFD54F),
+      UserRole.admin => const Color(0xFF64B5F6),
+      UserRole.moderator => const Color(0xFFBA68C8),
+      UserRole.user => const Color(0xFFBDBDBD),
+    };
+
+/// لون الدور حسب الثيم الحالي (فاتح/ليلي).
+Color roleAccentFor(Brightness b, UserRole role) =>
+    b == Brightness.dark ? roleAccentDark(role) : roleAccent(role);
+
 /// وسم مميز جنب اسم عضو الطاقم — بيخلي اسمه مختلف وشكله فخم
 /// عن باقي المستخدمين (تاج ذهبي للمالك 👑، ترس أزرق للأدمن،
 /// درع بنفسجي للمشرف).
@@ -154,7 +167,7 @@ class RoleTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (role == UserRole.user) return const SizedBox.shrink();
-    final color = roleAccent(role);
+    final color = roleAccentFor(Theme.of(context).brightness, role);
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: small ? 5 : 7,

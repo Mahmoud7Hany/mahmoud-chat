@@ -517,7 +517,6 @@ class _ChatScreenState extends State<ChatScreen> {
     if (poll == null) return const SizedBox.shrink();
     final total = poll.options.fold<int>(0, (s, o) => s + o.voterIds.length);
     return Card(
-      color: Colors.white,
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -634,7 +633,7 @@ class _ChatScreenState extends State<ChatScreen> {
               children: [
                 if (conv.isGroup)
                   const CircleAvatar(
-                    backgroundColor: Colors.white24,
+                    backgroundColor: Colors.white38,
                     child: Icon(Icons.group, color: Colors.white),
                   )
                 else if (other != null)
@@ -815,7 +814,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(8),
-                  color: Colors.red.shade100,
+                  color: AppTheme.redSoftFor(
+                      Theme.of(context).brightness),
                   child: const Text(
                     '⛔ إنت محظور من الشات العالمي — مش هتقدر تبعت هنا، بس باقي التطبيق شغال. كلّم الأدمن.',
                     textAlign: TextAlign.center,
@@ -827,7 +827,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(8),
-                  color: Colors.red.shade100,
+                  color: AppTheme.redSoftFor(
+                      Theme.of(context).brightness),
                   child: const Text(
                     '⛔ إنت محظور من إرسال الرسايل — كلّم الأدمن عشان يفك الحظر',
                     textAlign: TextAlign.center,
@@ -840,7 +841,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   width: double.infinity,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  color: Colors.amber.shade100,
+                  color: AppTheme.amberChipFor(
+                      Theme.of(context).brightness),
                   child: Row(
                     children: [
                       const Icon(Icons.push_pin, size: 18, color: Colors.amber),
@@ -865,7 +867,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   width: double.infinity,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  color: AppTheme.primaryLight,
+                  color: AppTheme.softTintFor(
+                      Theme.of(context).brightness),
                   child: Text(
                     '🔍 نتائج البحث عن "$_searchQuery": ${visible.length} رسالة',
                     textAlign: TextAlign.center,
@@ -906,7 +909,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   width: double.infinity,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  color: AppTheme.primaryLight,
+                  color: AppTheme.softTintFor(
+                      Theme.of(context).brightness),
                   child: Row(
                     children: [
                       Expanded(
@@ -928,7 +932,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   width: double.infinity,
                   padding:
                       const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  color: Colors.amber.shade100,
+                  color: AppTheme.amberChipFor(
+                      Theme.of(context).brightness),
                   child: Row(
                     children: [
                       const Expanded(
@@ -945,7 +950,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               Container(
                 padding: const EdgeInsets.all(8),
-                color: Colors.white,
+                color: Theme.of(context).colorScheme.surface,
                 child: Row(
                   children: [
                     IconButton(
@@ -1009,7 +1014,8 @@ class _ChatScreenState extends State<ChatScreen> {
                                   ? 'رسالة مؤقتة ⏳ (تختفي بعد دقيقة)...'
                                   : 'اكتب رسالتك...',
                           filled: true,
-                          fillColor: AppTheme.background,
+                          fillColor: AppTheme.inputFillFor(
+                              Theme.of(context).brightness),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(24),
                             borderSide: BorderSide.none,
