@@ -302,10 +302,13 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// قائمة خيارات الرسالة (بالضغط المطوّل): شوف البروفايل،
   /// رد، تعديل (رسالتي بس)، حفظ/نسخ، تثبيت، بلاغ (رسايل
-  /// غيري)، حذف (رسالتي بس)، وصف ريأكشن — التثبيت بيظهر
-  /// مقفول لو الميزة مش مفعّلة عندي.
+  /// غيري)، حذف (رسالتي، أو أي رسالة لو عندي صلاحية حذف أي
+  /// رسالة — مودريتور بصلاحية أو أدمن/مالك)، وصف ريأكشن —
+  /// التثبيت بيظهر مقفول لو الميزة مش مفعّلة عندي.
   void _showMessageOptions(ChatMessage msg) {
     final isMine = msg.senderId == store.currentUserId;
+    final canDeleteAny =
+        store.hasPerm(Permissions.deleteAnyMessage);
     final isStarred = msg.isStarred;
     // المجهول: محدش يقدر يفتح بروفايله غير الأدمن وصاحب الرسالة.
     final canSeeProfile = !msg.isAnonymous || isMine || store.isAdminViewer;
@@ -432,7 +435,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         'تم إرسال البلاغ للدعم — هيرد عليك في الإشعارات 🙏');
                   },
                 ),
-              if (isMine && !msg.isDeleted)
+              if ((isMine || canDeleteAny) && !msg.isDeleted)
                 ListTile(
                   leading: const Icon(Icons.delete, color: Colors.red),
                   title: const Text('حذف الرسالة',
