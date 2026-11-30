@@ -136,5 +136,43 @@ void main() {
           store.notifications.any((n) => n.id == 'n_old2'), isFalse);
       expect(store.notifications.any((n) => n.id == 'n_keep'), isTrue);
     });
+
+    testWidgets('purge بيمسح «زائر19» حتى من غير الـ handle',
+        (tester) async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      SharedPreferences.setMockInitialValues({});
+      final store = ChatStore(demoSeed: true);
+      await store.load();
+      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+          'ok');
+      // النص الحي الفعلي: «زائر19 (@testuser19) أنشأ حساب جديد» —
+      // وهنا من غير الـ handle خالص عشان المطابقة متعتمدش عليه.
+      store.notifications.add(AppNotification(
+        id: 'n_zaer19',
+        title: 'مستخدم جديد سجّل في التطبيق',
+        body: 'زائر19 أنشأ حساب جديد',
+        time: DateTime.now(),
+      ));
+      store.notifications.add(AppNotification(
+        id: 'n_zaer18',
+        title: 'مستخدم جديد سجّل في التطبيق',
+        body: 'زائر18 أنشأ حساب جديد',
+        time: DateTime.now(),
+      ));
+      // إشعار تسجيل حقيقي (mosta1) لازم يفضل — المسح للقديمة بس.
+      store.notifications.add(AppNotification(
+        id: 'n_mosta1',
+        title: 'مستخدم جديد سجّل في التطبيق',
+        body: 'Mostafa Test (@mosta1) أنشأ حساب جديد',
+        time: DateTime.now(),
+      ));
+      await store.purgeStaleTestNotifications();
+      expect(
+          store.notifications.any((n) => n.id == 'n_zaer19'), isFalse);
+      expect(
+          store.notifications.any((n) => n.id == 'n_zaer18'), isFalse);
+      expect(
+          store.notifications.any((n) => n.id == 'n_mosta1'), isTrue);
+    });
   });
 }

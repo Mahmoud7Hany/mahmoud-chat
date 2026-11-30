@@ -59,8 +59,17 @@ class _HomeScreenState extends State<HomeScreen> {
     await Future.delayed(const Duration(milliseconds: 600));
     if (!mounted) return;
     if (store.notificationPermissionAsked) return;
+    // barrierDismissible: false — الخروج من الحوار لازم يكون
+    // من الزرارين بس (والاتنين بيسجّلوا «اتسأل»): الخروج
+    // بالضغط برّه كان بيرجّع null من غير ما يسجّل، فالحوار
+    // بيرجع تاني (عطل حي 1.5.2).
+    // IgnorePointer على نص الزرارين: محرك الويب بيوقّع hit-test
+    // النص العربي جوه الزرار («Invalid argument» بأرقام عشرية
+    // زي 510.71) وبيبلع الضغطة أحياناً — النص متجاهل والزرار
+    // نفسه لسه بيستقبل الضغطة عادي.
     final enable = await showDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: const Text('فعّل الإشعارات 🔔'),
         content: const Text(
@@ -68,11 +77,11 @@ class _HomeScreenState extends State<HomeScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('مش دلوقتي'),
+            child: const IgnorePointer(child: Text('مش دلوقتي')),
           ),
           ElevatedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('تفعيل الإشعارات'),
+            child: const IgnorePointer(child: Text('تفعيل الإشعارات')),
           ),
         ],
       ),

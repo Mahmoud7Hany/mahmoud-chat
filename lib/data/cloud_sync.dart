@@ -1039,7 +1039,32 @@ class CloudSync {
         );
       }
     } else {
-      await writer.set(coll.doc(convId), _toFirestoreMap(meta));
+      // مستند جديد (أو غايب من الأساس): العضوية مبتتكتبش كاملة
+      // أبداً — نفس حماية الفرع اللي فوق. بذرة محلية قديمة
+      // (الشات العالمي بعضو واحد «me») كانت بتمسح كل الأعضاء
+      // من السحابة بكتابة كاملة (عطل حي 1.5.2: memberIds رجعت
+      // ['me'] والرسايل اترفضت). الميتاداتا بدمج من غير
+      // memberIds، والعضوية إضافات بس بـ arrayUnion (على مستند
+      // جديد بتنشئه بالأعضاء دول، وعلى مستند موجود بتضيف
+      // من غير ما تمسح حد).
+      final metaNoMembers = Map<String, dynamic>.from(meta)
+        ..remove('memberIds');
+      await writer.set(
+        coll.doc(convId),
+        _toFirestoreMap(metaNoMembers),
+        merge: true,
+      );
+      final ids = (meta['memberIds'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [];
+      if (ids.isNotEmpty) {
+        await writer.set(
+          coll.doc(convId),
+          {'memberIds': FieldValue.arrayUnion(ids)},
+          merge: true,
+        );
+      }
     }
     final msgsRef = coll.doc(convId).collection('messages');
     final oldMsgs = (oldEntity?['messages'] as List?) ?? [];

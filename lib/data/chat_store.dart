@@ -1341,6 +1341,20 @@ class ChatStore extends ChangeNotifier {
     // على مستند موجود (زي سجل النشاط) هتترفض كـ update — فالرفع
     // يتأجّل للحفظ الجاي بدل ما يبوّظ دفعات بلا داعي.
     if (_lastCloudJson == null) return;
+    // الأساس ناقص المحادثات (قراءة جزئية — التوكن لسه بيتبدّل
+    // من مجهول لحقيقي فالقراءة المفلترة فشلت): مستخدم عادي
+    // مبيقدرش «ينشئ» شات عالمي (_canWrite بيرفضه)، فأي رسالة
+    // جديدة في الدفعة دي بتتخطى بصمت وتضيع من السحابة
+    // (عطل حي 1.5.2: رسايل mosta9 ظهرت وبعد الريفريش اختفت).
+    // فالرفع يتأجّل لحد ما أول دمج سحابي يجيب المحادثات.
+    // الطاقم مش بيتأجّل: فرع الإنشاء عنده آمن بعد إصلاح
+    // _pushConversation (عضوية arrayUnion بس، من غير مسح).
+    final baseConvs = (_lastCloudJson?['conversations'] as List?) ?? [];
+    if (conversations.isNotEmpty &&
+        baseConvs.isEmpty &&
+        !_realIsStaff()) {
+      return;
+    }
     final data = _toCloudJson();
     // الأساس بيتحدّث بس لو الرفع نجح — لو فشل، الفرق هيترفع
     // تاني في أقرب حفظ (من غير ما يضيع).
@@ -1375,6 +1389,13 @@ class ChatStore extends ChangeNotifier {
     // (set متكرر)، مش ضياع تغيير.
     _lastCloudJson = _stripLocalKeys(remote);
     notifyListeners();
+    // مسح إشعارات الاختبار القديمة بعد كل دمج سحابي — مش في
+    // load() بس: load() بيشتغل قبل الدخول (من غير جلسة) فالمسح
+    // كان بيتخطى (مش طاقم) والقايمة بتيجي من السحابة بعدين من
+    // غير ما حد يمسحها (عطل حي 1.5.2: الإشعارات فضلت ظاهرة
+    // في متصفح نضيف رغم التنظيف). هنا البيانات موجودة فعلاً
+    // والجلسة حقيقية، فالمسح بيوصل.
+    await purgeStaleTestNotifications();
   }
 
   /// دمج نسخة سحابية جديدة (three-way): كل كيان اتعدّل محلياً
@@ -6704,30 +6725,44 @@ Future<bool> removeGroupMember(String convId, String userId) async {
   }
 
   /// مسح لمرة واحدة: إشعارات قديمة عن حسابي اختبار اتمسحوا
-  /// (testuser18/testuser19 — «مستخدم جديد سجّل») لسه ظاهرة
-  /// للمالك. بيتشالوا من القايمة المحلية وبيتمسحوا من السحابة
-  /// مباشرة (المالك يقدر يمسح إشعارات حسب القواعد)؛ وبيتعاد كل
-  /// تحميل لحد ما يختفوا من السحابة نهائياً — لو المسح فشل مرة
+  /// (testuser18 — «مستخدم اختبار»، وtestuser19 — «زائر19»؛
+  /// «مستخدم جديد سجّل») لسه ظاهرة للمالك. بيتشالوا من القايمة
+  /// المحلية وبيتمسحوا من السحابة مباشرة (المالك يقدر يمسح
+  /// إشعارات حسب القواعد)؛ وبيتعاد بعد كل دمج سحابي (مش في
+  /// load() بس — load() بيشتغل قبل الدخول فالمسح كان بيتخطى)
+  /// لحد ما يختفوا من السحابة نهائياً — لو المسح فشل مرة
   /// (كوتا مثلاً)، المحاولة الجاية بتكمله، والقايمة المحلية
   /// بتفضل نضيفة في كل الأحوال.
+  // حارس ضد تشغيل المسح مرتين في نفس الوقت (الدمج السحابي
+  // ممكن يتنادى تاني أثناء الحذف بسبب الـ listeners).
+  bool _purgingStaleNotifications = false;
+
   Future<void> purgeStaleTestNotifications() async {
-    if (!_realIsStaff()) return;
-    final stale = notifications.where((n) {
-      final hay = '${n.title} ${n.body}'.toLowerCase();
-      return hay.contains('testuser18') || hay.contains('testuser19');
-    }).toList();
-    if (stale.isEmpty) return;
-    for (final n in stale) {
-      try {
-        await FirebaseBackend.firestore
-            .collection('notifications')
-            .doc(n.id)
-            .delete();
-      } catch (_) {}
+    if (!_realIsStaff() || _purgingStaleNotifications) return;
+    _purgingStaleNotifications = true;
+    try {
+      final stale = notifications.where((n) {
+        final hay = '${n.title} ${n.body}'.toLowerCase();
+        return hay.contains('testuser18') ||
+            hay.contains('testuser19') ||
+            hay.contains('زائر18') ||
+            hay.contains('زائر19');
+      }).toList();
+      if (stale.isEmpty) return;
+      for (final n in stale) {
+        try {
+          await FirebaseBackend.firestore
+              .collection('notifications')
+              .doc(n.id)
+              .delete();
+        } catch (_) {}
+      }
+      notifications.removeWhere((n) => stale.any((s) => s.id == n.id));
+      await _saveLocal();
+      notifyListeners();
+    } finally {
+      _purgingStaleNotifications = false;
     }
-    notifications.removeWhere((n) => stale.any((s) => s.id == n.id));
-    await _saveLocal();
-    notifyListeners();
   }
 
   /// لو المستخدم الحالي مش عضو في الشات العالمي (محلياً)،
