@@ -100,6 +100,64 @@ service cloud.firestore {
       return signedIn() && myRole() == 'superAdmin';
     }
 
+    // ---------- الإغلاق الكامل (Lockdown) ----------
+    // البوابة: أثناء الإغلاق مفيش قراءة/كتابة لأي مستخدم عادي
+    // من غير منحة دخول صالحة. المالك/الأدمن/المودريتور معفيين
+    // (بالدور — الإعفاء خاص بالإغلاق بس ومش بيغيّر صلاحيات اللوحة).
+    function lockdownOn() {
+      return get(/databases/$(database)/documents/lockdown/state)
+          .data.get('enabled', false) == true;
+    }
+
+    function isLockdownExempt() {
+      return signedIn() && myRole() in ['superAdmin', 'admin', 'moderator'];
+    }
+
+    // منحة الدخول بتاعتي صالحة؟ الكود مربوط بيّا ومش ملغي
+    // ومش منتهي، والمنحة نفسها مش منتهية.
+    function hasValidGrant() {
+      let uid = myUserId();
+      let acc = uid == null
+          ? {}
+          : get(/databases/$(database)/documents/lockdownAccess/$(uid)).data;
+      let codeId = acc.get('codeId', '');
+      let code = codeId == ''
+          ? {}
+          : get(/databases/$(database)/documents/lockdownCodes/$(codeId)).data;
+      return codeId != ''
+          && (acc.get('expiresAt', null) == null
+              || acc.get('expiresAt', null) > request.time)
+          && code.get('revoked', false) == false
+          && code.get('boundUserId', '') == uid
+          && (code.get('expiresAt', null) == null
+              || code.get('expiresAt', null) > request.time);
+    }
+
+    function lockdownAllows() {
+      return !lockdownOn() || isLockdownExempt() || hasValidGrant();
+    }
+
+    // قفل المحاولات: محاولات كود غلط كتير → lockedUntil في المستقبل.
+    function attemptLocked() {
+      let uid = myUserId();
+      let a = uid == null
+          ? {}
+          : get(/databases/$(database)/documents/lockdownAttempts/$(uid)).data;
+      let until = a.get('lockedUntil', null);
+      return until != null && until > request.time;
+    }
+
+    // الكود صالح لمنحة ليّا: مربوط بيّا ومش ملغي ومش منتهي،
+    // وتاريخ انتهاء المنحة المكتوب مطابق لتاريخ انتهاء الكود.
+    function lockdownCodeValidForMe(codeId, expiresAt) {
+      let c = get(/databases/$(database)/documents/lockdownCodes/$(codeId)).data;
+      return c.get('boundUserId', '') == myUserId()
+          && c.get('revoked', false) == false
+          && (c.get('expiresAt', null) == null
+              || c.get('expiresAt', null) > request.time)
+          && c.get('expiresAt', null) == expiresAt;
+    }
+
     // ---------- ربط Auth بالمستخدم (uid ← userId) ----------
     // الإنشاء: الربط لازم يطابق مستند users اللي الـ authUid
     // بتاعه هو الـ uid بتاعي — مينفعش أربط نفسي بحساب حد تاني.
@@ -123,7 +181,7 @@ service cloud.firestore {
     // الكتابة مقفولة: الإنشاء للمستخدم نفسه بس وبالحقول العامة بس،
     // والتعديل لنفسه بالحقول العامة بس، والحذف للمالك بس.
     match /users/{userId} {
-      allow read: if signedIn() && (isMe(userId) || isStaff());
+      allow read: if signedIn() && (isMe(userId) || isStaff()) && lockdownAllows();
       allow create: if signedIn()
           && request.resource.data.get('authUid', '') == myUid()
           && request.resource.data.get('id', '') == userId
@@ -149,8 +207,8 @@ service cloud.firestore {
                     'fcmTokens', 'fcmTokenUpdatedAt', 'features',
                     'inviteCodeUsed', 'inviteCodeId',
                     'memberNumber', 'isVerified', 'joinedAt',
-                  ]));
-      allow delete: if isOwner();
+                  ])) && lockdownAllows();
+      allow delete: if isOwner() && lockdownAllows();
     }
 
     // ---------- البروفايلات العامة (الاسم والصورة ورقم العضوية) ----------
@@ -159,7 +217,7 @@ service cloud.firestore {
     // بس — لا قوايم حظر ولا lastSeenAt ولا نقاط ولا authUid.
     // مستند users الخاص (فيه الحقول دي) بيتقرا لصاحبه والطاقم بس.
     match /publicProfiles/{userId} {
-      allow read: if signedIn();
+      allow read: if signedIn() && lockdownAllows();
       allow create: if signedIn() && isMe(userId)
           && request.resource.data.get('id', '') == userId
           && request.resource.data.keys().hasOnly([
@@ -175,8 +233,8 @@ service cloud.firestore {
                     'avatarFrame', 'memberNumber', 'isOnline', 'bio',
                     'isVerified', 'badgeIds', 'whoCanSeePhoto',
                     'whoCanSeeStatus', 'whoCanSeeLastSeen',
-                  ]));
-      allow delete: if isOwner();
+                  ])) && lockdownAllows();
+      allow delete: if isOwner() && lockdownAllows();
     }
 
     // ---------- سجلات الوصول (الدور والصلاحيات والحظر) ----------
@@ -217,7 +275,7 @@ service cloud.firestore {
           ]);
     }
     match /userAccess/{userId} {
-      allow read: if signedIn() && (isMe(userId) || isStaff());
+      allow read: if signedIn() && (isMe(userId) || isStaff()) && lockdownAllows();
       allow create: if signedIn() && isMe(userId)
           && userAccessCreateOK(request.resource.data, userId);
       // التعديل: المالك أي حاجة؛ المودريتور بصلاحية فردية يعدّل
@@ -231,8 +289,8 @@ service cloud.firestore {
                   .hasOnly(['isMuted']))
           || (isMe(userId)
               && request.resource.data.diff(resource.data).affectedKeys()
-                  .hasOnly(['fcmTokens', 'fcmTokenUpdatedAt']));
-      allow delete: if isOwner();
+                  .hasOnly(['fcmTokens', 'fcmTokenUpdatedAt'])) && lockdownAllows();
+      allow delete: if isOwner() && lockdownAllows();
     }
 
     // ---------- محاولات إعادة تعيين كلمة السر ----------
@@ -248,7 +306,7 @@ service cloud.firestore {
               request.resource.data.get('answer', '');
       allow read, update: if false;
       allow delete: if signedIn()
-          && resource.data.get('requesterUid', '') == myUid();
+          && resource.data.get('requesterUid', '') == myUid() && lockdownAllows();
     }
 
     // ---------- المحادثات والرسائل ----------
@@ -318,41 +376,41 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/conversations/$(convId)).data;
     }
     match /conversations/{convId} {
-      allow read: if signedIn() && convVisible(resource.data);
+      allow read: if signedIn() && convVisible(resource.data) && lockdownAllows();
       // الإنشاء: الطاقم أو عضو بيحط نفسه في الأعضاء — بس
       // العضو العادي مينفعش يخلق شات عالمي ولا محادثة
       // مؤرشفة (دول للمالك/الأدمن بس).
       allow create: if signedIn() && (isStaff()
           || (request.resource.data.memberIds.hasAny([myUserId()])
               && request.resource.data.get('isGlobal', false) != true
-              && request.resource.data.get('isArchived', false) != true));
+              && request.resource.data.get('isArchived', false) != true)) && lockdownAllows();
       allow update: if signedIn() && (isAdmin()
           || (convVisible(resource.data) && memberIdsSelfOnly()
               && request.resource.data.diff(resource.data).affectedKeys()
                   .hasOnly(['memberIds']))
           || (convVisible(resource.data) && memberMetaOnly())
-          || (joinOnlySelf() && joinAllowed(convId)));
-      allow delete: if isAdmin();
+          || (joinOnlySelf() && joinAllowed(convId))) && lockdownAllows();
+      allow delete: if isAdmin() && lockdownAllows();
       // الرسائل: مستند لكل رسالة — القراءة لأعضاء المحادثة بس،
       // والإنشاء لعضو بيبعت باسمه هو (أو الطاقم)، والتعديل/
       // الحذف لصاحبها أو الطاقم.
       match /messages/{messageId} {
         allow read: if signedIn() && (isStaff()
             || parentConv(convId).isGlobal == true
-            || parentConv(convId).memberIds.hasAny([myUserId()]));
+            || parentConv(convId).memberIds.hasAny([myUserId()])) && lockdownAllows();
         allow create: if signedIn() && (isAdmin()
             || (parentConv(convId).memberIds.hasAny([myUserId()])
-                && request.resource.data.senderId == myUserId()));
+                && request.resource.data.senderId == myUserId())) && lockdownAllows();
         allow update, delete: if isAdmin()
           || myModPerm('deleteAnyMessage')
-          || resource.data.senderId == myUserId();
+          || resource.data.senderId == myUserId() && lockdownAllows();
       }
       // محاولات الانضمام للجروب المقفول: إنشاء/قراءة/حذف
       // لصاحب المحاولة (الـ uid هو معرّف المستند) أو الطاقم.
       match /joinAttempts/{attemptId} {
-        allow create: if signedIn() && myUid() == attemptId;
+        allow create: if signedIn() && myUid() == attemptId && lockdownAllows();
         allow read, delete: if signedIn()
-            && (myUid() == attemptId || isStaff());
+            && (myUid() == attemptId || isStaff()) && lockdownAllows();
         allow update: if false;
       }
     }
@@ -362,30 +420,30 @@ service cloud.firestore {
     // الجروب أو الطاقم، وعدد الأعضاء يتغيّر بمقدار 1 بس
     // (انضمام/مغادرة) لأي مسجّل، والحذف للطاقم أو صاحب الجروب.
     match /groupDirectory/{docId} {
-      allow read: if signedIn();
+      allow read: if signedIn() && lockdownAllows();
       allow create: if signedIn() &&
-          (isStaff() || request.resource.data.createdBy == myUserId());
+          (isStaff() || request.resource.data.createdBy == myUserId()) && lockdownAllows();
       allow update: if signedIn() && (isStaff() ||
           (request.resource.data.diff(resource.data).affectedKeys()
                   .hasOnly(['memberCount']) &&
               ((request.resource.data.memberCount -
                           resource.data.memberCount) == 1 ||
                   (request.resource.data.memberCount -
-                          resource.data.memberCount) == -1)));
+                          resource.data.memberCount) == -1))) && lockdownAllows();
       allow delete: if signedIn() && (isStaff() ||
-          resource.data.createdBy == myUserId());
+          resource.data.createdBy == myUserId()) && lockdownAllows();
     }
 
     match /tickets/{ticketId} {
       allow read: if signedIn()
-        && (resource.data.userId == myUserId() || isStaff());
+        && (resource.data.userId == myUserId() || isStaff()) && lockdownAllows();
       // الإنشاء لأي مسجّل — البذرة الأولية فيها عناصر
       // مستخدمين تانيين؛ القراءة/التعديل لصاحبها أو الطاقم.
-      allow create: if signedIn();
+      allow create: if signedIn() && lockdownAllows();
       allow update: if isAdmin()
         || myModPerm('replyTickets')
-        || resource.data.userId == myUserId();
-      allow delete: if isAdmin();
+        || resource.data.userId == myUserId() && lockdownAllows();
+      allow delete: if isAdmin() && lockdownAllows();
     }
 
     // ---------- الإشعارات ----------
@@ -394,24 +452,24 @@ service cloud.firestore {
         && (resource.data.targetUserId == myUserId()
             || resource.data.targetUserId == null
             || resource.data.category == 'staff' && isStaff()
-            || isAdmin());
-      allow create: if signedIn();
-      allow update: if signedIn() && resource.data.targetUserId == myUserId();
-      allow delete: if isAdmin();
+            || isAdmin()) && lockdownAllows();
+      allow create: if signedIn() && lockdownAllows();
+      allow update: if signedIn() && resource.data.targetUserId == myUserId() && lockdownAllows();
+      allow delete: if isAdmin() && lockdownAllows();
     }
 
     // ---------- البلاغات وطلبات المزايا ----------
     match /reports/{reportId} {
-      allow read: if isStaff();
-      allow create: if signedIn();
-      allow update: if isAdmin() || myModPerm('manageReports');
-      allow delete: if isAdmin();
+      allow read: if isStaff() && lockdownAllows();
+      allow create: if signedIn() && lockdownAllows();
+      allow update: if isAdmin() || myModPerm('manageReports') && lockdownAllows();
+      allow delete: if isAdmin() && lockdownAllows();
     }
     match /featureRequests/{reqId} {
-      allow read: if signedIn();
-      allow create: if signedIn();
-      allow update: if isAdmin();
-      allow delete: if isAdmin();
+      allow read: if signedIn() && lockdownAllows();
+      allow create: if signedIn() && lockdownAllows();
+      allow update: if isAdmin() && lockdownAllows();
+      allow delete: if isAdmin() && lockdownAllows();
     }
 
     // ---------- الدعوات والشارات والمكافآت ----------
@@ -421,106 +479,106 @@ service cloud.firestore {
     // الأكواد الفعّالة ويشوف مين استخدمها.
     match /inviteCodes/{code} {
       allow get: if signedIn();
-      allow list: if isStaff();
-      allow create, update, delete: if isAdmin();
+      allow list: if isStaff() && lockdownAllows();
+      allow create, update, delete: if isAdmin() && lockdownAllows();
     }
     match /badgeDefs/{badgeId} {
-      allow read: if signedIn();
-      allow create, update, delete: if isAdmin();
+      allow read: if signedIn() && lockdownAllows();
+      allow create, update, delete: if isAdmin() && lockdownAllows();
     }
     match /rewards/{rewardId} {
-      allow read: if signedIn();
-      allow create, update, delete: if isAdmin();
+      allow read: if signedIn() && lockdownAllows();
+      allow create, update, delete: if isAdmin() && lockdownAllows();
     }
 
     // ---------- سجل النشاط والإعدادات العامة ----------
     match /activityLog/{logId} {
-      allow read: if isStaff();
-      allow create: if signedIn();
-      allow delete: if isAdmin();
+      allow read: if isStaff() && lockdownAllows();
+      allow create: if signedIn() && lockdownAllows();
+      allow delete: if isAdmin() && lockdownAllows();
     }
     match /settings/app {
-      allow read: if signedIn();
-      allow write: if isAdmin();
+      allow read: if signedIn() && lockdownAllows();
+      allow write: if isAdmin() && lockdownAllows();
     }
     // أكواد الأدمن لمرة واحدة — للطاقم بس (مش أي مسجّل).
     match /settings/admin {
-      allow read: if isStaff();
-      allow write: if isAdmin();
+      allow read: if isStaff() && lockdownAllows();
+      allow write: if isAdmin() && lockdownAllows();
     }
     match /settings/{docId} {
-      allow read: if signedIn() && docId != 'admin';
-      allow write: if isAdmin();
+      allow read: if signedIn() && docId != 'admin' && lockdownAllows();
+      allow write: if isAdmin() && lockdownAllows();
     }
 
     // ---------- باقي المجموعات (حظر/طلبات/جدولة/استطلاعات/حالات) ----------
     match /banRecords/{id} {
-      allow read: if isStaff();
-      allow write: if isAdmin() || myModPerm('banUsers');
+      allow read: if isStaff() && lockdownAllows();
+      allow write: if isAdmin() || myModPerm('banUsers') && lockdownAllows();
     }
     match /pairBlocks/{id} {
-      allow read: if signedIn();
-      allow write: if signedIn();
+      allow read: if signedIn() && lockdownAllows();
+      allow write: if signedIn() && lockdownAllows();
     }
     match /chatRequests/{id} {
-      allow read: if signedIn();
-      allow create: if signedIn();
-      allow update: if signedIn();
-      allow delete: if isStaff();
+      allow read: if signedIn() && lockdownAllows();
+      allow create: if signedIn() && lockdownAllows();
+      allow update: if signedIn() && lockdownAllows();
+      allow delete: if isStaff() && lockdownAllows();
     }
     match /scheduledMessages/{id} {
-      allow read: if isStaff();
-      allow write: if isAdmin();
+      allow read: if isStaff() && lockdownAllows();
+      allow write: if isAdmin() && lockdownAllows();
     }
     match /polls/{id} {
-      allow read: if signedIn();
-      allow create: if signedIn();
-      allow update: if signedIn();
-      allow delete: if isAdmin();
+      allow read: if signedIn() && lockdownAllows();
+      allow create: if signedIn() && lockdownAllows();
+      allow update: if signedIn() && lockdownAllows();
+      allow delete: if isAdmin() && lockdownAllows();
     }
     match /statuses/{id} {
-      allow read: if signedIn();
+      allow read: if signedIn() && lockdownAllows();
       // الإنشاء لأي مسجّل — البذرة الأولية فيها عناصر
       // مستخدمين تانيين؛ القراءة/التعديل لصاحبها أو الطاقم.
-      allow create: if signedIn();
+      allow create: if signedIn() && lockdownAllows();
       allow update, delete: if signedIn()
-        && resource.data.userId == myUserId();
+        && resource.data.userId == myUserId() && lockdownAllows();
     }
     match /forcedMessages/{id} {
-      allow read: if signedIn();
-      allow write: if isAdmin();
+      allow read: if signedIn() && lockdownAllows();
+      allow write: if isAdmin() && lockdownAllows();
     }
     match /notices/{id} {
-      allow read: if signedIn();
-      allow write: if isAdmin();
+      allow read: if signedIn() && lockdownAllows();
+      allow write: if isAdmin() && lockdownAllows();
     }
     match /broadcasts/{id} {
-      allow read: if signedIn();
-      allow write: if isAdmin();
+      allow read: if signedIn() && lockdownAllows();
+      allow write: if isAdmin() && lockdownAllows();
     }
 
     // ---------- الحظر الشامل وتصاريح الدخول المؤقتة ----------
     match /deviceBans/{deviceId} {
       // أي مسجّل يقدر يقرأ (عشان فحص الحظر عند الدخول).
       allow read: if signedIn();
-      allow write: if isAdmin();
+      allow write: if isAdmin() && lockdownAllows();
     }
     // أكواد الأدمن لمرة واحدة — الكود نفسه هو السر: أي مسجّل
     // يقدر يعمل get لكود واحد بالمعرّف، والقايمة والإنشاء
     // للسوبر أدمن بس، والحذف للي معاه الكود (استهلاكه).
     match /adminCodes/{code} {
       allow get: if signedIn();
-      allow list: if isStaff();
-      allow create, update: if isSuperAdmin();
-      allow delete: if signedIn();
+      allow list: if isStaff() && lockdownAllows();
+      allow create, update: if isSuperAdmin() && lockdownAllows();
+      allow delete: if signedIn() && lockdownAllows();
     }
 
     match /accessGrants/{grantId} {
       // القراءة: الطاقم بيعمل list؛ أي مسجّل يقدر يعمل get
       // لتصريح واحد بالكود (الكود نفسه هو السر).
       allow get: if signedIn();
-      allow list: if isStaff();
-      allow create, delete: if isSuperAdmin();
+      allow list: if isStaff() && lockdownAllows();
+      allow create, delete: if isSuperAdmin() && lockdownAllows();
       // التعديل: السوبر أدمن أي حاجة؛ والمستخدِم نفسه بس
       // يسجّل استخدام (usesCount +1 مع آخر استخدام) لتصريح
       // ساري ومش ملغي ومش مستنفد.
@@ -531,19 +589,82 @@ service cloud.firestore {
           request.resource.data.usesCount ==
               resource.data.usesCount + 1 &&
           (resource.data.maxUses == 0 ||
-              resource.data.usesCount < resource.data.maxUses));
+              resource.data.usesCount < resource.data.maxUses)) && lockdownAllows();
+    }
+
+
+    // ---------- الإغلاق الكامل: الحالة والأكواد والمنح والمحاولات ----------
+    match /lockdown/state {
+      allow read: if signedIn();
+      allow write: if isOwner();
+    }
+    match /lockdownCodes/{code} {
+      // قراءة كود واحد بالـ id (الكود نفسه هو السر) — بس لو
+      // المحاولات مش مقفولة. الـ list للطاقم بس.
+      allow get: if signedIn() && !attemptLocked();
+      allow list: if isStaff();
+      allow create, delete: if isOwner();
+      // التعديل: المالك أي حاجة؛ والمستخدِم نفسه بس يربط كود
+      // مش مربوط بحد (أو مربوط بيه أصلاً) — وحقل الربط بس —
+      // والكود مش ملغي ومش منتهي.
+      allow update: if isOwner() || (signedIn()
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['boundUserId'])
+          && (resource.data.get('boundUserId', null) == null
+              || resource.data.get('boundUserId', null) == myUserId())
+          && request.resource.data.get('boundUserId', '') == myUserId()
+          && resource.data.get('revoked', false) == false
+          && (resource.data.get('expiresAt', null) == null
+              || resource.data.get('expiresAt', null) > request.time));
+    }
+    match /lockdownAccess/{userId} {
+      allow get: if signedIn() && (isMe(userId) || isStaff());
+      // الإنشاء: المستخدم نفسه بس، والمنحة مطابقة للكود
+      // المربوط بيه (السيرفر بيتحقق — مش الواجهة بس).
+      allow create: if signedIn() && isMe(userId)
+          && request.resource.data.get('userId', '') == userId
+          && request.resource.data.get('codeId', '') != ''
+          && request.resource.data.keys().hasOnly([
+            'id', 'userId', 'codeId', 'grantedAt', 'expiresAt',
+          ])
+          && lockdownCodeValidForMe(
+              request.resource.data.codeId,
+              request.resource.data.get('expiresAt', null));
+      // المنحة غير قابلة للتعديل — الإلغاء من الكود نفسه.
+      allow update: if false;
+      allow delete: if isOwner();
+    }
+    match /lockdownAttempts/{userId} {
+      allow get: if isMe(userId);
+      allow create: if isMe(userId)
+          && request.resource.data.get('userId', '') == userId
+          && request.resource.data.get('failedCount', 0) == 1
+          && request.resource.data.keys().hasOnly([
+            'id', 'userId', 'failedCount', 'lockedUntil', 'lastAttemptAt',
+          ]);
+      allow update: if isMe(userId)
+          && request.resource.data.get('userId', '') == userId
+          && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['failedCount', 'lockedUntil', 'lastAttemptAt'])
+          && request.resource.data.get('failedCount', 0)
+              == resource.data.get('failedCount', 0) + 1
+          && (resource.data.get('lockedUntil', null) == null
+              || request.resource.data.get('lockedUntil', null) == null
+              || request.resource.data.get('lockedUntil', null)
+                  >= resource.data.get('lockedUntil', null));
+      allow delete: if isOwner();
     }
 
     // ---------- نقاط المستخدمين ----------
     match /pointsLog/{id} {
-      allow read: if signedIn();
-      allow create: if signedIn();
-      allow delete: if isAdmin();
+      allow read: if signedIn() && lockdownAllows();
+      allow create: if signedIn() && lockdownAllows();
+      allow delete: if isAdmin() && lockdownAllows();
     }
     match /nameChangeHistory/{id} {
-      allow read: if isStaff();
-      allow create: if signedIn();
-      allow delete: if isAdmin();
+      allow read: if isStaff() && lockdownAllows();
+      allow create: if signedIn() && lockdownAllows();
+      allow delete: if isAdmin() && lockdownAllows();
     }
   }
 }

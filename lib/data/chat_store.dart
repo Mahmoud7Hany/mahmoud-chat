@@ -19,6 +19,8 @@ import '../logic/chat_logic.dart';
 import '../models/models.dart';
 import '../services/web_notifications.dart';
 import 'demo_data.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import '../services/firebase_backend.dart';
 import 'cloud_sync.dart';
 
@@ -50,6 +52,18 @@ enum JoinGroupResult {
   failed,
   /// عضو فيها أصلاً.
   alreadyMember,
+}
+
+/// نتيجة محاولة استرداد كود دخول أثناء الإغلاق.
+enum LockdownRedeemResult {
+  ok, // دخل بنجاح
+  empty, // الكود فاضي
+  wrongCode, // الكود مش موجود
+  expired, // الكود انتهى تاريخه
+  revoked, // الكود ملغي
+  alreadyUsed, // الكود مربوط بمستخدم تاني
+  attemptsLocked, // محاولات غلط كتير — مقفول 15 دقيقة
+  failed, // فشل غير متوقع (شبكة/سحابة)
 }
 
 class ChatStore extends ChangeNotifier {
@@ -147,6 +161,50 @@ class ChatStore extends ChangeNotifier {
   /// الرسائل المجهولة بهوية صاحبها الحقيقية + علامة "مجهول".
   bool get isAdminViewer =>
       me.role == UserRole.superAdmin || me.role == UserRole.admin;
+
+  // ================= الإغلاق الكامل (Lockdown) =================
+
+  /// حالة الإغلاق (من مستند lockdown/state) — null = لسه ما اتقريتش.
+  LockdownState? lockdownState;
+
+  /// هل حالة الإغلاق اتعرفت؟ (قبل أول قراءة منعتبرش الموقع مقفول
+  /// عشان الواجهة متطردش المستخدم قبل ما تعرف).
+  bool lockdownStateKnown = false;
+
+  /// منحتي للدخول أثناء الإغلاق (null = مفيش منحة).
+  LockdownAccess? myLockdownAccess;
+
+  /// الكود المربوط بمنحتي (عشان نعرف اتلغى/انتهى فوراً).
+  LockdownCode? myLockdownCode;
+
+  StreamSubscription? _lockdownStateSub;
+  StreamSubscription? _lockdownAccessSub;
+  StreamSubscription? _lockdownCodeSub;
+  String _lockdownListenedUserId = '';
+
+  /// هل دوري معفي من الإغلاق؟ (المالك/الأدمن/المودريتور — بالدور).
+  bool get isLockdownExempt {
+    if (users.isEmpty || currentUserId.isEmpty) return false;
+    final r = me.role;
+    return r == UserRole.superAdmin ||
+        r == UserRole.admin ||
+        r == UserRole.moderator;
+  }
+
+  /// هل أنا مطرود من الموقع دلوقتي؟ (الإغلاق شغال + مش معفي +
+  /// مفيش منحة صالحة). قبل ما حالة الإغلاق تتعرف → false.
+  bool get isLockedOut {
+    if (currentUserId.isEmpty) return false;
+    if (!lockdownStateKnown) return false;
+    if (lockdownState?.enabled != true) return false;
+    if (isLockdownExempt) return false;
+    final acc = myLockdownAccess;
+    if (acc == null || acc.isExpired) return true;
+    return false;
+  }
+
+  /// تاريخ انتهاء منحتي (null = دائم أو مفيش منحة).
+  DateTime? get lockdownGrantExpiresAt => myLockdownAccess?.expiresAt;
 
   /// هل المستخدم ده محظور من الشات العالمي؟
   bool isGlobalBanned(String userId) => globalBannedIds.contains(userId);
@@ -740,6 +798,9 @@ class ChatStore extends ChangeNotifier {
       deviceId = await FirebaseBackend.deviceFingerprint();
       _applyConversationVisibility();
       _restartListeners();
+      // حالة الإغلاق قبل أول رسمة للرئيسية — عشان المستخدم
+      // المقفول ميشوفش الرئيسية لحظة قبل الطرد.
+      await _fetchLockdownStateOnce();
     }
 
     _expireBans(); // فك الحظر المؤقت اللي مدته خلصت
@@ -1232,6 +1293,9 @@ class ChatStore extends ChangeNotifier {
 
   Future<void> _pushToCloud() async {
     if (!CloudSync.enabled) return;
+    // أثناء الإغلاق والمستخدم مطرود: الرفع بيتأجّل (مش بيفشل) —
+    // الكتابة مرفوضة من القواعد أصلاً، فمحاولة الرفع ضوضاء بس.
+    if (isLockedOut) return;
     // هوية الكاتب (الدور الحقيقي مش دور جلسة التصريح) — عشان
     // الرفع يتخطى الكتابات الممنوعة عليه بدل ما تبوّظ الدفعة.
     ChatUser? current;
@@ -6048,6 +6112,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
   /// بس لو المجموعة اتغيّرت فعلاً.
   void _restartListeners({bool force = false}) {
     if (!CloudSync.enabled) return;
+    _startLockdownListeners();
     // من غير جلسة مفيش استماع أصلاً (خصوصية + القواعد بتمنع).
     if (currentUserId.isEmpty) {
       CloudSync.stopListeners();
@@ -6071,6 +6136,338 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       _realIsStaff(),
     );
     _startMessagePoll();
+  }
+
+  /// بدء الاستماع لحالة الإغلاق + منحتي + الكود المربوط — بيتنده
+  /// من _restartListeners (عند كل تغيير جلسة) فبيتحدّث لحظياً.
+  /// idempotent: لو الاشتراكات شغالة لنفس المستخدم مبيعيدش حاجة.
+  void _startLockdownListeners() {
+    if (!CloudSync.enabled) return;
+    if (_lockdownStateSub != null &&
+        _lockdownListenedUserId == currentUserId) {
+      return;
+    }
+    _lockdownStateSub?.cancel();
+    _lockdownAccessSub?.cancel();
+    _lockdownCodeSub?.cancel();
+    _lockdownListenedUserId = currentUserId;
+    final fs = FirebaseBackend.firestore;
+    _lockdownStateSub = fs
+        .collection('lockdown')
+        .doc('state')
+        .snapshots()
+        .listen(_onLockdownStateDoc, onError: (_) {});
+    if (currentUserId.isEmpty) {
+      myLockdownAccess = null;
+      myLockdownCode = null;
+      return;
+    }
+    _lockdownAccessSub = fs
+        .collection('lockdownAccess')
+        .doc(currentUserId)
+        .snapshots()
+        .listen(_onLockdownAccessDoc, onError: (_) {});
+  }
+
+  void _onLockdownStateDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    if (!d.exists || d.data() == null) {
+      lockdownState = LockdownState(enabled: false);
+    } else {
+      lockdownState = LockdownState.fromJson({...d.data()!, 'id': d.id});
+    }
+    lockdownStateKnown = true;
+    notifyListeners();
+  }
+
+  void _onLockdownAccessDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    _lockdownCodeSub?.cancel();
+    if (!d.exists || d.data() == null) {
+      myLockdownAccess = null;
+      myLockdownCode = null;
+    } else {
+      myLockdownAccess =
+          LockdownAccess.fromJson({...d.data()!, 'id': d.id});
+      final codeId = myLockdownAccess!.codeId;
+      if (codeId.isNotEmpty) {
+        _lockdownCodeSub = FirebaseBackend.firestore
+            .collection('lockdownCodes')
+            .doc(codeId)
+            .snapshots()
+            .listen(_onLockdownCodeDoc, onError: (_) {});
+      } else {
+        myLockdownCode = null;
+      }
+    }
+    notifyListeners();
+  }
+
+  void _onLockdownCodeDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    if (!d.exists || d.data() == null) {
+      myLockdownCode = null;
+    } else {
+      myLockdownCode = LockdownCode.fromJson({...d.data()!, 'id': d.id});
+    }
+    notifyListeners();
+  }
+
+  /// قراءة حالة الإغلاق مرة واحدة (قبل أول رسمة للرئيسية).
+  Future<void> _fetchLockdownStateOnce() async {
+    if (!CloudSync.enabled) return;
+    try {
+      final d = await FirebaseBackend.firestore
+          .collection('lockdown')
+          .doc('state')
+          .get();
+      if (d.exists && d.data() != null) {
+        lockdownState = LockdownState.fromJson({...d.data()!, 'id': d.id});
+      } else {
+        lockdownState = LockdownState(enabled: false);
+      }
+      lockdownStateKnown = true;
+    } catch (_) {}
+  }
+
+  /// قراءة محاولاتي (من غير ما تفشل العملية لو مفيش مستند).
+  Future<LockdownAttempts?> _fetchLockdownAttempts() async {
+    if (!CloudSync.enabled || currentUserId.isEmpty) return null;
+    try {
+      final d = await FirebaseBackend.firestore
+          .collection('lockdownAttempts')
+          .doc(currentUserId)
+          .get();
+      if (!d.exists || d.data() == null) return null;
+      return LockdownAttempts.fromJson({...d.data()!, 'id': d.id});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// محاولات الكود الغلط بتاعتي — للشاشة (عشان تعرض الفاضل).
+  Future<LockdownAttempts?> fetchMyLockdownAttempts() =>
+      _fetchLockdownAttempts();
+
+  /// تسجيل محاولة كود غلط: failedCount +1، وكل 5 محاولات قفل
+  /// 15 دقيقة. القواعد بتفرض الزيادة بـ 1 بس.
+  Future<void> _recordLockdownFailedAttempt() async {
+    if (!CloudSync.enabled || currentUserId.isEmpty) return;
+    try {
+      final fs = FirebaseBackend.firestore;
+      final ref = fs.collection('lockdownAttempts').doc(currentUserId);
+      final now = DateTime.now();
+      final cur = await _fetchLockdownAttempts();
+      final count = (cur?.failedCount ?? 0) + 1;
+      final lockedUntil = count % LockdownAttempts.maxAttempts == 0
+          ? Timestamp.fromDate(now.add(LockdownAttempts.lockDuration))
+          : (cur?.lockedUntil != null
+              ? Timestamp.fromDate(cur!.lockedUntil!)
+              : null);
+      await ref.set({
+        'id': currentUserId,
+        'userId': currentUserId,
+        'failedCount': count,
+        'lockedUntil': lockedUntil,
+        'lastAttemptAt': Timestamp.fromDate(now),
+      }, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
+  /// استرداد كود دخول أثناء الإغلاق: قراءة الكود ← ربطه بيّا ←
+  /// إنشاء المنحة. كل خطوة بيتحقق منها السيرفر (القواعد).
+  Future<LockdownRedeemResult> redeemLockdownCode(String rawCode) async {
+    final code = rawCode.trim().toUpperCase();
+    if (code.isEmpty) return LockdownRedeemResult.empty;
+    if (!CloudSync.enabled || currentUserId.isEmpty) {
+      return LockdownRedeemResult.failed;
+    }
+    // محاولاتي مقفولة؟ (فحص محلي سريع — القاعدة بتمنع القراءة كمان).
+    final attempts = await _fetchLockdownAttempts();
+    if (attempts != null && attempts.isLocked) {
+      return LockdownRedeemResult.attemptsLocked;
+    }
+    // 1) قراءة الكود (get واحد بالـ id — الكود نفسه هو السر).
+    LockdownCode lc;
+    try {
+      final d = await FirebaseBackend.firestore
+          .collection('lockdownCodes')
+          .doc(code)
+          .get();
+      if (!d.exists || d.data() == null) {
+        await _recordLockdownFailedAttempt();
+        return LockdownRedeemResult.wrongCode;
+      }
+      lc = LockdownCode.fromJson({...d.data()!, 'id': d.id});
+    } catch (_) {
+      return LockdownRedeemResult.failed;
+    }
+    if (lc.revoked) return LockdownRedeemResult.revoked;
+    if (lc.isExpired) return LockdownRedeemResult.expired;
+    if (lc.boundUserId != null && lc.boundUserId != currentUserId) {
+      return LockdownRedeemResult.alreadyUsed;
+    }
+    // 2) ربط الكود بيّا (القاعدة: حقل الربط بس، والكود مش مربوط
+    // بحد تاني). لو فشل، إعادة المحاولة من المستخدم هتشتغل
+    // (الربط مسموح لنفس المستخدم تاني).
+    try {
+      await FirebaseBackend.firestore
+          .collection('lockdownCodes')
+          .doc(code)
+          .update({'boundUserId': currentUserId});
+    } catch (_) {
+      return LockdownRedeemResult.failed;
+    }
+    // 3) إنشاء المنحة (القاعدة بتتحقق إن الكود مربوط بيّا ومش
+    // ملغي ومش منتهي، وإن تاريخ الانتهاء مطابق للكود).
+    final access = LockdownAccess(
+      userId: currentUserId,
+      codeId: code,
+      grantedAt: DateTime.now(),
+      expiresAt: lc.expiresAt,
+    );
+    try {
+      await FirebaseBackend.firestore
+          .collection('lockdownAccess')
+          .doc(currentUserId)
+          .set(_lockdownAccessFirestoreMap(access));
+    } catch (_) {
+      return LockdownRedeemResult.failed;
+    }
+    myLockdownAccess = access;
+    myLockdownCode = lc;
+    notifyListeners();
+    return LockdownRedeemResult.ok;
+  }
+
+  /// خريطة المنحة للكتابة في Firestore — التواريخ Timestamp
+  /// حقيقية (القواعد بتقارنها بـ request.time).
+  Map<String, dynamic> _lockdownAccessFirestoreMap(LockdownAccess a) {
+    return {
+      'id': a.userId,
+      'userId': a.userId,
+      'codeId': a.codeId,
+      'grantedAt': Timestamp.fromDate(a.grantedAt),
+      'expiresAt':
+          a.expiresAt == null ? null : Timestamp.fromDate(a.expiresAt!),
+    };
+  }
+
+  /// تشغيل/إيقاف الإغلاق الكامل (المالك بس — القاعدة بتفرضها).
+  Future<bool> setLockdownEnabled(bool enabled) async {
+    if (users.isEmpty ||
+        me.role != UserRole.superAdmin ||
+        !CloudSync.enabled) {
+      return false;
+    }
+    try {
+      await FirebaseBackend.firestore.collection('lockdown').doc('state').set({
+        'enabled': enabled,
+        'enabledAt': Timestamp.fromDate(DateTime.now()),
+        'enabledBy': currentUserId,
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// إنشاء كود دخول جديد (المالك بس) — بيرجع الكود أو null لو فشل.
+  Future<String?> createLockdownCode({
+    Duration? expiresIn,
+    String note = '',
+  }) async {
+    if (users.isEmpty ||
+        me.role != UserRole.superAdmin ||
+        !CloudSync.enabled) {
+      return null;
+    }
+    final code = LockdownCode.generate();
+    final now = DateTime.now();
+    final lc = LockdownCode(
+      id: code,
+      code: code,
+      createdBy: currentUserId,
+      createdAt: now,
+      expiresAt: expiresIn == null ? null : now.add(expiresIn),
+      note: note,
+    );
+    try {
+      await FirebaseBackend.firestore
+          .collection('lockdownCodes')
+          .doc(code)
+          .set(_lockdownCodeFirestoreMap(lc));
+      return code;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// إنشاء دفعة أكواد مرة واحدة (المالك بس) — بيرجع الأكواد اللي اتعملت.
+  Future<List<String>> createLockdownCodesBulk(
+    int count, {
+    Duration? expiresIn,
+    String note = '',
+  }) async {
+    final made = <String>[];
+    for (var i = 0; i < count; i++) {
+      final c = await createLockdownCode(expiresIn: expiresIn, note: note);
+      if (c != null) made.add(c);
+    }
+    return made;
+  }
+
+  /// إلغاء كود (المالك بس) — الطرد فوري: أي منحة مبنية عليه
+  /// بتتعتبر ملغية من القواعد في نفس اللحظة.
+  Future<bool> revokeLockdownCode(String code) async {
+    if (users.isEmpty ||
+        me.role != UserRole.superAdmin ||
+        !CloudSync.enabled) {
+      return false;
+    }
+    try {
+      await FirebaseBackend.firestore
+          .collection('lockdownCodes')
+          .doc(code.trim().toUpperCase())
+          .update({
+        'revoked': true,
+        'revokedAt': Timestamp.fromDate(DateTime.now()),
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// حذف كود نهائياً (المالك بس).
+  Future<bool> deleteLockdownCode(String code) async {
+    if (users.isEmpty ||
+        me.role != UserRole.superAdmin ||
+        !CloudSync.enabled) {
+      return false;
+    }
+    try {
+      await FirebaseBackend.firestore
+          .collection('lockdownCodes')
+          .doc(code.trim().toUpperCase())
+          .delete();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Map<String, dynamic> _lockdownCodeFirestoreMap(LockdownCode c) {
+    return {
+      'id': c.id,
+      'code': c.code,
+      'createdBy': c.createdBy,
+      'createdAt': Timestamp.fromDate(c.createdAt),
+      'expiresAt':
+          c.expiresAt == null ? null : Timestamp.fromDate(c.expiresAt!),
+      'boundUserId': c.boundUserId,
+      'revoked': c.revoked,
+      'revokedAt':
+          c.revokedAt == null ? null : Timestamp.fromDate(c.revokedAt!),
+      'note': c.note,
+    };
   }
 
   Timer? _messagePollTimer;

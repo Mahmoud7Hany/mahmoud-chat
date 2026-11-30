@@ -18,6 +18,7 @@ import '../core/constants.dart';
 import '../data/chat_store.dart';
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
+import '../services/firebase_backend.dart';
 import '../services/logo_picker.dart';
 import '../widgets/app_logo.dart';
 import '../widgets/user_avatar.dart';
@@ -173,7 +174,7 @@ class _AdminScreenState extends State<AdminScreen> {
       }
       return tabs;
     }
-    return const [
+    final tabs = <({String label, IconData icon})>[
       (label: 'نظرة عامة', icon: Icons.dashboard),
       (label: 'المستخدمون', icon: Icons.people),
       (label: 'المجموعات', icon: Icons.group),
@@ -190,6 +191,11 @@ class _AdminScreenState extends State<AdminScreen> {
       (label: 'النشاط', icon: Icons.history),
       (label: 'الإعدادات', icon: Icons.settings),
     ];
+    // المالك بس: تبويب الإغلاق الكامل (الأدمن المعيّن مبيشوفوش).
+    if (store.me.role == UserRole.superAdmin) {
+      tabs.add((label: 'الإغلاق الكامل', icon: Icons.lock));
+    }
+    return tabs;
   }
 
   @override
@@ -314,6 +320,8 @@ class _AdminScreenState extends State<AdminScreen> {
         return _ActivityTab(store: store);
       case 'الإعدادات':
         return _SettingsTab(store: store);
+      case 'الإغلاق الكامل':
+        return _LockdownTab(store: store);
       default:
         return const SizedBox.shrink();
     }
@@ -376,6 +384,8 @@ class _Dashboard extends StatelessWidget {
         return const Color(0xFF26C6DA);
       case 'الإعدادات':
         return const Color(0xFF90A4AE);
+      case 'الإغلاق الكامل':
+        return const Color(0xFF5E35B1);
       default:
         return _gold;
     }
@@ -383,6 +393,10 @@ class _Dashboard extends StatelessWidget {
 
   /// ملاحظة حية تحت اسم القسم (أرقام محتاجة انتباه).
   String? _noteFor(String label) {
+    if (label == 'الإغلاق الكامل') {
+      final on = store.lockdownState?.enabled == true;
+      return on ? 'مغلق 🔒 — المستخدمين برّه' : 'مفتوح ✅';
+    }
     switch (label) {
       case 'التذاكر':
         final open = store.tickets
@@ -6416,6 +6430,447 @@ class _SettingsTabState extends State<_SettingsTab> {
           ),
         ),
       ],
+    );
+  }
+}
+
+// ================= الإغلاق الكامل =================
+
+/// تبويب «الإغلاق الكامل» (للمالك بس): سويتش رئيسي يقفل الموقع
+/// كله فوراً + إنشاء أكواد دخول (بمدة أو دائمة) + قايمة الأكواد
+/// (الحالة/المستخدم المربوط/الانتهاء) مع إلغاء وحذف. الإلغاء
+/// بيطرد صاحب الكود فوراً من كل أجهزته.
+class _LockdownTab extends StatefulWidget {
+  const _LockdownTab({required this.store});
+
+  final ChatStore store;
+
+  @override
+  State<_LockdownTab> createState() => _LockdownTabState();
+}
+
+class _LockdownTabState extends State<_LockdownTab> {
+  ChatStore get store => widget.store;
+
+  String _expiryChoice = 'none'; // none | 1h | 6h | 1d | 3d | 7d
+  final _noteCtrl = TextEditingController();
+  List<String> _createdCodes = [];
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  Duration? get _expiryDuration {
+    switch (_expiryChoice) {
+      case '1h':
+        return const Duration(hours: 1);
+      case '6h':
+        return const Duration(hours: 6);
+      case '1d':
+        return const Duration(days: 1);
+      case '3d':
+        return const Duration(days: 3);
+      case '7d':
+        return const Duration(days: 7);
+      default:
+        return null;
+    }
+  }
+
+  String _fmtDateTime(DateTime d) =>
+      '${d.day}/${d.month}/${d.year} ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  void _snack(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  void _copy(String code) {
+    Clipboard.setData(ClipboardData(text: code));
+    _snack('اتنسخ 📋');
+  }
+
+  Future<void> _toggle(bool on) async {
+    if (on) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: _cardC(context),
+          title: const Text(
+            'تشغيل الإغلاق الكامل؟',
+            style: TextStyle(color: _gold),
+          ),
+          content: Text(
+            'هيطرد كل المستخدمين العاديين من الموقع فوراً — ومحدش هيدخل غير بكود دخول. المالك والمشرفين مستثنين.',
+            style: TextStyle(color: _txtC(context)),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text(
+                'اقفل الموقع 🔒',
+                style: TextStyle(color: Colors.red),
+              ),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    setState(() => _busy = true);
+    final done = await store.setLockdownEnabled(on);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    _snack(done
+        ? (on ? 'الموقع اتقفل 🔒' : 'الموقع اتفتح ✅')
+        : 'فشل — جرّب تاني');
+  }
+
+  Future<void> _createOne() async {
+    setState(() => _busy = true);
+    final code = await store.createLockdownCode(
+      expiresIn: _expiryDuration,
+      note: _noteCtrl.text.trim(),
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (code == null) {
+      _snack('فشل إنشاء الكود — جرّب تاني');
+      return;
+    }
+    setState(() => _createdCodes = [code]);
+    _noteCtrl.clear();
+  }
+
+  Future<void> _createBulk() async {
+    setState(() => _busy = true);
+    final codes = await store.createLockdownCodesBulk(
+      5,
+      expiresIn: _expiryDuration,
+      note: _noteCtrl.text.trim(),
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (codes.isEmpty) {
+      _snack('فشل إنشاء الأكواد — جرّب تاني');
+      return;
+    }
+    setState(() => _createdCodes = codes);
+    _noteCtrl.clear();
+  }
+
+  Future<void> _revoke(LockdownCode c) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _cardC(context),
+        title: Text(
+          'إلغاء الكود ${c.code}؟',
+          style: const TextStyle(color: _gold),
+        ),
+        content: Text(
+          'صاحب الكود هيتطرد من الموقع فوراً — حتى لو في جلسة شغالة — ومش هيرجع غير بكود جديد.',
+          style: TextStyle(color: _txtC(context)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('إلغاء الكود 🚫',
+                style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final done = await store.revokeLockdownCode(c.code);
+    if (!mounted) return;
+    _snack(done ? 'الكود اتلغى وصاحبه اتطرد 🚫' : 'فشل — جرّب تاني');
+  }
+
+  Future<void> _delete(LockdownCode c) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _cardC(context),
+        title: Text(
+          'حذف الكود ${c.code} نهائياً؟',
+          style: const TextStyle(color: _gold),
+        ),
+        content: Text(
+          'الكود هيتمسح خالص، واللي مربوط بيه هيتطرد (منحته هتبقى بلا كود).',
+          style: TextStyle(color: _txtC(context)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('حذف 🗑️',
+                style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final done = await store.deleteLockdownCode(c.code);
+    if (!mounted) return;
+    _snack(done ? 'الكود اتحذف 🗑️' : 'فشل — جرّب تاني');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = store.lockdownState?.enabled == true;
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        _DarkCard(
+          title: 'الإغلاق الكامل 🔒',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'لما الإغلاق يشتغل، كل المستخدمين العاديين من غير كود دخول صالح هيتطردوا من الموقع فوراً — حتى لو في جلسة شغالة. المالك والمشرفين مستثنين. الحماية في قواعد السيرفر، مش الواجهة بس.',
+                style: TextStyle(color: _txtC(context)),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                title: Text(
+                  enabled ? 'الموقع مقفول 🔒' : 'الموقع مفتوح ✅',
+                  style: TextStyle(
+                    color: _txtC(context),
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                subtitle: Text(
+                  enabled ? 'الدخول بكود بس' : 'الكل يقدر يدخل عادي',
+                  style: TextStyle(color: _mutC(context)),
+                ),
+                value: enabled,
+                activeColor: Colors.red,
+                onChanged: _busy ? null : _toggle,
+              ),
+            ],
+          ),
+        ),
+        _DarkCard(
+          title: 'إنشاء كود دخول 🔑',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'الكود لشخص واحد: أول استخدام بيربطه بالمستخدم فمينفعش حد تاني يستخدمه، ونفس المستخدم يقدر يستخدمه على كل أجهزته.',
+                style: TextStyle(color: _mutC(context)),
+              ),
+              const SizedBox(height: 8),
+              DropdownButton<String>(
+                value: _expiryChoice,
+                dropdownColor: _cardC(context),
+                style: TextStyle(color: _txtC(context)),
+                isExpanded: true,
+                items: const [
+                  DropdownMenuItem(
+                      value: 'none', child: Text('دائم (من غير انتهاء)')),
+                  DropdownMenuItem(
+                      value: '1h', child: Text('ينتهي بعد ساعة')),
+                  DropdownMenuItem(
+                      value: '6h', child: Text('ينتهي بعد 6 ساعات')),
+                  DropdownMenuItem(
+                      value: '1d', child: Text('ينتهي بعد يوم')),
+                  DropdownMenuItem(
+                      value: '3d', child: Text('ينتهي بعد 3 أيام')),
+                  DropdownMenuItem(
+                      value: '7d', child: Text('ينتهي بعد أسبوع')),
+                ],
+                onChanged: (v) =>
+                    setState(() => _expiryChoice = v ?? 'none'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _noteCtrl,
+                style: TextStyle(color: _txtC(context)),
+                decoration: InputDecoration(
+                  labelText: 'ملاحظة (اختياري — لمين الكود)',
+                  labelStyle: TextStyle(color: _mutC(context)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: _busy ? null : _createOne,
+                      child: const Text('إنشاء كود 🔑'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _busy ? null : _createBulk,
+                      child: const Text('إنشاء 5 أكواد ✋'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        if (_createdCodes.isNotEmpty)
+          _DarkCard(
+            title: 'الأكواد الجديدة ✨',
+            child: Column(
+              children: [
+                for (final code in _createdCodes)
+                  ListTile(
+                    title: SelectableText(
+                      code,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 2,
+                      ),
+                    ),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.copy),
+                      tooltip: 'نسخ الكود',
+                      onPressed: () => _copy(code),
+                    ),
+                  ),
+                Text(
+                  'ابعت الكود لصاحبه — الكود نفسه هو السر، ومحدش يقدر يشوفه من غير اللوحة.',
+                  style: TextStyle(color: _mutC(context), fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+        _DarkCard(
+          title: 'الأكواد',
+          child: StreamBuilder(
+            stream: FirebaseBackend.firestore
+                .collection('lockdownCodes')
+                .orderBy('createdAt', descending: true)
+                .snapshots(),
+            builder: (context, snap) {
+              if (snap.hasError) {
+                return Text(
+                  'تعذّر تحميل الأكواد',
+                  style: TextStyle(color: _mutC(context)),
+                );
+              }
+              if (!snap.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final codes = snap.data!.docs
+                  .map((d) =>
+                      LockdownCode.fromJson({...d.data(), 'id': d.id}))
+                  .toList();
+              if (codes.isEmpty) {
+                return Text(
+                  'مفيش أكواد — اعمل كود أول ما تقفل الموقع.',
+                  style: TextStyle(color: _mutC(context)),
+                );
+              }
+              return Column(
+                children: codes.map(_codeRow).toList(),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _codeRow(LockdownCode c) {
+    final boundName = c.boundUserId == null
+        ? null
+        : (store.users.any((u) => u.id == c.boundUserId)
+            ? store.userName(c.boundUserId!)
+            : c.boundUserId);
+    return Card(
+      color: _cardC(context),
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: SelectableText(
+                    c.code,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 2,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.copy, size: 20),
+                  tooltip: 'نسخ الكود',
+                  onPressed: () => _copy(c.code),
+                ),
+              ],
+            ),
+            Text(
+              c.statusLabel,
+              style: TextStyle(
+                color: c.revoked
+                    ? Colors.red
+                    : (c.isExpired ? Colors.orange : Colors.green),
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            Text(
+              c.expiresAt == null
+                  ? 'دائم (من غير انتهاء)'
+                  : 'ينتهي: ${_fmtDateTime(c.expiresAt!)}',
+              style: TextStyle(color: _mutC(context)),
+            ),
+            if (boundName != null)
+              Text(
+                'مربوط بـ: $boundName',
+                style: TextStyle(color: _mutC(context)),
+              ),
+            if (c.note.isNotEmpty)
+              Text(
+                'ملاحظة: ${c.note}',
+                style: TextStyle(color: _mutC(context)),
+              ),
+            Row(
+              children: [
+                if (!c.revoked)
+                  TextButton(
+                    onPressed: () => _revoke(c),
+                    child: const Text(
+                      'إلغاء 🚫',
+                      style: TextStyle(color: Colors.red),
+                    ),
+                  ),
+                TextButton(
+                  onPressed: () => _delete(c),
+                  child: const Text(
+                    'حذف 🗑️',
+                    style: TextStyle(color: Colors.red),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

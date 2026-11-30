@@ -4,6 +4,8 @@
 // كل نموذج بيعرف يتحوّل لـ JSON ويرجع منه، عشان الحفظ المحلي.
 // ملاحظة: النسخة الحالية محاكاة محلية — نفس النماذج دي هي اللي هتتبعت
 // للسيرفر (مثلاً Firebase) بعدين من غير تغيير في الواجهة.
+import 'dart:math';
+
 import '../core/constants.dart';
 
 // ================= التعدادات (enums) والأقسام المخفية =================
@@ -1569,6 +1571,222 @@ class InviteCode {
           ? DateTime.parse(json['expiresAt'] as String)
           : null,
       usedByNames: (json['usedByNames'] as List? ?? []).cast<String>(),
+    );
+  }
+}
+
+// ================= الإغلاق الكامل (Lockdown) =================
+
+/// تحويل مرن لقيمة تاريخ من Firestore: Timestamp (من القراءة
+/// المباشرة — عنده toDate) أو نص ISO (من الكاش المحلي) أو millis.
+DateTime? _parseLockdownDate(dynamic v) {
+  if (v == null) return null;
+  if (v is DateTime) return v;
+  if (v is String) {
+    try {
+      return DateTime.parse(v);
+    } catch (_) {
+      return null;
+    }
+  }
+  if (v is int) return DateTime.fromMillisecondsSinceEpoch(v);
+  try {
+    return (v as dynamic).toDate() as DateTime?;
+  } catch (_) {}
+  return null;
+}
+
+/// حالة الإغلاق الكامل (مستند واحد lockdown/state — غيابه = مفتوح).
+class LockdownState {
+  LockdownState({
+    this.enabled = false,
+    this.enabledAt,
+    this.enabledBy = '',
+  });
+
+  bool enabled;
+  DateTime? enabledAt;
+  String enabledBy;
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'enabledAt': enabledAt?.toIso8601String(),
+        'enabledBy': enabledBy,
+      };
+
+  factory LockdownState.fromJson(Map<String, dynamic> json) {
+    return LockdownState(
+      enabled: json['enabled'] as bool? ?? false,
+      enabledAt: _parseLockdownDate(json['enabledAt']),
+      enabledBy: json['enabledBy'] as String? ?? '',
+    );
+  }
+}
+
+/// كود دخول أثناء الإغلاق (مستند lockdownCodes/{code} — الـ id هو
+/// الكود نفسه). الكود لشخص واحد: أول استخدام بيربطه بالمستخدم
+/// (boundUserId) فمينفعش مستخدم تاني يستخدمه، ونفس المستخدم يقدر
+/// يستخدمه على كل أجهزته.
+class LockdownCode {
+  LockdownCode({
+    required this.id,
+    required this.code,
+    required this.createdBy,
+    required this.createdAt,
+    this.expiresAt,
+    this.boundUserId,
+    this.revoked = false,
+    this.revokedAt,
+    this.note = '',
+  });
+
+  final String id;
+  final String code; // الكود نفسه اللي المستخدم بيكتبه
+  final String createdBy; // معرّف المالك اللي عمل الكود
+  final DateTime createdAt;
+  DateTime? expiresAt; // null = دائم (من غير انتهاء)
+  String? boundUserId; // null = لسه ما اتستخدمش
+  bool revoked;
+  DateTime? revokedAt;
+  String note;
+
+  /// أبجدية الكود: من غير الحروف/الأرقام المتلخبطة (0/O/1/I/L).
+  static const String _alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  static const int codeLength = 12;
+
+  /// توليد كود عشوائي آمن (12 حرف).
+  static String generate() {
+    final r = Random.secure();
+    return List.generate(
+      codeLength,
+      (_) => _alphabet[r.nextInt(_alphabet.length)],
+    ).join();
+  }
+
+  /// هل الكود انتهى تاريخه؟ (الدائم مش بينتهي).
+  bool get isExpired =>
+      expiresAt != null && DateTime.now().isAfter(expiresAt!);
+
+  /// هل الكود صالح للاستخدام؟ (مش ملغي ومش منتهي ولسه ما اتربطش).
+  bool get isUsable => !revoked && !isExpired && boundUserId == null;
+
+  String get statusLabel {
+    if (revoked) return 'ملغي 🚫';
+    if (isExpired) return 'منتهي ⏰';
+    if (boundUserId != null) return 'مستخدم 👤';
+    return 'نشط ✅';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'code': code,
+        'createdBy': createdBy,
+        'createdAt': createdAt.toIso8601String(),
+        'expiresAt': expiresAt?.toIso8601String(),
+        'boundUserId': boundUserId,
+        'revoked': revoked,
+        'revokedAt': revokedAt?.toIso8601String(),
+        'note': note,
+      };
+
+  factory LockdownCode.fromJson(Map<String, dynamic> json) {
+    return LockdownCode(
+      id: json['id'] as String? ?? '',
+      code: json['code'] as String? ?? '',
+      createdBy: json['createdBy'] as String? ?? '',
+      createdAt: _parseLockdownDate(json['createdAt']) ?? DateTime.now(),
+      expiresAt: _parseLockdownDate(json['expiresAt']),
+      boundUserId: json['boundUserId'] as String?,
+      revoked: json['revoked'] as bool? ?? false,
+      revokedAt: _parseLockdownDate(json['revokedAt']),
+      note: json['note'] as String? ?? '',
+    );
+  }
+}
+
+/// منحة دخول لمستخدم أثناء الإغلاق (مستند lockdownAccess/{userId}).
+/// المنحة غير قابلة للتعديل — الإلغاء بيتم من الكود نفسه (revoked).
+class LockdownAccess {
+  LockdownAccess({
+    required this.userId,
+    required this.codeId,
+    required this.grantedAt,
+    this.expiresAt,
+  });
+
+  final String userId;
+  final String codeId;
+  final DateTime grantedAt;
+  DateTime? expiresAt; // null = دائم (مطابق لتاريخ انتهاء الكود)
+
+  /// هل المنحة انتهت؟ (الدائمة مش بتنتهي).
+  bool get isExpired =>
+      expiresAt != null && DateTime.now().isAfter(expiresAt!);
+
+  /// الوقت المتبقي على انتهاء المنحة (null = دائم).
+  Duration? get remaining => expiresAt?.difference(DateTime.now());
+
+  Map<String, dynamic> toJson() => {
+        'id': userId,
+        'userId': userId,
+        'codeId': codeId,
+        'grantedAt': grantedAt.toIso8601String(),
+        'expiresAt': expiresAt?.toIso8601String(),
+      };
+
+  factory LockdownAccess.fromJson(Map<String, dynamic> json) {
+    return LockdownAccess(
+      userId: json['userId'] as String? ?? '',
+      codeId: json['codeId'] as String? ?? '',
+      grantedAt: _parseLockdownDate(json['grantedAt']) ?? DateTime.now(),
+      expiresAt: _parseLockdownDate(json['expiresAt']),
+    );
+  }
+}
+
+/// محاولات كود غلط لمستخدم (مستند lockdownAttempts/{userId}).
+/// كل 5 محاولات فاشلة → قفل 15 دقيقة. العدّاد تراكمي (القواعد
+/// بتمنع تصفيره من التطبيق — كل محاولة بتزود 1 بس).
+class LockdownAttempts {
+  LockdownAttempts({
+    required this.userId,
+    this.failedCount = 0,
+    this.lockedUntil,
+    this.lastAttemptAt,
+  });
+
+  final String userId;
+  int failedCount;
+  DateTime? lockedUntil;
+  DateTime? lastAttemptAt;
+
+  static const int maxAttempts = 5;
+  static const Duration lockDuration = Duration(minutes: 15);
+
+  /// هل المحاولات مقفولة دلوقتي؟
+  bool get isLocked =>
+      lockedUntil != null && DateTime.now().isBefore(lockedUntil!);
+
+  /// كام محاولة فاضلة قبل القفل (0 لو مقفول).
+  int get remainingAttempts {
+    if (isLocked) return 0;
+    return maxAttempts - (failedCount % maxAttempts);
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': userId,
+        'userId': userId,
+        'failedCount': failedCount,
+        'lockedUntil': lockedUntil?.toIso8601String(),
+        'lastAttemptAt': lastAttemptAt?.toIso8601String(),
+      };
+
+  factory LockdownAttempts.fromJson(Map<String, dynamic> json) {
+    return LockdownAttempts(
+      userId: json['userId'] as String? ?? '',
+      failedCount: json['failedCount'] as int? ?? 0,
+      lockedUntil: _parseLockdownDate(json['lockedUntil']),
+      lastAttemptAt: _parseLockdownDate(json['lastAttemptAt']),
     );
   }
 }
