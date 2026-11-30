@@ -631,6 +631,25 @@ class CloudSync {
   /// هل الكتابة دي مسموحة للكاتب الحالي حسب قواعد Firestore؟
   /// (مطابقة للقواعد في firestore.rules — أي اختلاف بينهم
   /// بيرجع الرفض يبوّظ الدفعات.)
+  /// للاختبار فقط: مرآة _canWrite (الخاص) — عشان اختبار بوابة
+  /// الكتابة من غير Firestore (الإرسال لغير الطاقم، 1.5.3+38).
+  static bool canWriteForTest({
+    required String key,
+    required String id,
+    required bool isDelete,
+    required bool isNew,
+    dynamic oldEntity,
+    dynamic newEntity,
+  }) =>
+      _canWrite(
+        key: key,
+        id: id,
+        isDelete: isDelete,
+        isNew: isNew,
+        oldEntity: oldEntity,
+        newEntity: newEntity,
+      );
+
   static bool _canWrite({
     required String key,
     required String id,
@@ -815,19 +834,30 @@ class CloudSync {
           return false;
         }
         final changed = _changedKeys(oldEntity, newEntity);
+        // إرسال رسالة (1.5.3+38): تغيير 'messages' بس مش تعديل
+        // على مستند المحادثة — القواعد بتسمح لأي عضو ينشئ رسالة
+        // باسمه في الـ subcollection، وميرج الميتا في
+        // _pushConversation بيكتب نفس القيم (no-op) فمبيترفضش.
+        // من غير الاستثناء ده أي مستخدم عادي مبيقدرش يبعت ولا
+        // رسالة (عطل حي: mosta9 بيبعت والرسالة بتختفي بعد الريلود
+        // من غير أي خطأ — القفل ده دخل في 1.4.10 مع قفل الحقول،
+        // ورسالة mosta1 اللي في السحابة أقدم منه). الميتا بتتفصل
+        // عن الرسايل: أي تغيير ميتا لسه بيتحكم بالقواعد اللي تحت.
+        final metaChanged = changed.where((k) => k != 'messages').toSet();
+        if (metaChanged.isEmpty) return true;
         // تغيير العضوية مسموح لصاحبه بس (يضيف/يشيل نفسه)،
         // ومن غير أي تغيير تاني في المستند.
         final added = newMembers.where((m) => !oldMembers.contains(m));
         final removed = oldMembers.where((m) => !newMembers.contains(m));
         final memberOnly = added.every((m) => m == writerUserId) &&
             removed.every((m) => m == writerUserId);
-        if (memberOnly && changed.every((k) => k == 'memberIds')) {
+        if (memberOnly && metaChanged.every((k) => k == 'memberIds')) {
           return true;
         }
         // الميتا: التثبيت والكتم بس — والتثبيت للي معاه صلاحية
         // (طاقم، أو مودريتور، أو ميزة pinMessages).
-        if (changed.every((k) => k == 'pinnedMessageId' || k == 'isMuted')) {
-          if (!changed.contains('pinnedMessageId')) return true;
+        if (metaChanged.every((k) => k == 'pinnedMessageId' || k == 'isMuted')) {
+          if (!metaChanged.contains('pinnedMessageId')) return true;
           return writerIsStaff ||
               writerRole == 'moderator' ||
               (writerFeatures['pinMessages'] ?? false);
@@ -1026,11 +1056,22 @@ class CloudSync {
           [];
       final added = newIds.where((id) => !oldIds.contains(id)).toList();
       meta.remove('memberIds');
-      await writer.set(
-        coll.doc(convId),
-        _toFirestoreMap(meta),
-        merge: true,
-      );
+      // الميتا بتتكتب بس لو اتغيرت فعلاً (1.5.3+38): كتابة no-op
+      // لنفس القيم ممكن القواعد ترفضها (حقل null مقابل غايب في
+      // المستند) فتبوّظ الدفعة كلها وتمنع الرسايل — والرسالة
+      // نفسها مش محتاجة أي كتابة على مستند المحادثة.
+      final oldMeta = Map<String, dynamic>.from(oldEntity ?? {})
+        ..remove('messages')
+        ..remove('memberIds');
+      final metaChanged = meta.keys.any(
+          (k) => jsonEncode(oldMeta[k]) != jsonEncode(meta[k]));
+      if (metaChanged) {
+        await writer.set(
+          coll.doc(convId),
+          _toFirestoreMap(meta),
+          merge: true,
+        );
+      }
       if (added.isNotEmpty) {
         await writer.set(
           coll.doc(convId),

@@ -6660,8 +6660,17 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     // الأساس للـ diff بيتحدّث بالبيانات الوصفية الجديدة — من غيره
     // الـ push الجاي هيفتكر التعديل محلي ويعيد رفعه (وممكن
     // يترفض من القواعد ويبوّظ الباتش).
+    // الأساس = اللي السحابة قالت عليه فعلاً (الميتاداتا اللي لسه
+    // جاية)، من غير الرسايل: الرسايل المحلية اللي لسه ما اترفعتش
+    // لو اتحطت في الأساس، الدمج الجاي هيفتكرها موجودة في السحابة
+    // وياخد نسخة السحابة (من غيرها) فيمسحها من الشاشة — عطل حي
+    // 1.5.3+37: رسالة mosta9 بتختفي بعد الريلود. شكل الأساس هنا
+    // مطابق للي loadSnapshot بيطلّعه (مستند المحادثة مفيهوش
+    // حقل رسايل أصلاً — الرسايل في subcollection).
     _lastCloudJson ??= {};
-    _lastCloudJson!['conversations'] = _toCloudJson()['conversations'];
+    _lastCloudJson!['conversations'] = metas
+        .map((m) => {...m, 'messages': <dynamic>[]})
+        .toList();
     _saveLocal();
     notifyListeners();
     if (addedNew) _restartListeners();
