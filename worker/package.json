@@ -1,0 +1,1 @@
+{"dependencies":{"jose":"^6.0.0","web-push":"^4.0.0"},"description":"Cloudflare Worker لبعت إشعارات Web Push لتطبيق الشات (v1.5.3+48)","devDependencies":{"wrangler":"^4.0.0"},"name":"mahmoud-chat-push","private":true,"scripts":{"deploy":"wrangler deploy","dev":"wrangler dev"},"type":"module","version":"1.0.0"}

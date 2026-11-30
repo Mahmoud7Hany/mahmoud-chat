@@ -19,6 +19,8 @@ import '../core/password_hash.dart';
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
 import '../services/web_notifications.dart';
+import '../services/push_payload.dart';
+import '../services/push_service.dart';
 import 'demo_data.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -1825,6 +1827,20 @@ class ChatStore extends ChangeNotifier {
       notifyListeners();
     });
     await _saveAndNotify();
+    // إشعار Web Push للمستلمين (DM/مجموعة بس — مش الشات العالمي):
+    // بيقرأ اشتراكاتهم وبيبعتها للـ Worker، من غير ما يوقف الإرسال.
+    if (!conv.isGlobal) {
+      unawaited(notifyPushRecipients(
+        recipientIds:
+            conv.memberIds.where((id) => id != currentUserId).toList(),
+        title: me.name,
+        body: pushBodyForMessage(
+          text: trimmed,
+          isImage: type == MessageType.image,
+          isVoice: type == MessageType.voice,
+        ),
+      ));
+    }
     return SendResult.ok;
   }
 
@@ -4902,6 +4918,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
         await CloudSync.createProfileDoc(newUser.toProfileJson());
         await CloudSync.createUserAccess(newUser.toAccessJson());
         unawaited(FirebaseBackend.initMessaging(newUser.id));
+        unawaited(ensurePushSubscription(newUser.id));
       }
     }
     // رسالة فورية بمميزات الكود.
@@ -6204,6 +6221,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     if (authUid != null) {
       await _linkAuthUid(authUid, user.id);
       unawaited(FirebaseBackend.initMessaging(user.id));
+      unawaited(ensurePushSubscription(user.id));
     }
     // البروفايل العام (بعد الربط — القاعدة بتسمح لصاحبه بس).
     if (CloudSync.enabled) {
@@ -6347,6 +6365,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     localPasswords[found.id] = password;
     if (CloudSync.enabled) {
       unawaited(FirebaseBackend.initMessaging(found.id));
+      unawaited(ensurePushSubscription(found.id));
     }
     // مكافأة الدخول اليومي: مرة واحدة في اليوم.
     _claimDailyLoginBonus();
@@ -7068,6 +7087,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     if (CloudSync.enabled) {
       await _linkAuthUid(FirebaseBackend.currentUid, found.id);
       unawaited(FirebaseBackend.initMessaging(found.id));
+      unawaited(ensurePushSubscription(found.id));
     }
     await _saveAndNotify();
     await _refreshAfterAuth();
