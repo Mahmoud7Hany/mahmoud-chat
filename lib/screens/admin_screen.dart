@@ -429,7 +429,7 @@ class _Dashboard extends StatelessWidget {
         final active = store.rewards.where((r) => r.isActive).length;
         return '$active مكافأة متاحة 🎁';
       case 'المستخدمون':
-        return '${store.users.length} مستخدم 👥';
+        return '${store.totalUsers} مستخدم 👥';
       default:
         return null;
     }
@@ -741,7 +741,7 @@ class _Dashboard extends StatelessWidget {
         icon: Icons.people,
         label: 'المستخدمون',
         subtitle: '$onlineCount متصل الآن 🟢',
-        value: store.users.length,
+        value: store.totalUsers,
         tab: 'المستخدمون',
       ),
       (
@@ -1519,9 +1519,13 @@ class _UsersTabState extends State<_UsersTab> {
 
   @override
   Widget build(BuildContext context) {
-    final users = store.users.where((u) {
+    // القايمة من panelUsers (الحقيقيين + المفقودين) عشان اللوحة
+    // تشوف كل الحسابات اللي السحابة تعرفها (1.5.3+46).
+    final users = store.panelUsers.where((u) {
       if (_q.isEmpty) return true;
-      return u.name.contains(_q) || u.username.contains(_q);
+      return u.name.contains(_q) ||
+          u.username.contains(_q) ||
+          u.id.contains(_q);
     }).toList();
     return ListView(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -1545,6 +1549,28 @@ class _UsersTabState extends State<_UsersTab> {
           ),
         ),
         const SizedBox(height: 8),
+        // استعادة قائمة المستخدمين (1.5.3+46 — المالك بس): بتعيد
+        // بناء القايمة من سجلات الوصول وعضويات المحادثات وبتعرض
+        // تقرير — قراءة بس، من غير حذف ولا كتابة.
+        if (_isSuper)
+          _DarkCard(
+            title: '🔄 استعادة قائمة المستخدمين',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'بتعيد بناء القايمة من كل المصادر اللي التطبيق يقدر يقراها (البروفايلات + سجلات الوصول + عضويات المحادثات) — الحسابات اللي بروفايلها مفقود بتظهر كسطر «بروفايل مفقود»، وبيرجع بروفايلها لما صاحبها يدخل مرة واحدة من جهازه.',
+                  style: TextStyle(color: _mutC(context)),
+                ),
+                const SizedBox(height: 8),
+                ElevatedButton.icon(
+                  onPressed: () => _restoreUsers(context),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('استعادة قائمة المستخدمين'),
+                ),
+              ],
+            ),
+          ),
         // حظر الجهاز الشامل: قائمة الأجهزة المحظورة + حظر الجهاز الحالي.
         // (حظر جهاز مستخدم معيّن بيتعمل من صفحة المستخدم نفسه تحت 👇).
         _DarkCard(
@@ -1645,6 +1671,31 @@ class _UsersTabState extends State<_UsersTab> {
             child: _StaffCreateForm(store: store),
           ),
         ...users.map((u) {
+          if (u.isProfileMissing) {
+            return Card(
+              color: _cardC(context),
+              margin:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Colors.orange,
+                  child: Icon(Icons.warning_amber,
+                      color: Colors.black),
+                ),
+                title: Text(
+                  '⚠️ بروفايل مفقود',
+                  style: TextStyle(color: _txtC(context)),
+                ),
+                subtitle: Text(
+                  'المعرّف: ${u.id} • ${roleLabel(u.role)}\nمحتاج يدخل مرة واحدة من جهازه عشان البروفايل يرجع.',
+                  style: TextStyle(color: _mutC(context)),
+                ),
+                isThreeLine: true,
+                trailing: const Icon(Icons.chevron_left, color: _gold),
+                onTap: () => _missingProfileDialog(context, u),
+              ),
+            );
+          }
           return Card(
             color: _cardC(context),
             margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -1680,6 +1731,78 @@ class _UsersTabState extends State<_UsersTab> {
   /// تاني بيحذّر صراحةً إن الحظر هيقفل التطبيق على الأدمن نفسه
   /// فوراً، وبعد التنفيذ SnackBar بالنتيجة ('ok'/'already'/'forbidden').
   /// ⚠️ حظر الجهاز هنا محلي: بصمة الجهاز متخزنة على الجهاز ده بس.
+  /// استعادة قائمة المستخدمين (1.5.3+46): بيشغّل إعادة البناء
+  /// من المتجر وبيعرض تقرير — عدد الكل، وعدد البروفايلات
+  /// الكاملة، وعدد المفقودين ومعرّفاتهم.
+  Future<void> _restoreUsers(BuildContext context) async {
+    final report = await store.restoreUsersList();
+    if (!context.mounted) return;
+    final missingIds = (report['missingIds'] as List).cast<String>();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('استعادة قائمة المستخدمين'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('إجمالي الحسابات: ${report['total']}'),
+            Text('ببروفايل كامل: ${report['withProfile']}'),
+            Text('ببروفايل مفقود: ${report['missing']}'),
+            if (missingIds.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              const Text('المفقودين (المعرّف):',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              ...missingIds.map((id) => Text('• $id')),
+              const SizedBox(height: 8),
+              const Text(
+                'البروفايل المفقود بيرجع لما صاحبه يدخل مرة واحدة من جهازه — التطبيق بينشئ بروفايله تلقائياً عند الدخول (الإنشاء الذاتي مسموح في القواعد).',
+              ),
+            ] else
+              const Text('مفيش بروفايلات مفقودة — القايمة كاملة ✅'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('تمام'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// ديالوج البروفايل المفقود: المعرّف + الدور + إيه اللي حصل
+  /// وإيه اللي يرجّعه — من غير أي إجراء إداري (مفيش بروفايل
+  /// يتعمل عليه إجراء أصلاً).
+  Future<void> _missingProfileDialog(
+      BuildContext context, ChatUser u) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('⚠️ بروفايل مفقود'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('المعرّف: ${u.id}'),
+            Text('الدور: ${roleLabel(u.role)}'),
+            const SizedBox(height: 8),
+            const Text(
+              'بروفايل المستخدم ده مش موجود في السحابة (اتمسح من قاعدة البيانات). حسابه لسه موجود (سجل الوصول وعضويات المحادثات شايفينه)، والبروفايل بيرجع لوحده لما يدخل مرة واحدة من جهازه — التطبيق بينشئ بروفايله تلقائياً عند الدخول.',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('تمام'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _banDeviceDialog(BuildContext context) async {
     final reasonCtrl = TextEditingController();
     String duration = 'permanent';

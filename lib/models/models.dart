@@ -120,6 +120,10 @@ class ChatUser {
     this.lastDailyBonusDate, // آخر يوم خد فيه مكافأة الدخول اليومي
     List<String>? fcmTokens, // توكنات إشعارات Push لأجهزة المستخدم
     this.fcmTokenUpdatedAt, // آخر تحديث لتوكن الإشعارات
+    // بروفايل مفقود من السحابة (1.5.3+46): سطر محلي مشتق بس —
+    // مبيتخزنش ولا بيترفع (مش في toJson/fromJson)؛ بيتبني في
+    // _loadFromMap من سجلات الوصول وعضويات المحادثات.
+    this.isProfileMissing = false,
   })  : joinedAt = joinedAt ?? DateTime(2026, 1, 1),
         personalBlockedIds = personalBlockedIds ?? [],
         unlockedGroupIds = unlockedGroupIds ?? [],
@@ -197,6 +201,7 @@ class ChatUser {
   String? lastDailyBonusDate; // آخر يوم خد فيه مكافأة الدخول اليومي
   List<String> fcmTokens; // توكنات FCM — برّه الموديل كانت بتتمسح مع كل رفع
   String? fcmTokenUpdatedAt; // آخر تحديث لتوكن الإشعارات (ISO string)
+  bool isProfileMissing; // بروفايله مش موجود في السحابة (سطر لوحة تحكم مشتق — محلي بس)
 
   /// أول حرف من الاسم (للأفاتار).
   String get initial =>

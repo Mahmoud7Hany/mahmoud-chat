@@ -97,6 +97,19 @@ class ChatStore extends ChangeNotifier {
 /// SharedPreferences وبتتعبى من load() عند التشغيل:
 /// المستخدمين والمحادثات والتذاكر والإشعارات.
   List<ChatUser> users = [];
+
+  /// بروفايلات مفقودة من السحابة (1.5.3+46): سطور محلية مشتقة
+  /// (من سجلات الوصول وعضويات المحادثات) بتظهر في لوحة التحكم
+  /// بس — مش في `users` عشان الـ push مبيحاولش ينشئ مستندات
+  /// لحد تاني (القواعد بتسمح بالإنشاء الذاتي بس).
+  List<ChatUser> missingProfileUsers = [];
+
+  /// آخر خريطة سجلات وصول اتقرت (لإعادة بناء المفقودين).
+  Map<String, Map<String, dynamic>> _lastAccessById = {};
+
+  /// قايمة لوحة التحكم: المستخدمين الحقيقيين + المفقودين.
+  List<ChatUser> get panelUsers => [...users, ...missingProfileUsers];
+
   List<Conversation> conversations = [];
   List<GroupDirectoryEntry> groupDirectory = []; // دليل الجروبات العامة (v1.4.7)
   List<SupportTicket> tickets = [];
@@ -418,6 +431,8 @@ class ChatStore extends ChangeNotifier {
     conversations = (data['conversations'] as List)
         .map((e) => Conversation.fromJson(e as Map<String, dynamic>))
         .toList();
+    _lastAccessById = accessById;
+    _rebuildMissingProfiles();
     groupDirectory = (data['groupDirectory'] as List? ?? [])
         .map((e) => GroupDirectoryEntry.fromJson(e as Map<String, dynamic>))
         .toList();
@@ -1502,7 +1517,8 @@ class ChatStore extends ChangeNotifier {
 /// إحصائيات لوحة الأدمن — كلها محسوبة لحظياً من القوائم
 /// (مش متخزنة)، فأي تغيير في البيانات بيبان فوراً.
 /// إجمالي عدد المستخدمين المسجّلين.
-  int get totalUsers => users.length;
+  /// عدد كل الحسابات اللي السحابة تعرفها (بروفايلات + مفقودين).
+  int get totalUsers => panelUsers.length;
 /// عدد المستخدمين المتصلين دلوقتي.
   int get activeUsers => users.where((u) => u.isOnline).length;
 /// عدد المستخدمين المحظورين حظر كامل ساري.
@@ -4115,6 +4131,54 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     // مبيشتغلش هناك.
     if (demoSeed || !CloudSync.enabled) return;
     stripDemoState(users, conversations);
+  }
+
+  /// إعادة بناء قائمة البروفايلات المفقودة (1.5.3+46): أي معرّف
+  /// موجود في سجلات الوصول أو عضويات المحادثات وملهوش بروفايل
+  /// ولا مستند users (اتمسح من السحابة) بيظهر كسطر «بروفايل
+  /// مفقود» في لوحة التحكم. المعرّفات التجريبية مستثناة صراحةً
+  /// (مش حسابات حقيقية). القايمة محلية بس — مبتتزامنش.
+  void _rebuildMissingProfiles() {
+    final known = users.map((u) => u.id).toSet();
+    final candidates = <String>{};
+    candidates.addAll(_lastAccessById.keys);
+    for (final c in conversations) {
+      candidates.addAll(c.memberIds);
+    }
+    candidates.removeAll(known);
+    candidates.remove('me');
+    candidates.removeAll(demoUserIds);
+    candidates.removeWhere((id) => id.isEmpty);
+    missingProfileUsers = candidates.map((id) {
+      final u = ChatUser(
+        id: id,
+        name: 'بروفايل مفقود',
+        username: id,
+        memberNumber: '—',
+        isProfileMissing: true,
+      );
+      final access = _lastAccessById[id];
+      if (access != null) u.applyAccessJson(access);
+      return u;
+    }).toList();
+  }
+
+  /// استعادة قائمة المستخدمين (1.5.3+46 — المالك بيشغّلها من
+  /// اللوحة): بتعيد بناء قائمة البروفايلات المفقودة من آخر بيانات
+  /// متزامنة (سجلات الوصول + عضويات المحادثات) وبتحدّث الشاشة،
+  /// وبترجع تقرير بالأعداد. قراءة بس — مفيش كتابة ولا حذف ولا
+  /// أسرار. البروفايل المفقود نفسه بيرجع لما صاحبه يدخل مرة
+  /// واحدة من جهازه (الشفاء الذاتي: الإنشاء الذاتي مسموح في
+  /// القواعد، والمالك مبيقدرش ينشئ بروفايل لحد تاني).
+  Future<Map<String, dynamic>> restoreUsersList() async {
+    _rebuildMissingProfiles();
+    await _saveAndNotify();
+    return {
+      'total': panelUsers.length,
+      'withProfile': users.length,
+      'missing': missingProfileUsers.length,
+      'missingIds': missingProfileUsers.map((u) => u.id).toList(),
+    };
   }
 
   void checkAndAwardBadges() {
