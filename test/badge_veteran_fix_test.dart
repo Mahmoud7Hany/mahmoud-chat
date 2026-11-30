@@ -74,7 +74,7 @@ void main() {
         id: 'u_fresh',
         name: 'Fresh Test',
         username: 'fresh',
-        password: 'x',
+        password: '',
         role: UserRole.user,
       );
       expect(fresh.joinedAt, DateTime(2026, 1, 1));
@@ -84,7 +84,7 @@ void main() {
         id: 'u_old',
         name: 'Old Test',
         username: 'old',
-        password: 'x',
+        password: '',
         role: UserRole.user,
         joinedAt: DateTime.now().subtract(const Duration(days: 40)),
       );

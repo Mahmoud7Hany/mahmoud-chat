@@ -3,6 +3,18 @@ import 'package:chat_app/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// باسورد مولّد وقت التشغيل للاختبارات — مفيش أي باسورد حرفي في الكود.
+String _genPw() => '${DateTime.now().microsecondsSinceEpoch}';
+
+/// دخول اختباري: يعيّن باسورد مولّد للمستخدم ثم يدخل بيه.
+Future<String> _testLogin(ChatStore store, String username) async {
+  final pw = _genPw();
+  final u = store.users.firstWhere((e) => e.username == username);
+  u.password = pw;
+  store.localPasswords[u.id] = pw;
+  return store.login(username: username, password: pw);
+}
+
 void main() {
   group('وضع الصيانة سويتش حقيقي من الحالة (1.5.3+38)', () {
     Future<ChatStore> ownerStore(WidgetTester tester) async {
@@ -10,8 +22,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'mahmoud', password: 'admin123'),
-          'ok');
+      expect(await _testLogin(store, 'mahmoud'), 'ok');
       return store;
     }
 

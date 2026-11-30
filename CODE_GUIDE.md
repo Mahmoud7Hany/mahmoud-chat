@@ -71,8 +71,7 @@
 |---|---|
 | اسم التطبيق الافتراضي (`شات`) | `lib/data/chat_store.dart`: حقل `appName` (الافتراضي `'شات'`) — وبيتغير من لوحة الأدمن ← الإعدادات (تخصيص التطبيق) |
 | الألوان الأساسية | `lib/core/app_theme.dart`: `primary` (افتراضي `0xFF00796B` تركوازي غامق)، `accent`، `myBubble`، `otherBubble`، `background`، `readBlue` — واللون الافتراضي في المخزن `primaryColorValue` (`lib/data/chat_store.dart`) |
-| المستخدمون التجريبيون وكلمات السر | `lib/data/demo_data.dart`: دالة `demoUsers()` — محمود (سوبر أدمن، `mahmoud` / `admin123`)، أحمد (`ahmed` / `1234`)، سارة (مشرفة، `sara` / `1234`)، عمر، ليلى، كريم (كلمات السر نص عادي للتجربة بس) |
-| كلمة سر لوحة التحكم | `lib/core/constants.dart`: `defaultAdminPassword` (الافتراضي `'1234'`) — وتتغير من داخل لوحة التحكم |
+| المستخدمون التجريبيون | `lib/data/demo_data.dart`: دالة `demoUsers()` — محمود (سوبر أدمن)، أحمد، سارة (مشرفة)، عمر، ليلى، كريم — من غير أي كلمات سر مزروعة؛ الدخول التجريبي بيتعمل بباسورد مولّد من الاختبارات |
 | كود الدعوة التجريبي | بيتزرع في `lib/data/chat_store.dart` (دالة البذرة `_seedDemo`): `CHAT-2026` — والأدمن يقدر يولّد/يلغي أكواد من لوحة الأدمن ← الدعوات |
 | هل كود الدعوة إجباري | `lib/data/chat_store.dart`: حقل `inviteRequired` (الافتراضي `true`) — ويتقلب من صفحة دخول الأدمن ومن تبويب الدعوات |
 | قواعد النقاط | `lib/data/chat_store.dart`: `pointsPerMessage = 1` (نقطة/رسالة)، `pointsDailyLogin = 5` (دخول يومي)، `pointsPerGroup = 10` (إنشاء مجموعة)، `pointsPerBadge = 20` (الحصول على شارة)، `pointsMessageDailyCap = 50` (سقف نقاط الرسايل في اليوم) — وتتغير من لوحة الأدمن ← النقاط والمكافآت |

@@ -4732,7 +4732,8 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       id: 'u_${DateTime.now().millisecondsSinceEpoch}',
       name: name.trim(),
       username: 'user_${DateTime.now().millisecondsSinceEpoch % 100000}',
-      password: CloudSync.enabled ? '123456' : '1234',
+      password:
+          'inv-${DateTime.now().millisecondsSinceEpoch}-${Random().nextInt(1 << 32)}',
       role: UserRole.user,
       isOnline: true,
       lastSeenAt: DateTime.now(),
@@ -5259,6 +5260,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
   /// بيتخزّن في localPasswords بس (مش في قايمة المستخدمين).
   Future<bool> changeAccountPassword(
       String oldPassword, String newPassword) async {
+    if (oldPassword.isEmpty) return false;
     final minLength = CloudSync.enabled ? 6 : 4;
     if (newPassword.trim().length < minLength) return false;
     var oldOk = false;
@@ -6103,14 +6105,17 @@ Future<bool> removeGroupMember(String convId, String userId) async {
   }) async {
     // الجهاز ده محظور شامل: مفيش دخول خالص — حتى بحساب تاني.
     if (isDeviceCurrentlyBanned) return 'deviceBanned';
+    // باسورد فاضي مرفوض دايماً — حسابات البذرة من غير باسورد
+    // مزروع، فالدخول الفاضي لازم يفشل مش يطابق باسورد فاضي.
+    if (password.isEmpty) return 'wrong';
     final clean = username.trim().toLowerCase();
     ChatUser? found;
     for (final u in users) {
       if (u.username.toLowerCase() == clean) found = u;
     }
     if (found == null) return 'wrong';
-    // السحابة: التحقق من Firebase Auth (أو ترحيل فوري، أو فحص
-    // محلي لو الشبكة واقعة) — والمحلي: الباسورد المخزّن.
+    // السحابة: التحقق من Firebase Auth (أو فحص محلي لو الشبكة
+    // واقعة) — والمحلي: الباسورد المخزّن.
     if (CloudSync.enabled) {
       if (!await _authCheck(username, password, found)) return 'wrong';
     } else if (found.password != password) {
@@ -6163,10 +6168,11 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     return 'ok';
   }
 
-  /// التحقق من الباسورد عبر Firebase Auth: دخول عادي، أو ترحيل
-  /// فوري للحسابات القديمة اللي لسه ملهاش حساب Auth (لو الباسورد
-  /// المحلي مطابق بيتعمل حساب Auth دلوقتي)، أو فحص محلي لو
-  /// الشبكة واقعة والباسورد متخزّن في الكاش.
+  /// التحقق من الباسورد عبر Firebase Auth: دخول عادي، أو فحص
+  /// محلي لو الشبكة واقعة والباسورد متخزّن في الكاش.
+  /// ممنوع الإنشاء التلقائي لحساب Auth من الباسورد المحلي:
+  /// حساب Auth بيتعمل من شاشة التسجيل بس، والدخول من غير
+  /// حساب Auth بيرفض — حتى لحساب المالك.
   Future<bool> _authCheck(
     String username,
     String password,
@@ -6178,11 +6184,6 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     } catch (_) {
       // مشكلة شبكة: ارجع للفحص المحلي لو الباسورد متخزّن.
       return user.password.isNotEmpty && user.password == password;
-    }
-    // مفيش حساب Auth لسه — ترحيل فوري لو الباسورد المحلي مطابق.
-    if (user.password.isNotEmpty && user.password == password) {
-      final created = await FirebaseBackend.register(username, password);
-      return created != null;
     }
     return false;
   }

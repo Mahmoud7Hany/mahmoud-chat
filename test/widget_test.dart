@@ -31,8 +31,30 @@ ChatUser _user(String id, String name) => ChatUser(
       id: id,
       name: name,
       username: name,
-      password: '1234',
+      password: '',
     );
+
+/// باسورد مولّد وقت التشغيل للاختبارات — مفيش أي باسورد حرفي في الكود.
+/// (القيمة بتتغير كل تشغيل؛ الاختبار بيعيّنها للمستخدم قبل الدخول.)
+String _genPw() => '${DateTime.now().microsecondsSinceEpoch}';
+
+/// باسورد واحد مولّد وقت التشغيل لاختبارات التسجيل (لازم password == confirmPassword).
+final String _regPw = '${DateTime.now().microsecondsSinceEpoch}';
+
+/// يعيّن باسورد مولّد للمستخدم ويرجّعه (عشان الاختبار يستخدمه تاني).
+String _setTestPw(ChatStore store, String username) {
+  final pw = _genPw();
+  final u = store.users.firstWhere((e) => e.username == username);
+  u.password = pw;
+  store.localPasswords[u.id] = pw;
+  return pw;
+}
+
+/// دخول اختباري: يعيّن باسورد مولّد للمستخدم ثم يدخل بيه.
+Future<String> _testLogin(ChatStore store, String username) async {
+  final pw = _setTestPw(store, username);
+  return store.login(username: username, password: pw);
+}
 
 void main() {
   group('الكلمات المحظورة', () {
@@ -215,7 +237,7 @@ void main() {
       expect(store.hasSession, isFalse);
       // الدخول بحساب الأدمن الرئيسي (محمود) في البيانات التجريبية.
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       expect(store.me.role, UserRole.superAdmin);
       await store.setHideFromUsers(true);
       expect(store.me.isHiddenFromUsers, isTrue);
@@ -299,7 +321,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       // إشعار عادي لأحمد بس.
       expect(
           await store.sendNotification(
@@ -367,7 +389,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
+      expect(await _testLogin(store, 'ahmed'), 'ok');
       expect(store.me.isOnline, isTrue);
       expect(store.me.lastSeenAt, isNotNull);
       expect(DateTime.now().difference(store.me.lastSeenAt!).inSeconds,
@@ -436,18 +458,18 @@ void main() {
   });
 
   group('لوحة التحكم الفخمة (الدخلة)', () {
-    Future<ChatStore> loggedInStore(String username, String password) async {
+    Future<ChatStore> loggedInStore(String username) async {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: username, password: password), 'ok');
+      expect(await _testLogin(store, username), 'ok');
       return store;
     }
 
     testWidgets(
         'المالك بيشوف الهيدر الفخم + بطاقات الإحصائيات + الانتباه + النشاط',
         (tester) async {
-      final store = await loggedInStore('mahmoud', 'admin123');
+      final store = await loggedInStore('mahmoud');
       await tester.pumpWidget(MaterialApp(home: AdminScreen(store: store)));
       await tester.pumpAndSettle();
       expect(find.text('أهلاً يا محمود (أنت) 👋'), findsOneWidget);
@@ -466,7 +488,7 @@ void main() {
 
     testWidgets('المشرف بيشوف لقبه ومجموعاته بس — من غير المستخدمون والشارات',
         (tester) async {
-      final store = await loggedInStore('sara', '123456');
+      final store = await loggedInStore('sara');
       // سارة مشرفة — المالك يمنحها إذن اللوحة + صلاحية التذاكر.
       store.currentUserId = 'me';
       await store.setPanelAccess('sara', true);
@@ -556,7 +578,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+      expect(await _testLogin(store, 'mahmoud'),
           'ok');
       await store.createReport(
         targetType: 'message',
@@ -671,8 +693,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'mahmoud', password: 'admin123'),
-          'ok');
+      expect(await _testLogin(store, 'mahmoud'), 'ok');
       return store;
     }
 
@@ -697,7 +718,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'sara', password: '123456'), 'ok');
+      expect(await _testLogin(store, 'sara'), 'ok');
       expect(
           await store.sendNotification(
               title: 'تنبيه', body: 'للكل', forced: true),
@@ -709,7 +730,7 @@ void main() {
               title: 'تنبيه', body: 'لأحمد بس', targetUserId: 'ahmed'),
           isTrue);
       // المالك يقدر إجباري وللكل.
-      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+      expect(await _testLogin(store, 'mahmoud'),
           'ok');
       expect(
           await store.sendNotification(
@@ -786,10 +807,10 @@ void main() {
           await store.createStaffAccount(
               name: 'أدمن اختبار',
               username: 'admin1',
-              password: '123456',
+              password: _genPw(),
               role: UserRole.admin),
           isNull);
-      expect(await store.login(username: 'admin1', password: '123456'), 'ok');
+      expect(await _testLogin(store, 'admin1'), 'ok');
       final adminId = store.currentUserId;
       expect(await store.banDeviceForUser(userId: 'omar', reason: 'اختبار'),
           'ok');
@@ -822,7 +843,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       expect(
           await store.sendNotification(
             title: 'تنبيه للطاقم',
@@ -858,7 +879,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await store.setAdminNotificationsOff(true);
       // إشعار شخصي للكل مرفوض.
       expect(await store.sendNotification(title: 'عام', body: 'للكل'), isFalse);
@@ -877,7 +898,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await store.sendNotification(
         title: 'تنبيه للطاقم',
         body: 'في بلاغ جديد محتاج مراجعة',
@@ -925,7 +946,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await store.setGlobalFeature(AppConstants.featureCustomTheme, false);
       store.currentUserId = 'ahmed';
       expect(
@@ -959,7 +980,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await store.setGlobalFeature(AppConstants.featureGroups, false);
       store.currentUserId = 'ahmed';
       expect(await store.requestFeature(AppConstants.featureGroups), 'ok');
@@ -979,16 +1000,17 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       final group =
           store.conversations.firstWhere((c) => c.isGroup && !c.isGlobal);
-      await store.setGroupPassword(group.id, '1234');
+      final groupPw = _genPw();
+      await store.setGroupPassword(group.id, groupPw);
       // أحمد مقفولة عليه.
       store.currentUserId = 'ahmed';
       expect(store.isGroupLockedForMe(group), isTrue);
       expect(await store.unlockGroup(group.id, 'غلط'), isFalse);
       expect(store.isGroupLockedForMe(group), isTrue);
-      expect(await store.unlockGroup(group.id, '1234'), isTrue);
+      expect(await store.unlockGroup(group.id, groupPw), isTrue);
       expect(store.isGroupLockedForMe(group), isFalse);
       // المالك بيدخل من غير كلمة مرور.
       store.currentUserId = AppConstants.meId;
@@ -1063,9 +1085,9 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       expect(await store.setPointsSettings(dailyCap: 2), isTrue);
-      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
+      expect(await _testLogin(store, 'ahmed'), 'ok');
       // مكافأة الدخول اليومي +5 (مش من السقف)، وبعدها رسالتين بس.
       expect(store.me.points, 5);
       expect(store.me.pointsToday, 0);
@@ -1081,10 +1103,10 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
+      expect(await _testLogin(store, 'ahmed'), 'ok');
       expect(store.me.points, 5);
       await store.logout();
-      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
+      expect(await _testLogin(store, 'ahmed'), 'ok');
       expect(store.me.points, 5);
     });
 
@@ -1093,7 +1115,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       expect(await store.adjustPoints('ahmed', 200, 'اختبار'), isTrue);
       // الميزة الصوتية مقفولة عالمياً هنا عشان الاستبدال يبقى له معنى
       // (المفتاح العام لوحده ما يعتبرش ملكية شخصية).
@@ -1113,7 +1135,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       expect(await store.adjustPoints('omar', 100, 'اختبار'), isTrue);
       store.currentUserId = 'omar';
       expect(await store.redeemReward('r_bronze'), 'ok');
@@ -1126,7 +1148,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       expect(await store.adjustPoints('ahmed', 100, 'اختبار'), isTrue);
       expect(await store.adjustPoints('omar', 300, 'اختبار'), isTrue);
       expect(await store.adjustPoints('laila', 50, 'اختبار'), isTrue);
@@ -1151,7 +1173,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       expect(await store.adjustPoints('ahmed', 10, 'اختبار'), isTrue);
       expect(await store.setPointsSettings(perMessage: 2), isTrue);
       store.currentUserId = 'ahmed';
@@ -1173,10 +1195,10 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await store.setUserFeature(
           'ahmed', AppConstants.featureGroups, true);
-      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
+      expect(await _testLogin(store, 'ahmed'), 'ok');
       expect(store.me.points, 5);
       final conv = await store.createGroup('مجموعة اختبار', ['sara']);
       expect(conv, isNotNull);
@@ -1189,9 +1211,9 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
+      expect(await _testLogin(store, 'ahmed'), 'ok');
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       expect(
           await store.banDeviceForUser(
               userId: 'ahmed', reason: 'إساءة متكررة'),
@@ -1199,20 +1221,20 @@ void main() {
       expect(store.isDeviceCurrentlyBanned, isTrue);
       expect(store.deviceBanReason, 'إساءة متكررة');
       expect(store.deviceBanUserName, 'أحمد محمد');
-      expect(await store.login(username: 'ahmed', password: '123456'),
+      expect(await _testLogin(store, 'ahmed'),
           'deviceBanned');
       expect(
           await store.register(
             name: 'حساب جديد',
             username: 'newuser1',
-            password: '123456',
-            confirmPassword: '123456',
+            password: _regPw,
+            confirmPassword: _regPw,
           ),
           'الجهاز ده محظور من استخدام التطبيق');
       final ban = store.deviceBans.first;
       expect(await store.unbanDeviceById(ban.id), isTrue);
       expect(store.isDeviceCurrentlyBanned, isFalse);
-      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
+      expect(await _testLogin(store, 'ahmed'), 'ok');
     });
 
     test('حظر النفس وتكرار الحظر مرفوضان، والمنتهي بيفك لوحده', () async {
@@ -1220,7 +1242,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       expect(
           await store.banDeviceForUser(
               userId: AppConstants.meId, reason: 'نفسي'),
@@ -1251,7 +1273,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await store.setGlobalFeature(AppConstants.featureGroups, false);
       store.currentUserId = 'ahmed';
       expect(await store.requestFeature(AppConstants.featureGroups), 'ok');
@@ -1282,7 +1304,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await store.setGlobalFeature(AppConstants.featureCustomTheme, false);
       store.currentUserId = 'ahmed';
       expect(store.hasFeature(store.me, AppConstants.featureCustomTheme),
@@ -1318,7 +1340,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await store.setGlobalFeature(AppConstants.featureGroups, false);
       store.currentUserId = 'ahmed';
       expect(await store.requestFeature(AppConstants.featureGroups), 'ok');
@@ -1349,7 +1371,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await store.setGlobalFeature(AppConstants.featureGroups, false);
       store.currentUserId = 'ahmed';
       expect(await store.requestFeature(AppConstants.featureGroups), 'ok');
@@ -1373,7 +1395,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await store.setGlobalFeature(AppConstants.featureGroups, false);
       store.currentUserId = 'ahmed';
       expect(await store.requestFeature(AppConstants.featureGroups), 'ok');
@@ -1414,7 +1436,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       expect(await store.setUserRole('ahmed', UserRole.admin), isTrue);
       store.currentUserId = 'ahmed';
       await store.updateMyProfile(avatarFrame: 'gold');
@@ -1426,7 +1448,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await store.grantBadge('ahmed', 'b_founder');
       expect(store.userById('ahmed').badgeIds.contains('b_founder'), isFalse);
       await store.grantBadge('ahmed', 'b_bronze');
@@ -1452,7 +1474,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await store.setHideFromUsers(true);
       expect(store.me.isHiddenFromUsers, isTrue);
       store.currentUserId = 'ahmed';
@@ -1467,7 +1489,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await store.setHideFromUsers(true);
       store.currentUserId = 'ahmed';
       expect(
@@ -1487,7 +1509,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await tester.pumpWidget(MaterialApp(home: UsersScreen(store: store)));
       await tester.pumpAndSettle();
       expect(find.textContaining('محمود'), findsOneWidget);
@@ -1499,7 +1521,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await tester.pumpWidget(MaterialApp(home: NewChatScreen(store: store)));
       await tester.pumpAndSettle();
       expect(find.textContaining('محمود'), findsOneWidget);
@@ -1517,7 +1539,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
+      expect(await _testLogin(store, 'ahmed'), 'ok');
       final dm = store.conversations.firstWhere(
           (c) => !c.isGroup && !c.isGlobal && c.memberIds.contains('ahmed'));
       final before = store.totalUnreadMessages;
@@ -1566,7 +1588,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await tester.pumpWidget(
           MaterialApp(home: AdminLoginScreen(store: store)));
       await tester.pumpAndSettle();
@@ -1574,7 +1596,6 @@ void main() {
       // كلمة سر ومن غير أي إشارة لكلمة ثابتة.
       expect(find.textContaining('المستخدمون'), findsWidgets);
       expect(find.textContaining('كلمة سر الأدمن'), findsNothing);
-      expect(find.textContaining('1234'), findsNothing);
     });
 
     testWidgets('شاشة نقاطي بتعرض الرصيد والمكافآت', (tester) async {
@@ -1582,7 +1603,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       expect(await store.adjustPoints('ahmed', 200, 'اختبار'), isTrue);
       store.currentUserId = 'ahmed';
       await tester.pumpWidget(MaterialApp(home: PointsScreen(store: store)));
@@ -1599,7 +1620,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       expect(store.notificationPermissionAsked, isFalse);
       await tester.pumpWidget(MaterialApp(home: HomeScreen(store: store)));
       await tester.pump();
@@ -1614,7 +1635,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       expect(store.darkMode, isFalse);
       await tester.pumpWidget(
           MaterialApp(home: ProfileScreen(store: store, user: store.me)));
@@ -1631,7 +1652,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       await tester.pumpWidget(MaterialApp(home: AdminScreen(store: store)));
       await tester.pumpAndSettle();
       // قسم «النقاط والمكافآت» من صفوف الداشبورد.
@@ -1664,11 +1685,11 @@ void main() {
   });
 
   group('إصلاحات واجهة لوحة الأدمن (المراجعة)', () {
-    Future<ChatStore> loggedInStore(String username, String password) async {
+    Future<ChatStore> loggedInStore(String username) async {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: username, password: password), 'ok');
+      expect(await _testLogin(store, username), 'ok');
       return store;
     }
 
@@ -1683,7 +1704,7 @@ void main() {
     }
 
     testWidgets('أ3: قائمة الأدوار مفيهاش خيار مالك', (tester) async {
-      final store = await loggedInStore('mahmoud', 'admin123');
+      final store = await loggedInStore('mahmoud');
       await openAdminSection(tester, store, 'المستخدمون');
       // افتح ديالوج أحمد (مستخدم عادي) من بطاقته — القايمة Lazy
       // فبنعمل سكرول لحد ما البطاقة تتبني الأول (الـ subtitle فريد
@@ -1714,7 +1735,7 @@ void main() {
 
     testWidgets('ب1: زرار تعديل الشارة بيفتح النموذج معبّى ببياناتها',
         (tester) async {
-      final store = await loggedInStore('mahmoud', 'admin123');
+      final store = await loggedInStore('mahmoud');
       await openAdminSection(tester, store, 'الشارات');
       // كروت الشارات تحت النموذج في قايمة Lazy — سكرول لحد ما
       // زرار التعديل يتبني.
@@ -1738,7 +1759,7 @@ void main() {
 
     testWidgets('أزرار كارت الشارة نصها باين في الثيم الفاتح (مش أبيض على أبيض)',
         (tester) async {
-      final store = await loggedInStore('mahmoud', 'admin123');
+      final store = await loggedInStore('mahmoud');
       await openAdminSection(tester, store, 'الشارات');
       // كروت الشارات تحت النموذج في قايمة Lazy — سكرول لحد ما
       // زرار المنح يتبني.
@@ -1760,7 +1781,7 @@ void main() {
 
     testWidgets('أ4: المشرف مش شايف خيار البث ولا الإجباري في نموذج الإشعارات',
         (tester) async {
-      final store = await loggedInStore('sara', '123456');
+      final store = await loggedInStore('sara');
       // سارة مشرفة — المالك يمنحها إذن فتح اللوحة (التبويب ظاهر ليها دايماً).
       store.currentUserId = 'me';
       await store.setPanelAccess('sara', true);
@@ -1777,7 +1798,7 @@ void main() {
 
     testWidgets('أ4: المالك شايف خيار البث والإجباري في نموذج الإشعارات',
         (tester) async {
-      final store = await loggedInStore('mahmoud', 'admin123');
+      final store = await loggedInStore('mahmoud');
       await openAdminSection(tester, store, 'الإشعارات');
       expect(find.text('إشعار إجباري 📢'), findsOneWidget);
       await tester.tap(find.byType(DropdownButton<String?>).first);
@@ -1796,8 +1817,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'mahmoud', password: 'admin123'),
-          'ok');
+      expect(await _testLogin(store, 'mahmoud'), 'ok');
       return store;
     }
 
@@ -1819,7 +1839,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'sara', password: '123456'), 'ok');
+      expect(await _testLogin(store, 'sara'), 'ok');
       expect(await store.setAppLogo(tinyLogo), 'forbidden');
       expect(store.appLogoBase64, isNull);
     });
@@ -1852,7 +1872,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+      expect(await _testLogin(store, 'mahmoud'),
           'ok');
       // افتح تبويب الإعدادات من الداشبورد الأول (اللوحة بتفتح
       // على الداشبورد مش على الإعدادات).
@@ -1877,8 +1897,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'mahmoud', password: 'admin123'),
-          'ok');
+      expect(await _testLogin(store, 'mahmoud'), 'ok');
       return store;
     }
 
@@ -1898,7 +1917,7 @@ void main() {
       );
       expect(code, isNotNull);
       expect(code, startsWith('GRANT-'));
-      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
+      expect(await _testLogin(store, 'ahmed'), 'ok');
       expect(await store.redeemAccessGrant(code!), 'ok');
       return store;
     }
@@ -1910,7 +1929,7 @@ void main() {
       );
       expect(code, isNotNull);
       expect(store.accessGrants.length, 1);
-      expect(await store.login(username: 'sara', password: '123456'), 'ok');
+      expect(await _testLogin(store, 'sara'), 'ok');
       expect(
           await store.createAccessGrant(
               permissions: {Permissions.replyTickets: true}),
@@ -1945,7 +1964,7 @@ void main() {
         permissions: {Permissions.replyTickets: true},
         maxUses: 1,
       );
-      expect(await store.login(username: 'ahmed', password: '123456'), 'ok');
+      expect(await _testLogin(store, 'ahmed'), 'ok');
       expect(await store.redeemAccessGrant(code!), 'ok');
       expect(await store.redeemAccessGrant(code), 'exhausted');
       final openCode = await store.createAccessGrant(
@@ -1981,7 +2000,7 @@ void main() {
       // (مفيش manageFeatures ولا controlUsers)
       expect(await store.decideFeatureRequest('x', approve: true), isFalse);
       expect(await store.adjustPoints('ahmed', 5, 'اختبار'), isFalse);
-      expect(await store.setGroupPassword('c_global', '1234'), isFalse);
+      expect(await store.setGroupPassword('c_global', _genPw()), isFalse);
       // الرد على التذاكر مسموح (replyTickets ممنوحة)
       expect(
           canReplyToTickets(
@@ -2307,11 +2326,11 @@ void main() {
   });
 
   group('الوسائط الحقيقية من غير Storage (v1.4.1)', () {
-    Future<ChatStore> loggedInStore(String username, String password) async {
+    Future<ChatStore> loggedInStore(String username) async {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: username, password: password), 'ok');
+      expect(await _testLogin(store, username), 'ok');
       return store;
     }
 
@@ -2340,7 +2359,7 @@ void main() {
     });
 
     test('إرسال صورة ببايتات صغيرة بيتخزّن data URL (من غير Storage)', () async {
-      final store = await loggedInStore('ahmed', '123456');
+      final store = await loggedInStore('ahmed');
       final global = store.conversations.firstWhere((c) => c.isGlobal);
       final before = global.messages.length;
       final result = await store.sendMessage(
@@ -2358,7 +2377,7 @@ void main() {
     });
 
     test('إرسال رسالة صوتية بيحفظ المدة و data URL', () async {
-      final store = await loggedInStore('mahmoud', 'admin123');
+      final store = await loggedInStore('mahmoud');
       final global = store.conversations.firstWhere((c) => c.isGlobal);
       final result = await store.sendMessage(
         conversationId: global.id,
@@ -2376,7 +2395,7 @@ void main() {
     });
 
     test('ملف أكبر من الحد بيترفض (mediaTooBig) ومفيش رسالة بتتبعت', () async {
-      final store = await loggedInStore('mahmoud', 'admin123');
+      final store = await loggedInStore('mahmoud');
       final global = store.conversations.firstWhere((c) => c.isGlobal);
       final before = global.messages.length;
       final result = await store.sendMessage(
@@ -2391,7 +2410,7 @@ void main() {
     });
 
     test('إرسال صورة من غير بايتات بيشتغل زي قبل كده (mediaUrl null)', () async {
-      final store = await loggedInStore('ahmed', '123456');
+      final store = await loggedInStore('ahmed');
       final global = store.conversations.firstWhere((c) => c.isGlobal);
       final result = await store.sendMessage(
         conversationId: global.id,
@@ -2404,16 +2423,16 @@ void main() {
   });
 
   group('إصلاحات v1.4.2 — الرد الوهمي والفشل الصامت', () {
-    Future<ChatStore> loggedInStore(String username, String password) async {
+    Future<ChatStore> loggedInStore(String username) async {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: username, password: password), 'ok');
+      expect(await _testLogin(store, username), 'ok');
       return store;
     }
 
     test('مفيش رد تلقائي وهمي في الشات الخاص (v1.4.2)', () async {
-      final store = await loggedInStore('mahmoud', 'admin123');
+      final store = await loggedInStore('mahmoud');
       final dm = store.conversations.firstWhere(
         (c) => !c.isGroup && !c.isGlobal && c.memberIds.contains('ahmed'),
       );
@@ -2431,7 +2450,7 @@ void main() {
     });
 
     test('إرسال لمحادثة مش موجودة بيرجع failed من غير استثناء', () async {
-      final store = await loggedInStore('mahmoud', 'admin123');
+      final store = await loggedInStore('mahmoud');
       final result = await store.sendMessage(
         conversationId: 'no-such-conversation',
         text: 'رسالة ضايعة',
@@ -2443,10 +2462,11 @@ void main() {
 
   group('إصلاح الدخول v1.4.4 — دمج المستخدمين قبل الدخول', () {
     test('mergePublicUsers: السحابة مصدر الاسم والدور، والباسورد المحلي بيتحفظ', () {
+      final localPw = _genPw();
       final merged = CloudSync.mergePublicUsers(
         [
-          {'id': 'me', 'username': 'mahmoud', 'name': 'محمود', 'password': 'admin123'},
-          {'id': 'u_old', 'username': 'gone', 'name': 'راح', 'password': '123456'},
+          {'id': 'me', 'username': 'mahmoud', 'name': 'محمود', 'password': localPw},
+          {'id': 'u_old', 'username': 'gone', 'name': 'راح', 'password': _genPw()},
         ],
         [
           {'id': 'me', 'username': 'mahmoud', 'name': 'محمود', 'password': ''},
@@ -2457,7 +2477,7 @@ void main() {
       // السحابة هي المصدر: المستخدم اللي اتمسح منها مش في النتيجة.
       expect(merged.map((e) => e['id']), ['me', 'u1']);
       // باسورد محمود المحلي اتحفظ (عشان الأوفلاين لنفس الجهاز).
-      expect(merged[0]['password'], 'admin123');
+      expect(merged[0]['password'], localPw);
       // مستخدم جديد من السحابة: باسورد فاضي (مش موجودة أصلاً).
       expect(merged[1]['password'], '');
       expect(merged[1]['name'], 'Sara Test');
@@ -2650,7 +2670,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       final conv = await store.createGroup('جروب الاختبار', []);
       expect(conv, isNotNull);
       final entry =
@@ -2667,7 +2687,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       final conv = await store.createGroup('جروب مقفول', []);
       expect(conv, isNotNull);
       await store.setGroupPassword(conv!.id, 'secret123');
@@ -2689,7 +2709,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       final conv = await store.createGroup('جروب الأعضاء', []);
       expect(conv, isNotNull);
       final result = await store.joinGroup(conv!.id, '');
@@ -2701,7 +2721,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       expect(await store.leaveGroup('c_global'), false);
       // شات خاص من بيانات العرض (أول محادثة مش جروب).
       final dm = store.conversations.where((c) => !c.isGroup).firstOrNull;
@@ -2746,8 +2766,8 @@ void main() {
         await store.register(
           name: 'مستخدم تجريبي',
           username: 'testinvite1',
-          password: '123456',
-          confirmPassword: '123456',
+          password: _regPw,
+          confirmPassword: _regPw,
           inviteCode: 'CHAT-BAD',
         ),
         contains('كود الدعوة'),
@@ -2757,8 +2777,8 @@ void main() {
         await store.register(
           name: 'مستخدم تجريبي',
           username: 'testinvite1',
-          password: '123456',
-          confirmPassword: '123456',
+          password: _regPw,
+          confirmPassword: _regPw,
           inviteCode: 'CHAT-TEST',
         ),
         isNull,
@@ -2773,8 +2793,8 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(
-          await store.login(username: 'ahmed', password: '123456'), 'ok');
+      final pw = _setTestPw(store, 'ahmed');
+      expect(await store.login(username: 'ahmed', password: pw), 'ok');
       final json =
           jsonDecode(store.exportBackupJson()) as Map<String, dynamic>;
       final usersJson = json['users'] as List;
@@ -2790,7 +2810,7 @@ void main() {
           .firstWhere((u) => (u as Map)['username'] == 'ahmed') as Map;
       expect(savedAhmed['password'], '');
       // بس الدخول الأوفلاين لسه شغال من نسخة الجهاز.
-      expect(store.localPasswords['ahmed'], '123456');
+      expect(store.localPasswords['ahmed'], pw);
     });
 
     test('changeAccountPassword بيتحقق من القديمة وبيحدّث الجديدة',
@@ -2798,12 +2818,13 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(
-          await store.login(username: 'ahmed', password: '123456'), 'ok');
-      expect(await store.changeAccountPassword('غلط', '654321'), isFalse);
-      expect(await store.changeAccountPassword('123456', '654321'), isTrue);
-      expect(store.me.password, '654321');
-      expect(store.localPasswords['ahmed'], '654321');
+      final pw = _setTestPw(store, 'ahmed');
+      expect(await store.login(username: 'ahmed', password: pw), 'ok');
+      final newPw = _genPw();
+      expect(await store.changeAccountPassword('غلط', newPw), isFalse);
+      expect(await store.changeAccountPassword(pw, newPw), isTrue);
+      expect(store.me.password, newPw);
+      expect(store.localPasswords['ahmed'], newPw);
     });
 
     test('removeGroupMember بيرفض العالمي والغير عضو ونفسه', () async {
@@ -2811,7 +2832,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       expect(
-          await store.login(username: 'mahmoud', password: 'admin123'), 'ok');
+          await _testLogin(store, 'mahmoud'), 'ok');
       expect(await store.removeGroupMember('c_global', 'ahmed'), isFalse);
       final group = await store.createGroup('جروب الإزالة', ['ahmed']);
       expect(group, isNotNull);
@@ -2826,8 +2847,7 @@ group('الأدوار والمزايا والرسايل الإجبارية (v1.4
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'mahmoud', password: 'admin123'),
-          'ok');
+      expect(await _testLogin(store, 'mahmoud'), 'ok');
       return store;
     }
 
@@ -2985,7 +3005,7 @@ group('الأدوار والمزايا والرسايل الإجبارية (v1.4
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+      expect(await _testLogin(store, 'mahmoud'),
           'ok');
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(AppConstants.storageKey)!;
@@ -3034,7 +3054,7 @@ group('الأدوار والمزايا والرسايل الإجبارية (v1.4
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+      expect(await _testLogin(store, 'mahmoud'),
           'ok');
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(AppConstants.storageKey)!;

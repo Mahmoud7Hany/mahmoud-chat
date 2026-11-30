@@ -20,6 +20,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 const String _tinyPngBase64 =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
 
+/// باسورد مولّد وقت التشغيل للاختبارات — مفيش أي باسورد حرفي في الكود.
+String _genPw() => '${DateTime.now().microsecondsSinceEpoch}';
+
+/// دخول اختباري: يعيّن باسورد مولّد للمستخدم ثم يدخل بيه.
+Future<String> _testLogin(ChatStore store, String username) async {
+  final pw = _genPw();
+  final u = store.users.firstWhere((e) => e.username == username);
+  u.password = pw;
+  store.localPasswords[u.id] = pw;
+  return store.login(username: username, password: pw);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -82,16 +94,16 @@ void main() {
   });
 
   group('إرسال الميديا (المسار الأوفلاين/التجريبي)', () {
-    Future<ChatStore> loggedInStore(String username, String password) async {
+    Future<ChatStore> loggedInStore(String username) async {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: username, password: password), 'ok');
+      expect(await _testLogin(store, username), 'ok');
       return store;
     }
 
     test('إرسال صورة: بيرجع لـ base64 جوه الرسالة و mediaId null', () async {
-      final store = await loggedInStore('ahmed', '123456');
+      final store = await loggedInStore('ahmed');
       final global = store.conversations.firstWhere((c) => c.isGlobal);
       final result = await store.sendMessage(
         conversationId: global.id,
@@ -107,7 +119,7 @@ void main() {
     });
 
     test('صوت 120 ثانية بيتقبل، و 121 ثانية بيترفض', () async {
-      final store = await loggedInStore('mahmoud', 'admin123');
+      final store = await loggedInStore('mahmoud');
       final global = store.conversations.firstWhere((c) => c.isGlobal);
       final before = global.messages.length;
       final ok = await store.sendMessage(

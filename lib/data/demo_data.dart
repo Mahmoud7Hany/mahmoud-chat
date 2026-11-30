@@ -1,15 +1,16 @@
 // demo_data.dart — بيانات تجريبية أولية عشان التطبيق يبان شغال فوراً
 // من غير سيرفر: مستخدمين بأدوار مختلفة، محادثات فردية وجماعية،
 // وتذكرة خدمة عملاء جاهزة. كلها بتتحفظ محلياً وأي تعديل عليها بيفضل.
-// ⛔ دي بيانات وهمية للتجربة بس — مش بيانات حقيقية: كلمات السر هنا
-// نص صريح (plaintext) من غير أي تشفير، والبيانات الحقيقية (حسابات
-// ورسايل وإشعارات) هتحتاج سيرفر وقاعدة بيانات وتشفير كلمات السر.
+// ⛔ دي بيانات وهمية للتجربة بس — مش بيانات حقيقية.
+// مفيش أي كلمة سر مزروعة هنا: حسابات البذرة بتيجي من غير باسورد،
+// والدخول الحقيقي بيتم عبر Firebase Auth بباسورد بيختاره المستخدم
+// عند التسجيل (أو بيتغيّر من البروفايل).
 import '../core/constants.dart';
 import '../models/models.dart';
 
 /// المستخدمين التجريبيين (6 حسابات بأدوار مختلفة للتجربة فوراً).
-/// كلمات السر هنا نص صريح للتجربة بس — لازم تتشفر وتتنقل لسيرفر
-/// قبل أي نسخة حقيقية، ومحدش يستخدمها كحسابات فعلية.
+/// من غير أي كلمات سر مزروعة — الاختبارات بتعيّن باسورد مولّد
+/// وقت التشغيل لو احتاجت دخول، ومحدش يستخدمها كحسابات فعلية.
 /// حساب المالك الحقيقي الوحيد (محمود — superAdmin).
 /// ده الحساب الوحيد اللي بيتزرع في النسخة الحقيقية؛
 /// أي حساب تاني بيتعمل من شاشة التسجيل بس.
@@ -43,7 +44,6 @@ List<ChatUser> demoUsers() {
       isOnline: true,
       lastSeenAt: DateTime.now(),
       username: 'mahmoud', // حساب الأدمن الرئيسي (منفصل ولا يمكن حذفه)
-      password: 'admin123', // دخول حساب المالك
       bio: 'صاحب التطبيق 👋',
       joinedAt: DateTime(2026, 1, 1),
       memberNumber: '#1001',
@@ -62,7 +62,6 @@ List<ChatUser> demoUsers() {
       isOnline: true,
       lastSeenAt: DateTime.now(),
       username: 'ahmed',
-      password: '123456',
       bio: 'بحب الكورة والقهوة ☕⚽',
       joinedAt: DateTime(2026, 1, 5),
       memberNumber: '#1002',
@@ -79,7 +78,6 @@ List<ChatUser> demoUsers() {
       isOnline: true,
       lastSeenAt: DateTime.now(),
       username: 'sara',
-      password: '123456',
       isVerified: true, // موثّقة (صح زرقاء) — مثال على التوثيق
       bio: 'مشرفة التطبيق 🌸',
       joinedAt: DateTime(2026, 1, 3),
@@ -98,7 +96,6 @@ List<ChatUser> demoUsers() {
       isOnline: false,
       lastSeenAt: DateTime.now().subtract(const Duration(hours: 5)),
       username: 'omar',
-      password: '123456',
       bio: 'مسافر كتير ✈️',
       joinedAt: DateTime(2026, 2, 10),
       memberNumber: '#1004',
@@ -115,7 +112,6 @@ List<ChatUser> demoUsers() {
       isOnline: true,
       lastSeenAt: DateTime.now(),
       username: 'laila',
-      password: '123456',
       bio: 'بحب القراءة والرسم 🎨',
       joinedAt: DateTime(2026, 2, 14),
       memberNumber: '#1005',
@@ -132,7 +128,6 @@ List<ChatUser> demoUsers() {
       isOnline: false,
       lastSeenAt: DateTime.now().subtract(const Duration(days: 1)),
       username: 'karim',
-      password: '123456',
       bio: '...',
       joinedAt: DateTime(2026, 3, 1),
       memberNumber: '#1006',

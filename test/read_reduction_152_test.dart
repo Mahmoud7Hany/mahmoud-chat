@@ -10,6 +10,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// باسورد مولّد وقت التشغيل للاختبارات — مفيش أي باسورد حرفي في الكود.
+String _genPw() => '${DateTime.now().microsecondsSinceEpoch}';
+
+/// دخول اختباري: يعيّن باسورد مولّد للمستخدم ثم يدخل بيه.
+Future<String> _testLogin(ChatStore store, String username) async {
+  final pw = _genPw();
+  final u = store.users.firstWhere((e) => e.username == username);
+  u.password = pw;
+  store.localPasswords[u.id] = pw;
+  return store.login(username: username, password: pw);
+}
+
 void main() {
   group('جمع الأعضاء بالعربي', () {
     test('membersCountLabel بصيغ سليمة', () {
@@ -108,7 +120,7 @@ void main() {
       final store = ChatStore(demoSeed: true);
       await store.load();
       // الدخول بحساب المالك (محمود) — المسح للطاقم بس.
-      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+      expect(await _testLogin(store, 'mahmoud'),
           'ok');
       expect(store.me.role, UserRole.superAdmin);
       store.notifications.add(AppNotification(
@@ -143,7 +155,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final store = ChatStore(demoSeed: true);
       await store.load();
-      expect(await store.login(username: 'mahmoud', password: 'admin123'),
+      expect(await _testLogin(store, 'mahmoud'),
           'ok');
       // النص الحي الفعلي: «زائر19 (@testuser19) أنشأ حساب جديد» —
       // وهنا من غير الـ handle خالص عشان المطابقة متعتمدش عليه.
