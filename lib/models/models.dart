@@ -59,6 +59,7 @@ class ChatUser {
     this.isBlocked = false,
     this.isMuted = false,
     this.username = '',
+    List<String>? previousUsernames, // أسماء مستخدم قديمة (محجوزة)
     this.password = '',
     this.securityQuestion = 'ما اسم أول مدرسة التحقت بها؟',
     this.securityAnswer = 'النيل',
@@ -125,6 +126,7 @@ class ChatUser {
         badgeIds = badgeIds ?? [],
         dismissedBroadcastIds = dismissedBroadcastIds ?? [],
         fcmTokens = fcmTokens ?? [],
+        previousUsernames = previousUsernames ?? [],
         blockedChatWithIds = blockedChatWithIds ?? [],
         hiddenSections = hiddenSections ?? [],
         features = features ??
@@ -152,6 +154,7 @@ class ChatUser {
   // --- حساب الدخول (نسخة تجريبية محلية — كلمة السر نص عادي) ---
   // ملاحظة أمان: في نسخة الإنتاج لازم التشفير والسيرفر؛ هنا محلي للتجربة بس.
   String username; // اسم مستخدم فريد للدخول
+  List<String> previousUsernames; // أسماء مستخدم قديمة: محجوزة (محدش يسجلها)، والدخول بيجرّب إيميلها لو الإيميل الجديد مش لاقي حساب Auth
   String password; // كلمة سر الحساب
   String securityQuestion; // سؤال أمان لإعادة تعيين كلمة السر
   String securityAnswer;
@@ -215,6 +218,7 @@ class ChatUser {
         'isBlocked': isBlocked,
         'isMuted': isMuted,
         'username': username,
+        'previousUsernames': previousUsernames,
         'password': password,
         'securityQuestion': securityQuestion,
         'securityAnswer': securityAnswer,
@@ -289,6 +293,16 @@ class ChatUser {
     'whoCanSeePhoto', 'whoCanSeeStatus', 'whoCanSeeLastSeen',
     // joinedAt بقى حقل عام (1.5.3+37): من غيره نسخة البروفايل
     // بتاخد الافتراضي 2026-01-01 وبتتحسب «قديمة» غلط.
+    'joinedAt',
+  };
+
+  /// حقول البروفايل العام اللي صاحب البروفايل نفسه يقدر يعدّلها —
+  /// زي profileFieldNames من غير 'username' (اسم المستخدم مقفول:
+  /// المالك بس بيغيّره من اللوحة، 1.5.3+40).
+  static const Set<String> profileUpdateFieldNames = {
+    'id', 'name', 'avatarColorValue', 'avatarFrame',
+    'memberNumber', 'isOnline', 'bio', 'isVerified', 'badgeIds',
+    'whoCanSeePhoto', 'whoCanSeeStatus', 'whoCanSeeLastSeen',
     'joinedAt',
   };
 
@@ -410,6 +424,8 @@ class ChatUser {
       isBlocked: json['isBlocked'] as bool? ?? false,
       isMuted: json['isMuted'] as bool? ?? false,
       username: json['username'] as String? ?? '',
+      previousUsernames:
+          (json['previousUsernames'] as List? ?? []).cast<String>(),
       password: json['password'] as String? ?? '',
       securityQuestion:
           json['securityQuestion'] as String? ?? 'ما اسم أول مدرسة التحقت بها؟',

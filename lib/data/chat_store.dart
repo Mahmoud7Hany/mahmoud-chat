@@ -701,6 +701,7 @@ class ChatStore extends ChangeNotifier {
       final cachedUserId =
           (localCache?['currentUserId'] as String?) ?? '';
       var cachedIsStaff = false;
+      var cachedIsAdmin = false;
       if (cachedUserId.isNotEmpty) {
         final cachedUsers = (localCache?['users'] as List?) ?? [];
         for (final u in cachedUsers) {
@@ -709,12 +710,15 @@ class ChatStore extends ChangeNotifier {
             cachedIsStaff =
                 (m['role'] as String?) != null &&
                     (m['role'] as String) != 'user';
+            cachedIsAdmin = (m['role'] as String?) == 'superAdmin' ||
+                (m['role'] as String?) == 'admin';
             break;
           }
         }
         cloudData = await CloudSync.loadSnapshot(
           userId: cachedUserId,
           isStaff: cachedIsStaff,
+          isAdmin: cachedIsAdmin,
         );
       } else {
         preLoginData = await CloudSync.loadPublicPreLogin();
@@ -814,6 +818,8 @@ class ChatStore extends ChangeNotifier {
     _expireDeviceBan(); // فك حظر الجهاز المؤقت اللي مدته خلصت
     _purgeExpiredMessages(DateTime.now()); // مسح الرسائل المؤقتة المنتهية
     checkAndAwardBadges(); // منح الشارات المستحقة حسب الشروط
+    _revokeWrongVeteranBadges(); // سحب شارة «قديم العضوية» الممنوحة بالغلط
+    _stripDemoState(); // شيل أي بيانات تجريبية من كاش قديم
     // التحميل خلص (من السحابة أو الكاش): أي خطأ بوت مؤقت بيتمسح.
     bootError = null;
     bootSlow = false;
@@ -1334,6 +1340,7 @@ class ChatStore extends ChangeNotifier {
       final snap = await CloudSync.loadSnapshot(
         userId: currentUserId,
         isStaff: _realIsStaff(),
+        isAdmin: isAdminViewer,
       );
       if (snap != null) _lastCloudJson = _stripLocalKeys(snap);
     }
@@ -1374,9 +1381,11 @@ class ChatStore extends ChangeNotifier {
     final remote = await CloudSync.loadSnapshot(
       userId: currentUserId,
       isStaff: _realIsStaff(),
+      isAdmin: isAdminViewer,
     );
     if (remote == null) return;
     await _mergeRemote(remote, baseAtRead);
+    _stripDemoState(); // شيل أي بيانات تجريبية جاية من الدمج
     // أساس الـ diff = حالة السحابة لحظة القراءة. من غير السطر ده
     // الأساس بيفضل فاضي لما التطبيق يفتح من غير جلسة (load ما
     // لقاش cloudData) والمستخدم يدخل بعدين — فأي رفع بعد الدخول
@@ -2938,6 +2947,16 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       conv.memberIds.remove(userId);
     }
     tickets.removeWhere((t) => t.userId == userId);
+    // حذف مباشر من السحابة (pushDiff مبيحذفش هويات أبداً من
+    // 1.5.3+43 — فالحذف الإداري لازم يكون صريح، وإلا المستخدم
+    // هيرجع يظهر بعد أول تحميل).
+    if (CloudSync.enabled) {
+      for (final coll in const ['users', 'publicProfiles', 'userAccess']) {
+        try {
+          await FirebaseBackend.deleteDoc(coll, userId);
+        } catch (_) {}
+      }
+    }
     await _saveAndNotify();
   }
 
@@ -4055,6 +4074,49 @@ Future<bool> removeGroupMember(String convId, String userId) async {
 
   /// فحص تلقائي: أي مستخدم حقق شرط شارة بياخدها لوحده + إشعار.
   /// بيتنادى عند التحميل وبعد كل رسالة.
+  /// سحب شارة «قديم العضوية» الممنوحة بالغلط (1.5.3+42):
+  /// الشارة كانت بتتاخد قبل إصلاح الحارس (+37) لأي حساب تاريخ
+  /// انضمامه مش معروف أو أقل من 30 يوم (حي: Nour وLayla لسه
+  /// شايلينها مع joinedAt 2026/1/1 في بروفايلهم). السحب هنا
+  /// بس لما التاريخ معروف وحقيقي وأقل من 30 يوم — حالة
+  /// «مش معروف» بتتخطى (مفيش دليل إن المنح غلط، والتاريخ
+  /// الحقيقي ممكن يكون قديم). كل مستخدم بينضّف نفسه، والمالك
+  /// بينضّف الكل (مستندات users بتتقرا كاملة عنده فالتاريخ
+  /// حقيقي). المزامنة بعدها بتكتب badgeIds والـ joinedAt
+  /// الحقيقي في البروفايل العام كمان.
+  void _revokeWrongVeteranBadges() {
+    if (currentUserId.isEmpty) return;
+    final isOwner = me.role == UserRole.superAdmin;
+    var changed = false;
+    for (final u in users) {
+      if (u.id != currentUserId && !isOwner) continue;
+      if (!hasWrongVeteranBadge(
+          badgeIds: u.badgeIds, joinedAt: u.joinedAt)) {
+        continue;
+      }
+      u.badgeIds.remove('b_veteran');
+      changed = true;
+      _logActivity(
+          'سحب شارة خاطئة', '${u.name} ← شارة «قديم العضوية»');
+    }
+    if (changed) _saveAndNotify();
+  }
+
+  /// تنظيف بيانات تجريبية من حالة الإنتاج (1.5.3+43): كاش قديم
+  /// ممكن يكون فيه مستخدمين/محادثات تجريبية من قبل ترحيل
+  /// Firebase — لو اترفعوا للسحابة بيلوّثوا العضوية (عطل حي:
+  /// 5 معرّفات تجريبية في memberIds بتاع الشات العالمي) وبيعرّضوا
+  /// مستخدمين حقيقيين للمسح بالـ diff. بيتنده في الإنتاج بس
+  /// (demoSeed: false) بعد التحميل وبعد كل دمج سحابي — محلي
+  /// بس، وتنظيف السحابة نفسها خطوة استرجاع منفصلة.
+  void _stripDemoState() {
+    // في الإنتاج المتصل بالسحابة بس — الاختبارات (من غير سحابة)
+    // بتستخدم مستخدمين تجريبيين كبيانات اختبار للتحميل، فالتنظيف
+    // مبيشتغلش هناك.
+    if (demoSeed || !CloudSync.enabled) return;
+    stripDemoState(users, conversations);
+  }
+
   void checkAndAwardBadges() {
     final counts = messageCountByUser;
     var changed = false;
@@ -4892,14 +4954,17 @@ Future<bool> removeGroupMember(String convId, String userId) async {
 
   /// مجموع الرسائل غير المقروءة في المحادثات الفردية (لشارة
   /// العدد على تبويب «المحادثات» في الشريط السفلي).
+  // الشات العالمي بيظهر في تبويب «المحادثات» (مش المجموعات)
+  // فعدد رسايله غير المقروءة هنا — مش في عدّاد المجموعات
+  // (عطل حي 1.5.3+39: شارة «2» على المجموعات من الشات العالمي).
   int get totalUnreadMessages => conversations
-      .where((c) => !c.isGroup)
+      .where((c) => !c.isGroup || c.isGlobal)
       .fold(0, (sum, c) => sum + _unreadIn(c));
 
   /// مجموع الرسائل غير المقروءة في المجموعات (لشارة العدد
   /// على تبويب «المجموعات»).
   int get totalUnreadGroups => conversations
-      .where((c) => c.isGroup)
+      .where((c) => c.isGroup && !c.isGlobal)
       .fold(0, (sum, c) => sum + _unreadIn(c));
 
 /// عدد الرسايل غير المقروءة في محادثة واحدة — بيعدّ
@@ -5880,9 +5945,13 @@ Future<bool> removeGroupMember(String convId, String userId) async {
   }
 
   /// هل اسم المستخدم ده موجود أصلاً؟ (لازم يكون فريد).
+  /// الأسماء القديمة (previousUsernames) محجوزة برضه — محدش
+  /// يسجلها، عشان إيميل Auth بتاعها لسه مربوط بحساب قديم.
   bool usernameTaken(String username) {
     final clean = username.trim().toLowerCase();
-    return users.any((u) => u.username.toLowerCase() == clean);
+    return users.any((u) =>
+        u.username.toLowerCase() == clean ||
+        u.previousUsernames.any((p) => p.toLowerCase() == clean));
   }
 
   /// اقتراح أسماء مستخدم بديلة متاحة (لما الاسم المطلوب يكون محجوز).
@@ -5903,19 +5972,42 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     return available;
   }
 
-  /// تغيير اسم المستخدم من البروفايل — نفس قاعدة الفرادة:
-  /// لو الاسم الجديد مستخدم قبل كده، بيرفض ويرجع رسالة الخطأ.
+  /// تغيير اسم مستخدم (السوبر أدمن بس، من لوحة التحكم):
+  /// المستخدم نفسه مبيقدرش يغيّر اسمه — اللي عايز تغيير بيتواصل
+  /// مع الدعم والمالك بيغيّره من هنا. الاسم القديم بيتحفظ في
+  /// previousUsernames: بيفضل محجوز (محدش يسجله)، والدخول بيجرّب
+  /// إيميله القديم لو الإيميل الجديد مش لاقي حساب Auth — إيميل
+  /// Auth مشتق من اسم المستخدم فمبيتغيّرش من التطبيق.
   /// بيرجع رسالة خطأ أو null لو نجح.
-  Future<String?> changeUsername(String newUsername) async {
+  Future<String?> adminChangeUsername(
+      String userId, String newUsername) async {
+    if (me.role != UserRole.superAdmin) {
+      return 'السوبر أدمن بس اللي يقدر يغيّر اسم مستخدم';
+    }
+    if (!users.any((u) => u.id == userId)) {
+      return 'مفيش مستخدم بالمعرّف ده';
+    }
+    final target = userById(userId);
     final clean = newUsername.trim();
     if (clean.length < 3) {
       return 'اسم المستخدم لازم 3 حروف على الأقل';
     }
-    if (clean.toLowerCase() != me.username.toLowerCase() &&
-        usernameTaken(clean)) {
+    final sameAsCurrent =
+        clean.toLowerCase() == target.username.toLowerCase();
+    final reclaimingOld = target.previousUsernames
+        .any((p) => p.toLowerCase() == clean.toLowerCase());
+    if (!sameAsCurrent && !reclaimingOld && usernameTaken(clean)) {
       return 'اسم المستخدم ده مستخدم قبل كده، اختار اسم تاني';
     }
-    me.username = clean;
+    final old = target.username;
+    if (!sameAsCurrent && old.isNotEmpty) {
+      if (!target.previousUsernames
+          .any((p) => p.toLowerCase() == old.toLowerCase())) {
+        target.previousUsernames.add(old);
+      }
+    }
+    target.username = clean;
+    _logActivity('تغيير اسم مستخدم', '${target.name}: $old ← $clean');
     await _saveAndNotify();
     return null;
   }
@@ -6173,6 +6265,9 @@ Future<bool> removeGroupMember(String convId, String userId) async {
   /// ممنوع الإنشاء التلقائي لحساب Auth من الباسورد المحلي:
   /// حساب Auth بيتعمل من شاشة التسجيل بس، والدخول من غير
   /// حساب Auth بيرفض — حتى لحساب المالك.
+  /// لو الإيميل الجديد مش لاقي حساب Auth، جرّب الأسماء القديمة
+  /// (previousUsernames): إيميل Auth مشتق من اسم المستخدم، فبعد
+  /// تغيير الاسم من اللوحة الحساب بيفضل على الإيميل القديم.
   Future<bool> _authCheck(
     String username,
     String password,
@@ -6184,6 +6279,15 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     } catch (_) {
       // مشكلة شبكة: ارجع للفحص المحلي لو الباسورد متخزّن.
       return user.password.isNotEmpty && user.password == password;
+    }
+    for (final oldName in user.previousUsernames) {
+      try {
+        final uid = await FirebaseBackend.signIn(oldName, password);
+        if (uid != null) return true;
+      } catch (_) {
+        // الشبكة وقعت أثناء المحاولة — ارجع للفحص المحلي.
+        return user.password.isNotEmpty && user.password == password;
+      }
     }
     return false;
   }
@@ -6236,6 +6340,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       _onMessageRemoved,
       currentUserId,
       _realIsStaff(),
+      isAdminViewer,
       _onConversationsChanged,
     );
   }
@@ -6472,6 +6577,10 @@ Future<bool> removeGroupMember(String convId, String userId) async {
   }
 
   /// إنشاء كود دخول جديد (المالك بس) — بيرجع الكود أو null لو فشل.
+  /// آخر خطأ Firestore في إنشاء كود إغلاق (للعرض في اللوحة بدل
+  /// رسالة «فشل» العامة — مثال: permission-denied).
+  String? lastLockdownError;
+
   Future<String?> createLockdownCode({
     Duration? expiresIn,
     String note = '',
@@ -6479,6 +6588,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     if (users.isEmpty ||
         me.role != UserRole.superAdmin ||
         !CloudSync.enabled) {
+      lastLockdownError = 'غير مسموح (لازم مالك + اتصال)';
       return null;
     }
     final code = LockdownCode.generate();
@@ -6496,8 +6606,11 @@ Future<bool> removeGroupMember(String convId, String userId) async {
           .collection('lockdownCodes')
           .doc(code)
           .set(_lockdownCodeFirestoreMap(lc));
+      lastLockdownError = null;
       return code;
-    } catch (_) {
+    } catch (e) {
+      lastLockdownError =
+          e is FirebaseException ? e.code : e.toString();
       return null;
     }
   }

@@ -678,6 +678,45 @@ String featureLockMessage(String feature, [String reason = '']) {
 }
 
 /// الشارة اليدوية (manual) لا تُمنح تلقائياً أبداً.
+/// شارة «قديم العضوية» ممنوحة بالغلط؟ (1.5.3+42) — الشارة
+/// موجودة بس تاريخ الانضمام معروف وحقيقي وأقل من 30 يوم.
+/// التاريخ «مش معروف» (2026/1/1) بيتخطى — مفيش دليل إن
+/// المنح غلط (التاريخ الحقيقي ممكن يكون قديم).
+/// معرّفات المستخدمين التجريبيين (بذرة الاختبار) — عمرهم ما
+/// يبقوا في بيانات الإنتاج (السحابة أو الكاش). معرّفات
+/// المستخدمين الحقيقيين بتبقى 'me' أو 'u_<millis>' فالتمييز آمن.
+const demoUserIds = {'ahmed', 'sara', 'omar', 'laila', 'karim'};
+
+/// محادثات تجريبية بس (بذرة الاختبار).
+const demoConversationIds = {'c_ahmed', 'c_sara', 'c_omar', 'c_group'};
+
+/// شيل بيانات تجريبية من قوائم الإنتاج (pure — للاختبار):
+/// مستخدمين تجريبيين + محادثاتهم + معرّفاتهم من كل memberIds.
+void stripDemoState(
+  List<ChatUser> users,
+  List<Conversation> conversations,
+) {
+  users.removeWhere((u) => demoUserIds.contains(u.id));
+  conversations
+      .removeWhere((c) => demoConversationIds.contains(c.id));
+  for (final c in conversations) {
+    c.memberIds.removeWhere((id) => demoUserIds.contains(id));
+  }
+}
+
+bool hasWrongVeteranBadge({
+  required List<String> badgeIds,
+  required DateTime joinedAt,
+  DateTime? now,
+}) {
+  if (!badgeIds.contains('b_veteran')) return false;
+  if (joinedAt.year == 2026 && joinedAt.month == 1 && joinedAt.day == 1) {
+    return false;
+  }
+  final current = now ?? DateTime.now();
+  return current.difference(joinedAt).inDays < 30;
+}
+
 bool badgeEligible({
   required BadgeDef badge,
   required int messageCount,

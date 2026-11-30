@@ -106,11 +106,13 @@ class MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // رسايل المالك بتيجي يمين دايماً (حتى رسايله هو نفسه) عشان تبان
-    // مميزة؛ رسايلي العادية شمال، ورسايل غيري يمين.
-    final alignment = isMine && !_isAdmin && !_isOwner
-        ? Alignment.centerLeft
-        : Alignment.centerRight;
+    // جهة الفقاعة حسب الملكية بس — مش الدور: رسايلي أنا شمال
+    // (لأي دور: مالك/أدمن/مشرف/عادي)، ورسايل غيري يمين (حتى
+    // رسايل المالك والأدمن من غيري). التمييز باللون والشارة،
+    // مش بالجهة (عطل حي 1.5.3+39: رسايل المالك كلها يمين
+    // فبتبان مكدّسة فوق بعض بنفس العرض).
+    final alignment =
+        isMine ? Alignment.centerLeft : Alignment.centerRight;
     // ألوان الفقاعة حسب النوع: المالك ذهبي فخم 👑، الأدمن أزرق
     // فولاذي، مشرف = بنفسجي فخم، أنا = أخضر فاتح، غيري = أبيض.
     // (الذهبي للمالك بس — الأدمن المعيّن لونه أزرق مش ذهبي.)
@@ -138,7 +140,7 @@ class MessageBubble extends StatelessWidget {
         onLongPress: onLongPress,
         child: Container(
           constraints: BoxConstraints(
-            maxWidth: MediaQuery.of(context).size.width * 0.78,
+            maxWidth: MediaQuery.of(context).size.width * 0.75,
           ),
           margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 8),
           padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),

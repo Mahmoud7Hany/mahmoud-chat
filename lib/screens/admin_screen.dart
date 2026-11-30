@@ -1967,6 +1967,66 @@ class _UsersTabState extends State<_UsersTab> {
                   Text('مفيش تغييرات اسم.',
                       style: TextStyle(color: _mutC(context))),
                 const SizedBox(height: 12),
+                // تغيير اسم المستخدم (السوبر أدمن بس) — المستخدم
+                // نفسه مبيقدرش يغيّره؛ اللي عايز تغيير بيتواصل مع الدعم.
+                if (_isSuper)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('اسم المستخدم: @${u.username}',
+                        style: TextStyle(color: _txtC(context))),
+                    subtitle: Text('اضغط لتغييره (المالك بس)',
+                        style: TextStyle(color: _mutC(context))),
+                    trailing:
+                        const Icon(Icons.edit, color: _gold, size: 20),
+                    onTap: () async {
+                      final ctrl =
+                          TextEditingController(text: u.username);
+                      final err = await showDialog<String?>(
+                        context: context,
+                        builder: (dctx) => AlertDialog(
+                          backgroundColor: _cardC(context),
+                          title: const Text('تغيير اسم المستخدم'),
+                          content: TextField(
+                            controller: ctrl,
+                            decoration: const InputDecoration(
+                              labelText: 'اسم المستخدم الجديد',
+                              hintText: 'حروف إنجليزي وأرقام من غير مسافات',
+                            ),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.of(dctx).pop(null),
+                              child: const Text('إلغاء'),
+                            ),
+                            ElevatedButton(
+                              onPressed: () async {
+                                final e = await store.adminChangeUsername(
+                                    u.id, ctrl.text.trim());
+                                if (dctx.mounted) {
+                                  // '' = نجح، نص = رسالة خطأ، null = إلغاء.
+                                  Navigator.of(dctx).pop(e ?? '');
+                                }
+                              },
+                              child: const Text('تغيير'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (!context.mounted) return;
+                      if (err == null) return;
+                      if (err.isEmpty) {
+                        setDialog(() {});
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text('✅ اسم المستخدم اتغير')),
+                        );
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(err)),
+                        );
+                      }
+                    },
+                  ),
                 // الدور (السوبر أدمن بس) — القايمة فيها أدمن/مشرف/
                 // مستخدم عادي بس؛ superAdmin مش فيها أصلاً عشان
                 // مينفعش حد يترقّى لمالك (المالك واحد بس).
@@ -6542,7 +6602,8 @@ class _LockdownTabState extends State<_LockdownTab> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (code == null) {
-      _snack('فشل إنشاء الكود — جرّب تاني');
+      _snack(
+          'فشل إنشاء الكود: ${store.lastLockdownError ?? 'جرّب تاني'}');
       return;
     }
     setState(() => _createdCodes = [code]);
@@ -6559,7 +6620,8 @@ class _LockdownTabState extends State<_LockdownTab> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (codes.isEmpty) {
-      _snack('فشل إنشاء الأكواد — جرّب تاني');
+      _snack(
+          'فشل إنشاء الأكواد: ${store.lastLockdownError ?? 'جرّب تاني'}');
       return;
     }
     setState(() => _createdCodes = codes);
@@ -6765,7 +6827,7 @@ class _LockdownTabState extends State<_LockdownTab> {
             builder: (context, snap) {
               if (snap.hasError) {
                 return Text(
-                  'تعذّر تحميل الأكواد',
+                  'تعذّر تحميل الأكواد: ${snap.error}',
                   style: TextStyle(color: _mutC(context)),
                 );
               }

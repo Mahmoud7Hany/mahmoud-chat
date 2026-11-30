@@ -424,6 +424,48 @@ class CloudSync {
     return byId.values.toList();
   }
 
+  /// إشعارات المستخدم الحالي بس (خصوصية): قراءة المجموعة
+  /// كلها من غير شرط بتترفض من القواعد (القواعد مش فلتر —
+  /// أي مستند مش مقروء للقارئ بيبوّظ الاستعلام كله)،
+  /// فالمستخدم العادي كان بيشوف صفر إشعارات دايماً
+  /// (عطل حي 1.5.3+39: طلب المراسلة مبيوصلش للمستلم
+  /// لا شارة ولا إدخال). الاستعلامات هنا مطابقة للقاعدة:
+  /// targetUserId == أنا، أو null، أو category == 'staff' للطاقم.
+  static Future<List<Map<String, dynamic>>> _loadVisibleNotifications(
+    String? userId,
+    bool isStaff,
+    bool isAdmin,
+  ) async {
+    final db = FirebaseBackend.firestore;
+    final byId = <String, Map<String, dynamic>>{};
+    Future<void> addQuery(Query<Map<String, dynamic>> q) async {
+      try {
+        final snap = await q.get();
+        for (final d in snap.docs) {
+          byId[d.id] = {..._sanitizeMap(d.data()), 'id': d.id};
+        }
+      } catch (_) {}
+    }
+    if (isAdmin) {
+      await addQuery(db.collection('notifications'));
+      return byId.values.toList();
+    }
+    if (userId != null && userId.isNotEmpty) {
+      await addQuery(db
+          .collection('notifications')
+          .where('targetUserId', isEqualTo: userId));
+      await addQuery(db
+          .collection('notifications')
+          .where('targetUserId', isEqualTo: null));
+    }
+    if (isStaff) {
+      await addQuery(db
+          .collection('notifications')
+          .where('category', isEqualTo: 'staff'));
+    }
+    return byId.values.toList();
+  }
+
   /// قراءة بيانات المحادثات الوصفية بس (من غير رسايلها) —
   /// للتحديث الخفيف عند تغيير محادثة: 3 مستندات تقريباً بدل
   /// إعادة قراءة كل المجموعات + كل الرسايل.
@@ -445,6 +487,7 @@ class CloudSync {
   static Future<Map<String, dynamic>?> loadSnapshot({
     String? userId,
     bool isStaff = false,
+    bool isAdmin = false,
   }) async {
     if (!enabled) return null;
     if (userId == null || userId.isEmpty) return null;
@@ -469,6 +512,11 @@ class CloudSync {
           // المحادثات بتتقرا مفلترة على القارئ (خصوصية) — مش
           // قراءة كل المجموعة.
           docs = await _loadVisibleConversations(userId, isStaff);
+        } else if (entry.key == 'notifications') {
+          // الإشعارات بتتقرا مفلترة على القارئ — قراءة كل
+          // المجموعة بتترفض من القواعد (عطل حي 1.5.3+39).
+          docs =
+              await _loadVisibleNotifications(userId, isStaff, isAdmin);
         } else {
           try {
             final snap = await db.collection(entry.value).get();
@@ -715,6 +763,8 @@ class CloudSync {
           'memberNumber',
           'isVerified',
           'joinedAt',
+          'username',
+          'previousUsernames',
         ];
         final oldMap = oldEntity as Map? ?? {};
         final newMap = newEntity as Map? ?? {};
@@ -733,8 +783,9 @@ class CloudSync {
         }
         return true;
       case 'publicProfiles':
-        // البروفايل العام: الإنشاء/التعديل لصاحبه بس بالحقول
-        // العامة الـ 13، والحذف للمالك بس.
+        // البروفايل العام: الإنشاء لصاحبه بالحقول العامة، والتعديل
+        // لصاحبه بالحقول العامة من غير 'username' (اسم المستخدم
+        // مقفول: المالك بس بيغيّره)، والحذف للمالك بس.
         if (isDelete) return writerIsSuperAdmin;
         if (isNew) {
           if (id != writerUserId) return false;
@@ -745,7 +796,7 @@ class CloudSync {
         if (writerIsSuperAdmin) return true;
         if (id != writerUserId) return false;
         final changed = _changedKeys(oldEntity, newEntity);
-        return changed.every(ChatUser.profileFieldNames.contains);
+        return changed.every(ChatUser.profileUpdateFieldNames.contains);
       case 'userAccess':
         // سجل الوصول: الإنشاء للمستخدم نفسه بس، بالافتراضي غير
         // المميّز — أو بوت المالك 'me' (المالك بيتأسس superAdmin).
@@ -966,6 +1017,18 @@ class CloudSync {
         }
         for (final id in oldById.keys) {
           if (!newById.containsKey(id)) {
+            // الهويات (مستخدمين/بروفايلات/وصول) مبتتمسحش أبداً
+            // من الـ diff — الحذف بس بأمر إداري صريح (deleteUser)
+            // بحذف مباشر. من غير الحارس ده أي عميل بقايمة محلية
+            // ناقصة (بذرة تجريبية أو لقطة جزئية) بيمسح مستخدمين
+            // حقيقيين من السحابة (عطل حي 1.5.3+39: 5 بروفايلات
+            // + مستندات users + طلبات اتمسحت، واللوحة بقت شايفة
+            // مستخدم واحد بس).
+            if (key == 'users' ||
+                key == 'publicProfiles' ||
+                key == 'userAccess') {
+              continue;
+            }
             if (!_canWrite(
               key: key,
               id: id,
@@ -1080,31 +1143,51 @@ class CloudSync {
         );
       }
     } else {
-      // مستند جديد (أو غايب من الأساس): العضوية مبتتكتبش كاملة
-      // أبداً — نفس حماية الفرع اللي فوق. بذرة محلية قديمة
-      // (الشات العالمي بعضو واحد «me») كانت بتمسح كل الأعضاء
-      // من السحابة بكتابة كاملة (عطل حي 1.5.2: memberIds رجعت
-      // ['me'] والرسايل اترفضت). الميتاداتا بدمج من غير
-      // memberIds، والعضوية إضافات بس بـ arrayUnion (على مستند
-      // جديد بتنشئه بالأعضاء دول، وعلى مستند موجود بتضيف
-      // من غير ما تمسح حد).
-      final metaNoMembers = Map<String, dynamic>.from(meta)
-        ..remove('memberIds');
-      await writer.set(
-        coll.doc(convId),
-        _toFirestoreMap(metaNoMembers),
-        merge: true,
-      );
-      final ids = (meta['memberIds'] as List?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          [];
-      if (ids.isNotEmpty) {
+      // مستند جديد (أو غايب من الأساس): لازم نعرف الأول هل هو
+      // جديد فعلاً ولا غايب من الأساس بس (عطل حي 1.5.3+39:
+      // محادثة خاصة جديدة مبتظهرش للطرف التاني أبداً).
+      // الميتا من غير memberIds بتترفض من قاعدة الإنشاء (لازم
+      // الأعضاء فيها اسم المنشئ) فالدفعة كلها بتفشل والمستند
+      // مبيتنشئش — والمنشئ بيشوفه محلياً بس.
+      // - جديد فعلاً: كتابة كاملة (ميتا + أعضاء) في عملية
+      //   واحدة — قاعدة الإنشاء بتشوف memberIds فبتسمح.
+      //   آمنة لأن المستند جديد (مفيش أعضاء تتمسح).
+      // - موجود فعلاً (أساس ناقص): مسار الدمج القديم — الميتا
+      //   بدمج من غير memberIds، والعضوية إضافات بس بـ arrayUnion
+      //   (بذرة محلية قديمة «me» كانت بتمسح كل الأعضاء من
+      //   السحابة بكتابة كاملة — عطل حي 1.5.2).
+      bool exists = false;
+      try {
+        exists = (await coll.doc(convId).get()).exists;
+      } catch (_) {
+        // القراءة اترفضت = المستند موجود ومش عضويتي — المسار الآمن.
+        exists = true;
+      }
+      if (!exists) {
         await writer.set(
           coll.doc(convId),
-          {'memberIds': FieldValue.arrayUnion(ids)},
+          _toFirestoreMap(meta),
+          merge: false,
+        );
+      } else {
+        final metaNoMembers = Map<String, dynamic>.from(meta)
+          ..remove('memberIds');
+        await writer.set(
+          coll.doc(convId),
+          _toFirestoreMap(metaNoMembers),
           merge: true,
         );
+        final ids = (meta['memberIds'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            [];
+        if (ids.isNotEmpty) {
+          await writer.set(
+            coll.doc(convId),
+            {'memberIds': FieldValue.arrayUnion(ids)},
+            merge: true,
+          );
+        }
       }
     }
     final msgsRef = coll.doc(convId).collection('messages');
@@ -1345,6 +1428,7 @@ class CloudSync {
     void Function(String convId, String msgId)? onMessageRemoved,
     String? userId,
     bool isStaff = false,
+    bool isAdmin = false,
     // تغيير بيانات محادثة (عنوان/أعضاء/آخر رسالة): تحديث خفيف
     // للبيانات الوصفية بس — مش إعادة قراءة كاملة (كانت بتاكل
     // الكوتا: كل رسالة كانت بتعيد قراءة كل المجموعات + كل
@@ -1369,6 +1453,8 @@ class CloudSync {
       // المحادثات ليها استماع مفلتر لوحدها تحت (خصوصية) —
       // الاستماع على كل المجموعة من غير شرط بيترفض.
       if (coll == 'conversations') continue;
+      // الإشعارات ليها استماع مفلتر لوحدها تحت — نفس السبب.
+      if (coll == 'notifications') continue;
       // سجلات النشاط والنقاط إلحاقية وبتتقرا عند التحميل بس؛
       // الاستماع ليها كان بيفعّل إعادة قراءة كاملة على كل قيد.
       if (coll == 'activityLog' || coll == 'pointsLog') continue;
@@ -1412,6 +1498,41 @@ class CloudSync {
             .snapshots()
             .listen(onConv, onError: ignoreError),
       );
+    }
+    // الإشعارات — بنفس فلتر الخصوصية: الأدمن بيسمع الكل،
+    // والطاقم بيسمع إشعاراته + إشعارات الإدارة، والعادي
+    // بيسمع إشعاراته + الإشعارات العامة (targetUserId null).
+    if (isAdmin) {
+      _subscriptions.add(
+        db.collection('notifications').snapshots().listen(
+              (_) => notify(),
+              onError: ignoreError,
+            ),
+      );
+    } else if (userId != null && userId.isNotEmpty) {
+      _subscriptions.add(
+        db
+            .collection('notifications')
+            .where('targetUserId', isEqualTo: userId)
+            .snapshots()
+            .listen((_) => notify(), onError: ignoreError),
+      );
+      _subscriptions.add(
+        db
+            .collection('notifications')
+            .where('targetUserId', isEqualTo: null)
+            .snapshots()
+            .listen((_) => notify(), onError: ignoreError),
+      );
+      if (isStaff) {
+        _subscriptions.add(
+          db
+              .collection('notifications')
+              .where('category', isEqualTo: 'staff')
+              .snapshots()
+              .listen((_) => notify(), onError: ignoreError),
+        );
+      }
     }
     // رسائل كل محادثة — استماع مباشر لكل subcollection.
     // (الـ collectionGroup كان مرفوض من القواعد زي القراءة،

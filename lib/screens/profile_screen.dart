@@ -632,8 +632,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             final result = await store.sendChatRequest(user.id);
                             if (!context.mounted) return;
                             final msg = switch (result) {
-                              'sent' => '✅ طلب المراسلة اتبعت — استنى قبوله',
+                              'ok' => '✅ طلب المراسلة اتبعت — استنى قبوله',
                               'exists' => 'فيه طلب مراسلة بعتته قبل كده',
+                              'alreadySent' =>
+                                'فيه طلب مراسلة بعتته قبل كده',
                               'blocked' => '🚫 المستخدم ده محظور عندك أو حظرك',
                               'self' => 'مش هينفع تبعت لنفسك',
                               _ => 'حصلت مشكلة، جرّب تاني',
@@ -795,57 +797,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ListTile(
                   leading: const Icon(Icons.alternate_email),
                   title: Text('اسم المستخدم: @${store.me.username}'),
-                  subtitle: const Text('اضغط لتغييره — الاسم لازم يكون فريد'),
-                  trailing: const Icon(Icons.chevron_left),
-                  onTap: () async {
-                    final ctrl = TextEditingController(text: store.me.username);
-                    final err = await showDialog<String?>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('تغيير اسم المستخدم'),
-                        content: TextField(
-                          controller: ctrl,
-                          decoration: const InputDecoration(
-                            labelText: 'اسم المستخدم الجديد',
-                            hintText: 'حروف إنجليزي وأرقام من غير مسافات',
-                          ),
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.of(ctx).pop(null),
-                            child: const Text('إلغاء'),
-                          ),
-                          ElevatedButton(
-                            onPressed: () async {
-                              final e =
-                                  await store.changeUsername(ctrl.text.trim());
-                              if (ctx.mounted) {
-                                Navigator.of(ctx).pop(e);
-                              }
-                            },
-                            child: const Text('تغيير'),
-                          ),
-                        ],
+                  subtitle:
+                      const Text('لتغيير اسم المستخدم تواصل مع الدعم'),
+                  trailing: const Icon(Icons.support_agent),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => SupportScreen(store: store),
                       ),
                     );
-                    if (!context.mounted) return;
-                    if (err == null) {
-                      setState(() {});
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('✅ اسم المستخدم اتغير')),
-                      );
-                    } else {
-                      final suggestions =
-                          store.suggestUsernames(ctrl.text.trim());
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            '$err\nجرّب: ${suggestions.join('، ')}',
-                          ),
-                          duration: const Duration(seconds: 5),
-                        ),
-                      );
-                    }
                   },
                 ),
                 ListTile(

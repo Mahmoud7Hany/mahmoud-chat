@@ -34,9 +34,12 @@ service cloud.firestore {
     }
 
     // معرّف المستخدم المحلي من مستند الربط authUsers/{uid}.
+    // null-safe: مستند الربط لو مش موجود، .data بتبقى {} و.get
+    // بيرجع null من غير خطأ (الوصول بالنقطة كان بيوقع التقييم
+    // كله فيرفض كل حاجة — عطل حي 1.5.3+39 في شاشة الإغلاق).
     function myUserId() {
       return get(/databases/$(database)/documents/authUsers/$(myUid()))
-          .data.userId;
+          .data.get('userId', null);
     }
 
     function isMe(userId) {
@@ -44,8 +47,10 @@ service cloud.firestore {
     }
 
     function myRole() {
-      return get(/databases/$(database)/documents/userAccess/$(myUserId()))
-          .data.role;
+      let uid = myUserId();
+      if (uid == null) return null;
+      return get(/databases/$(database)/documents/userAccess/$(uid))
+          .data.get('role', null);
     }
 
     // سجل الوصول بتاعي (للصلاحيات الفردية للمودريتور).
@@ -138,12 +143,14 @@ service cloud.firestore {
     }
 
     // قفل المحاولات: محاولات كود غلط كتير → lockedUntil في المستقبل.
+    // null-safe: لو مفيش مستند محاولات أصلاً، مفيش قفل — من غير
+    // ما نقرا مستند مش موجود (exists قبل get).
     function attemptLocked() {
       let uid = myUserId();
-      let a = uid == null
-          ? {}
-          : get(/databases/$(database)/documents/lockdownAttempts/$(uid)).data;
-      let until = a.get('lockedUntil', null);
+      if (uid == null) return false;
+      let ref = /databases/$(database)/documents/lockdownAttempts/$(uid);
+      if (!exists(ref)) return false;
+      let until = get(ref).data.get('lockedUntil', null);
       return until != null && until > request.time;
     }
 
@@ -194,7 +201,7 @@ service cloud.firestore {
             'personalBlockedIds', 'unlockedGroupIds', 'badgeIds',
             'dismissedBroadcastIds', 'joinedViaInvite',
             'points', 'pointsToday', 'pointsTodayDate',
-            'lastDailyBonusDate', 'authUid',
+            'lastDailyBonusDate', 'authUid', 'previousUsernames',
           ]);
       allow update: if isOwner()
           || (isMe(userId) && authUidUpdateOK()
@@ -207,14 +214,17 @@ service cloud.firestore {
                     'fcmTokens', 'fcmTokenUpdatedAt', 'features',
                     'inviteCodeUsed', 'inviteCodeId',
                     'memberNumber', 'isVerified', 'joinedAt',
+                    'username', 'previousUsernames',
                   ])) && lockdownAllows();
       allow delete: if isOwner() && lockdownAllows();
     }
 
     // ---------- البروفايلات العامة (الاسم والصورة ورقم العضوية) ----------
     // أي مسجّل يقرا بروفايلات الكل (الدليل/الشات محتاج الاسم
-    // المعروض)، بس الكتابة لصاحب البروفايل بالحقول العامة الـ 13
-    // بس — لا قوايم حظر ولا lastSeenAt ولا نقاط ولا authUid.
+    // المعروض)، بس الكتابة لصاحب البروفايل بالحقول العامة بس —
+    // لا قوايم حظر ولا lastSeenAt ولا نقاط ولا authUid.
+    // اسم المستخدم (username) مقفول: الإنشاء بيحطه (التسجيل)،
+    // لكن التعديل للمالك بس — المستخدم نفسه مبيقدرش يغيّره.
     // مستند users الخاص (فيه الحقول دي) بيتقرا لصاحبه والطاقم بس.
     match /publicProfiles/{userId} {
       allow read: if signedIn() && lockdownAllows();
@@ -230,7 +240,7 @@ service cloud.firestore {
           || (isMe(userId)
               && request.resource.data.diff(resource.data).affectedKeys()
                   .hasOnly([
-                    'id', 'name', 'username', 'avatarColorValue',
+                    'id', 'name', 'avatarColorValue',
                     'avatarFrame', 'memberNumber', 'isOnline', 'bio',
                     'isVerified', 'badgeIds', 'whoCanSeePhoto',
                     'whoCanSeeStatus', 'whoCanSeeLastSeen', 'joinedAt',
