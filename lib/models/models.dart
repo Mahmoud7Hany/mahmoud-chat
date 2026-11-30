@@ -287,6 +287,9 @@ class ChatUser {
     'id', 'name', 'username', 'avatarColorValue', 'avatarFrame',
     'memberNumber', 'isOnline', 'bio', 'isVerified', 'badgeIds',
     'whoCanSeePhoto', 'whoCanSeeStatus', 'whoCanSeeLastSeen',
+    // joinedAt بقى حقل عام (1.5.3+37): من غيره نسخة البروفايل
+    // بتاخد الافتراضي 2026-01-01 وبتتحسب «قديمة» غلط.
+    'joinedAt',
   };
 
   /// نسخة البروفايل العام المختصرة — اللي بتتكتب في مستند
@@ -305,6 +308,11 @@ class ChatUser {
         'whoCanSeePhoto': whoCanSeePhoto,
         'whoCanSeeStatus': whoCanSeeStatus,
         'whoCanSeeLastSeen': whoCanSeeLastSeen,
+        // تاريخ الانضمام لازم يبقى في البروفايل العام: من غيره أي
+        // نسخة مبنية من البروفايل بس (مستند users مش في اللقطة)
+        // بتاخد الافتراضي 2026-01-01 فبيتحسب «قديم» غلط وبياخد
+        // شارة «قديم العضوية» بعد يوم واحد (عطل حي 1.5.2: mosta9).
+        'joinedAt': joinedAt.toIso8601String(),
       };
 
   /// نسخة البروفايل العام — اللي بتتكتب في مستند users (من غير

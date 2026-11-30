@@ -4746,7 +4746,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       lastDeviceId: deviceId,
       bio: 'عضو جديد 👋',
       joinedAt: DateTime.now(),
-      memberNumber: '#${1000 + users.length + 1}',
+      memberNumber: nextMemberNumber(users.map((u) => u.memberNumber)),
       joinedViaInvite: true,
       inviteCodeUsed: found.code,
       inviteCodeId: found.id,
@@ -5971,7 +5971,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       lastDeviceId: deviceId,
       bio: 'عضو جديد 👋',
       joinedAt: DateTime.now(),
-      memberNumber: '#${1000 + users.length + 1}',
+      memberNumber: nextMemberNumber(users.map((u) => u.memberNumber)),
       securityAnswer:
           securityAnswer.trim().isEmpty ? 'النيل' : securityAnswer.trim(),
       // لو دخل بكود دعوة: المميزات المرتبطة بالكود تتفتح له تلقائياً.
@@ -7092,7 +7092,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       password: password,
       role: role,
       joinedAt: DateTime.now(),
-      memberNumber: '#${1000 + users.length + 1}',
+      memberNumber: nextMemberNumber(users.map((u) => u.memberNumber)),
     );
     users.add(user);
     for (final conv in conversations) {
@@ -7148,7 +7148,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       password: password,
       role: role,
       joinedAt: DateTime.now(),
-      memberNumber: '#${1000 + users.length + 1}',
+      memberNumber: nextMemberNumber(users.map((u) => u.memberNumber)),
     );
     users.add(user);
     // احفظ الباسورد على الجهاز ده بس (للدخول الأوفلاين).

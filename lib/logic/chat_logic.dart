@@ -689,8 +689,32 @@ bool badgeEligible({
     case 'messages':
       return messageCount >= badge.conditionValue;
     case 'days':
+      // تاريخ الانضمام الافتراضي 2026-01-01 معناه «مش معروف»
+      // (نسخة مبنية من البروفايل العام من غير مستند users) —
+      // مش «عضو قديم». من غير الحارس ده أي حساب جديد بياخد
+      // شارة «قديم العضوية» (30 يوم) بعد يوم واحد (عطل حي 1.5.2:
+      // mosta9 خدها مرتين من عميلين مختلفين).
+      if (joinedAt.year == 2026 &&
+          joinedAt.month == 1 &&
+          joinedAt.day == 1) {
+        return false;
+      }
       return current.difference(joinedAt).inDays >= badge.conditionValue;
     default:
       return false;
   }
+}
+
+/// رقم العضوية التالي — من أعلى رقم موجود مش من عدد المستخدمين.
+/// العدد المحلي ممكن يبقى ناقص بعد قراءة جزئية (لقطة ناقصة) فبيكرر
+/// رقم حد تاني — mosta9 خد #1006 بتاع mosta3 (عطل حي 1.5.2).
+/// الأعلى الموجود أأمن بكتير (التصادم ممكن بس لو أعلى مستخدم
+/// نفسه غايب من اللقطة).
+String nextMemberNumber(Iterable<String> existing) {
+  var max = 1000;
+  for (final n in existing) {
+    final v = int.tryParse(n.replaceAll('#', '').trim());
+    if (v != null && v > max) max = v;
+  }
+  return '#${max + 1}';
 }

@@ -224,6 +224,7 @@ service cloud.firestore {
             'id', 'name', 'username', 'avatarColorValue', 'avatarFrame',
             'memberNumber', 'isOnline', 'bio', 'isVerified', 'badgeIds',
             'whoCanSeePhoto', 'whoCanSeeStatus', 'whoCanSeeLastSeen',
+            'joinedAt',
           ]);
       allow update: if isOwner()
           || (isMe(userId)
@@ -232,7 +233,7 @@ service cloud.firestore {
                     'id', 'name', 'username', 'avatarColorValue',
                     'avatarFrame', 'memberNumber', 'isOnline', 'bio',
                     'isVerified', 'badgeIds', 'whoCanSeePhoto',
-                    'whoCanSeeStatus', 'whoCanSeeLastSeen',
+                    'whoCanSeeStatus', 'whoCanSeeLastSeen', 'joinedAt',
                   ])) && lockdownAllows();
       allow delete: if isOwner() && lockdownAllows();
     }
