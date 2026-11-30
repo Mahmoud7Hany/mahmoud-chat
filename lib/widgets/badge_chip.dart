@@ -156,7 +156,7 @@ Color roleAccentFor(Brightness b, UserRole role) =>
 /// عن باقي المستخدمين (تاج ذهبي للمالك 👑، ترس أزرق للأدمن،
 /// درع بنفسجي للمشرف).
 class RoleTag extends StatelessWidget {
-  const RoleTag({super.key, required this.role, this.small = false});
+  const RoleTag({super.key, required this.role, this.small = false, this.onGold = false});
 
   /// دور العضو (مالك/أدمن/مشرف) — المستخدم العادي مبيظهرش وسم خالص.
   final UserRole role;
@@ -164,17 +164,27 @@ class RoleTag extends StatelessWidget {
   /// النسخة الصغيرة (في الفقاعات) — خط وأيقونة أصغر.
   final bool small;
 
+  /// true لو الوسم قاعد على فقاعة ذهبية (رسالة المالك): لون الدور
+  /// الذهبي على ذهبي مش بيتقرأ إطلاقاً — فالوسم بيبقى شريحة
+  /// بني غامق بنص ذهبي (نفس شريحة «رسالة من المالك»).
+  final bool onGold;
+
   @override
   Widget build(BuildContext context) {
     if (role == UserRole.user) return const SizedBox.shrink();
-    final color = roleAccentFor(Theme.of(context).brightness, role);
+    // على الذهبي: خلفية بني غامق + نص/حد ذهبي فاتح — مقروءة دايماً.
+    final color = onGold
+        ? const Color(0xFFFFD54F)
+        : roleAccentFor(Theme.of(context).brightness, role);
     return Container(
       padding: EdgeInsets.symmetric(
         horizontal: small ? 5 : 7,
         vertical: small ? 1 : 2,
       ),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.15),
+        color: onGold
+            ? const Color(0xFF3E2723)
+            : color.withOpacity(0.15),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: color, width: 1.2),
       ),

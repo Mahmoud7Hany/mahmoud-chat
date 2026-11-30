@@ -424,6 +424,17 @@ class CloudSync {
     return byId.values.toList();
   }
 
+  /// قراءة بيانات المحادثات الوصفية بس (من غير رسايلها) —
+  /// للتحديث الخفيف عند تغيير محادثة: 3 مستندات تقريباً بدل
+  /// إعادة قراءة كل المجموعات + كل الرسايل.
+  static Future<List<Map<String, dynamic>>> loadConversations({
+    String? userId,
+    bool isStaff = false,
+  }) async {
+    if (!enabled) return [];
+    return _loadVisibleConversations(userId, isStaff);
+  }
+
   // ================= القراءة الكاملة =================
 
   /// قراءة كل حالة التطبيق من Firestore، بنفس شكل JSON اللي _save
@@ -1268,6 +1279,11 @@ class CloudSync {
     void Function(String convId, String msgId)? onMessageRemoved,
     String? userId,
     bool isStaff = false,
+    // تغيير بيانات محادثة (عنوان/أعضاء/آخر رسالة): تحديث خفيف
+    // للبيانات الوصفية بس — مش إعادة قراءة كاملة (كانت بتاكل
+    // الكوتا: كل رسالة كانت بتعيد قراءة كل المجموعات + كل
+    // رسايل كل المحادثات عند كل جهاز متصل).
+    void Function()? onConversationsChanged,
   ]) {
     if (!enabled) return;
     stopListeners();
@@ -1287,6 +1303,9 @@ class CloudSync {
       // المحادثات ليها استماع مفلتر لوحدها تحت (خصوصية) —
       // الاستماع على كل المجموعة من غير شرط بيترفض.
       if (coll == 'conversations') continue;
+      // سجلات النشاط والنقاط إلحاقية وبتتقرا عند التحميل بس؛
+      // الاستماع ليها كان بيفعّل إعادة قراءة كاملة على كل قيد.
+      if (coll == 'activityLog' || coll == 'pointsLog') continue;
       _subscriptions.add(
         db.collection(coll).snapshots().listen(
               (_) => notify(),
@@ -1295,11 +1314,20 @@ class CloudSync {
       );
     }
     // الاستماع على المحادثات — بنفس فلتر الخصوصية (استعلام
-    // مفلتر للعادي، والطاقم بيسمع الكل).
+    // مفلتر للعادي، والطاقم بيسمع الكل). التغيير هنا بيروّح
+    // للتحديث الخفيف (بيانات وصفية بس) مش لإعادة القراءة الكاملة.
+    void onConv(_) {
+      if (onConversationsChanged != null) {
+        onConversationsChanged();
+      } else {
+        notify();
+      }
+    }
+
     if (isStaff) {
       _subscriptions.add(
         db.collection('conversations').snapshots().listen(
-              (_) => notify(),
+              onConv,
               onError: ignoreError,
             ),
       );
@@ -1309,14 +1337,14 @@ class CloudSync {
             .collection('conversations')
             .where('memberIds', arrayContains: userId)
             .snapshots()
-            .listen((_) => notify(), onError: ignoreError),
+            .listen(onConv, onError: ignoreError),
       );
       _subscriptions.add(
         db
             .collection('conversations')
             .where('isGlobal', isEqualTo: true)
             .snapshots()
-            .listen((_) => notify(), onError: ignoreError),
+            .listen(onConv, onError: ignoreError),
       );
     }
     // رسائل كل محادثة — استماع مباشر لكل subcollection.
@@ -1349,7 +1377,10 @@ class CloudSync {
                     }
                   }
                 }
-                notify();
+                // من غير notify() عمداً: الرسالة اتطبّقت تدريجياً
+                // فوق، وإعادة القراءة الكاملة هنا كانت بتاكل الكوتا
+                // على كل رسالة. بيانات المحادثة الوصفية (آخر رسالة)
+                // بتوصل من استماع المحادثات نفسه (تحديث خفيف).
               },
               onError: ignoreError,
             ),

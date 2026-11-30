@@ -299,7 +299,11 @@ class _HomeScreenState extends State<HomeScreen> {
           'حسابي',
         ];
         return Scaffold(
-          appBar: AppBar(
+          // تبويب «حسابي» ليه AppBar خاص بيه (عنوان + زرار تعديل) —
+          // فالشريط الخارجي بيتشال فيه عشان العنوان ميتكررش.
+          appBar: _tab == 3
+              ? null
+              : AppBar(
             title: _tab == 0
                 ? Row(
                     mainAxisSize: MainAxisSize.min,

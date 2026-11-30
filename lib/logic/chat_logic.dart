@@ -250,6 +250,15 @@ String staffTagLabel(UserRole role) {
   }
 }
 
+/// عدد الأعضاء بصيغة عربية سليمة: 1 «عضو واحد»، 2 «عضوان»،
+/// 3–10 «N أعضاء»، 11+ «N عضواً» — بدل «1 أعضاء» الغلط.
+String membersCountLabel(int count) {
+  if (count == 1) return 'عضو واحد';
+  if (count == 2) return 'عضوان';
+  if (count >= 3 && count <= 10) return '$count أعضاء';
+  return '$count عضواً';
+}
+
 /// وصف مختصر لدور عضو الطاقم (بيظهر في البانر الفخم في البروفايل).
 String staffDescription(UserRole role) {
   switch (role) {

@@ -807,6 +807,8 @@ class ChatStore extends ChangeNotifier {
     _expireBans(); // فك الحظر المؤقت اللي مدته خلصت
     // ترحيل باسوردات الجروبات القديمة (نص صريح) لـ hash.
     await _migrateGroupPasswordHashes();
+    // مسح إشعارات حسابي الاختبار القديمة (testuser18/19).
+    await purgeStaleTestNotifications();
     _expireDeviceBan(); // فك حظر الجهاز المؤقت اللي مدته خلصت
     _purgeExpiredMessages(DateTime.now()); // مسح الرسائل المؤقتة المنتهية
     checkAndAwardBadges(); // منح الشارات المستحقة حسب الشروط
@@ -6118,7 +6120,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     if (currentUserId.isEmpty) {
       CloudSync.stopListeners();
       _listenedConversationIds = [];
-      _messagePollTimer?.cancel();
+      _convRefreshTimer?.cancel();
       return;
     }
     final ids = conversations.map((c) => c.id).toList();
@@ -6135,8 +6137,8 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       _onMessageRemoved,
       currentUserId,
       _realIsStaff(),
+      _onConversationsChanged,
     );
-    _startMessagePoll();
   }
 
   /// بدء الاستماع لحالة الإغلاق + منحتي + الكود المربوط — بيتنده
@@ -6471,35 +6473,119 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     };
   }
 
-  Timer? _messagePollTimer;
+  Timer? _convRefreshTimer;
+  bool _convRefreshing = false;
+  bool _convRefreshPending = false;
 
-  /// فحص دوري (شبكة أمان): كل 15 ثانية بيسأل السحابة عن رسايل
-  /// أجدد من آخر رسالة محلية في كل محادثة مستمع ليها — لو
-  /// الستريم الحي مات صامتاً (شبكة متقطعة مثلاً) الرسالة
-  /// توصل بالفحص. الاستعلام بوقت فمبيرجعش غير الجديد.
-  void _startMessagePoll() {
-    _messagePollTimer?.cancel();
-    _messagePollTimer = Timer.periodic(
-      const Duration(seconds: 15),
-      (_) => unawaited(_pollNewMessages()),
-    );
+  /// تحديث خفيف لبيانات المحادثات الوصفية (من استماع المحادثات):
+  /// بيقرا مستندات المحادثات بس (≈3 قراءات) ويحدّث العنوان/
+  /// الأعضاء/التثبيت/الكتم من غير ما يمس رسايل أي محادثة ولا
+  /// يعيد قراءة باقي المجموعات. دي كانت أكبر مصدر لاستهلاك
+  /// الكوتا: كل رسالة كانت بتعيد قراءة كل المجموعات + كل رسايل
+  /// كل المحادثات عند كل جهاز متصل. Debounce 800ms عشان رسايل
+  /// متتالية ورا بعض متعملش قراءة على كل رسالة.
+  void _onConversationsChanged() {
+    if (!CloudSync.enabled) return;
+    _convRefreshTimer?.cancel();
+    _convRefreshTimer = Timer(const Duration(milliseconds: 800), () {
+      unawaited(_refreshConversationsLight());
+    });
   }
 
-  Future<void> _pollNewMessages() async {
+  Future<void> _refreshConversationsLight() async {
+    if (!CloudSync.enabled || currentUserId.isEmpty) return;
+    if (_convRefreshing) {
+      _convRefreshPending = true;
+      return;
+    }
+    _convRefreshing = true;
+    try {
+      final metas = await CloudSync.loadConversations(
+        userId: currentUserId,
+        isStaff: _realIsStaff(),
+      );
+      _applyConversationMetas(metas);
+    } finally {
+      _convRefreshing = false;
+      if (_convRefreshPending) {
+        _convRefreshPending = false;
+        _onConversationsChanged();
+      }
+    }
+  }
+
+  /// تطبيق بيانات محادثات وصفية جاية من السحابة على الحالة المحلية:
+  /// بيحدّث العنوان/الأعضاء/التثبيت/الكتم/الأرشيف/القفل من غير
+  /// ما يمس رسايل أي محادثة، وبيضيف المحادثة الجديدة. محادثة
+  /// محلية مش في السحابة بتتشال بس لو كانت في أساس الـ diff
+  /// (يعني كانت موجودة في السحابة قبل كده — لو جديدة محلية لسه
+  /// ما اترفعتش بتتفضل). لو القايمة فاضية والمحلي فيه محادثات،
+  /// القراءة بتتعتبر فاشلة وبيتخطى (عشان مسح جماعي بالغلط مستحيل).
+  void _applyConversationMetas(List<Map<String, dynamic>> metas) {
+    if (metas.isEmpty && conversations.isNotEmpty) return;
+    var addedNew = false;
+    final metaIds = <String>{};
+    for (final meta in metas) {
+      final id = (meta['id'] as String?) ?? '';
+      if (id.isEmpty) continue;
+      metaIds.add(id);
+      final existing = conversations.where((c) => c.id == id).firstOrNull;
+      if (existing == null) {
+        conversations.add(Conversation.fromJson({...meta, 'messages': []}));
+        addedNew = true;
+        continue;
+      }
+      existing.title = meta['title'] as String? ?? existing.title;
+      existing.memberIds =
+          (meta['memberIds'] as List? ?? []).cast<String>();
+      existing.isGroup = meta['isGroup'] as bool? ?? existing.isGroup;
+      existing.isGlobal = meta['isGlobal'] as bool? ?? existing.isGlobal;
+      existing.pinnedMessageId = meta['pinnedMessageId'] as String?;
+      existing.isMuted = meta['isMuted'] as bool? ?? existing.isMuted;
+      existing.isArchived =
+          meta['isArchived'] as bool? ?? existing.isArchived;
+      existing.groupPasswordHash = meta['groupPasswordHash'] as String? ??
+          meta['groupPassword'] as String?;
+      final overrides = meta['featureOverrides'] as Map<String, dynamic>?;
+      if (overrides != null) {
+        existing.featureOverrides = overrides.map(
+          (k, v) => MapEntry(k, v as bool),
+        );
+      }
+    }
+    final baseIds = ((_lastCloudJson?['conversations'] as List?) ?? [])
+        .map((e) => (e as Map?)?['id']?.toString() ?? '')
+        .toSet();
+    conversations.removeWhere(
+        (c) => !metaIds.contains(c.id) && baseIds.contains(c.id));
+    _applyConversationVisibility();
+    // الأساس للـ diff بيتحدّث بالبيانات الوصفية الجديدة — من غيره
+    // الـ push الجاي هيفتكر التعديل محلي ويعيد رفعه (وممكن
+    // يترفض من القواعد ويبوّظ الباتش).
+    _lastCloudJson ??= {};
+    _lastCloudJson!['conversations'] = _toCloudJson()['conversations'];
+    _saveLocal();
+    notifyListeners();
+    if (addedNew) _restartListeners();
+  }
+
+  /// مزامنة رسايل محادثة واحدة عند فتحها (شبكة أمان بدل الفحص
+  /// الدوري اللي اتلغى — كان كل 15 ثانية على كل محادثة):
+  /// استعلام واحد بيرجع الرسايل الأجدد من آخر رسالة محلية بس —
+  /// لو الستريم الحي مات صامتاً الرسالة توصل هنا.
+  Future<void> resyncConversationMessages(String convId) async {
     if (!CloudSync.enabled) return;
-    for (final convId in _listenedConversationIds) {
-      final conv =
-          conversations.where((c) => c.id == convId).firstOrNull;
-      if (conv == null || conv.messages.isEmpty) continue;
-      var last = conv.messages.first.time.toIso8601String();
-      for (final m in conv.messages) {
-        final t = m.time.toIso8601String();
-        if (t.compareTo(last) > 0) last = t;
-      }
-      final fresh = await CloudSync.pollNewMessages(convId, last);
-      for (final data in fresh) {
-        _onMessageDoc(convId, data);
-      }
+    final conv =
+        conversations.where((c) => c.id == convId).firstOrNull;
+    if (conv == null || conv.messages.isEmpty) return;
+    var last = conv.messages.first.time.toIso8601String();
+    for (final m in conv.messages) {
+      final t = m.time.toIso8601String();
+      if (t.compareTo(last) > 0) last = t;
+    }
+    final fresh = await CloudSync.pollNewMessages(convId, last);
+    for (final data in fresh) {
+      _onMessageDoc(convId, data);
     }
   }
 
@@ -6559,6 +6645,33 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     convs.removeWhere((e) => (e as Map?)?['id'] == joined['id']);
     convs.add(joined);
     _lastCloudJson!['conversations'] = convs;
+  }
+
+  /// مسح لمرة واحدة: إشعارات قديمة عن حسابي اختبار اتمسحوا
+  /// (testuser18/testuser19 — «مستخدم جديد سجّل») لسه ظاهرة
+  /// للمالك. بيتشالوا من القايمة المحلية وبيتمسحوا من السحابة
+  /// مباشرة (المالك يقدر يمسح إشعارات حسب القواعد)؛ وبيتعاد كل
+  /// تحميل لحد ما يختفوا من السحابة نهائياً — لو المسح فشل مرة
+  /// (كوتا مثلاً)، المحاولة الجاية بتكمله، والقايمة المحلية
+  /// بتفضل نضيفة في كل الأحوال.
+  Future<void> purgeStaleTestNotifications() async {
+    if (!_realIsStaff()) return;
+    final stale = notifications.where((n) {
+      final hay = '${n.title} ${n.body}'.toLowerCase();
+      return hay.contains('testuser18') || hay.contains('testuser19');
+    }).toList();
+    if (stale.isEmpty) return;
+    for (final n in stale) {
+      try {
+        await FirebaseBackend.firestore
+            .collection('notifications')
+            .doc(n.id)
+            .delete();
+      } catch (_) {}
+    }
+    notifications.removeWhere((n) => stale.any((s) => s.id == n.id));
+    await _saveLocal();
+    notifyListeners();
   }
 
   /// لو المستخدم الحالي مش عضو في الشات العالمي (محلياً)،

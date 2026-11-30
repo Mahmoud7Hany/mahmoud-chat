@@ -74,14 +74,23 @@ class MessageBubble extends StatelessWidget {
   String get _timeLabel => AppTheme.timeLabel(message.time);
 
   /// أيقونة علامة القراءة حسب حالة الرسالة.
+  /// على فقاعة المالك الذهبية الرمادي مش باين — فالصح والصحين
+  /// بيبقوا أسود شفاف، وصح القراءة أزرق غامق بدل الفاتح.
   Widget _ticks() {
+    final onGold = _isOwner && !message.isDeleted;
     switch (message.status) {
       case MessageStatus.sent:
-        return const Icon(Icons.check, size: 16, color: Colors.grey);
+        return Icon(Icons.check,
+            size: 16, color: onGold ? Colors.black54 : Colors.grey);
       case MessageStatus.delivered:
-        return const Icon(Icons.done_all, size: 16, color: Colors.grey);
+        return Icon(Icons.done_all,
+            size: 16, color: onGold ? Colors.black54 : Colors.grey);
       case MessageStatus.read:
-        return const Icon(Icons.done_all, size: 16, color: AppTheme.readBlue);
+        return Icon(Icons.done_all,
+            size: 16,
+            color: onGold
+                ? const Color(0xFF0D47A1)
+                : AppTheme.readBlue);
     }
   }
 
@@ -232,7 +241,10 @@ class MessageBubble extends StatelessWidget {
                       ),
                       if (_isOwner) ...[
                         const SizedBox(width: 4),
-                        const RoleTag(role: UserRole.superAdmin, small: true),
+                        const RoleTag(
+                            role: UserRole.superAdmin,
+                            small: true,
+                            onGold: true),
                       ],
                       if (_isModerator) ...[
                         const SizedBox(width: 4),
@@ -283,9 +295,11 @@ class MessageBubble extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                           fontSize: 12,
-                          color: Theme.of(context)
-                              .colorScheme
-                              .onSurfaceVariant),
+                          color: _isOwner && !message.isDeleted
+                              ? Colors.black54
+                              : Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant),
                     ),
                   ),
                 ),
@@ -361,18 +375,27 @@ class MessageBubble extends StatelessWidget {
                   AppTheme.timeText(
                     _timeLabel,
                     fontSize: 12,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    // على الذهبي الرمادي مش باين — الوقت أسود شفاف.
+                    color: _isOwner && !message.isDeleted
+                        ? Colors.black54
+                        : Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                   if (message.isEdited && !message.isDeleted)
                     Text(' • معدّلة',
                         style: TextStyle(
                             fontSize: 11,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant)),
+                            color: _isOwner && !message.isDeleted
+                                ? Colors.black54
+                                : Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant)),
                   if (message.isEphemeral && !message.isDeleted)
-                    const Text(' • ⏳ رسالة مؤقتة',
-                        style: TextStyle(fontSize: 11, color: Colors.orange)),
+                    Text(' • ⏳ رسالة مؤقتة',
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: _isOwner && !message.isDeleted
+                                ? Colors.black54
+                                : Colors.orange)),
                   if (message.isStarred)
                     const Icon(Icons.star, size: 13, color: Colors.amber),
                   // علامات القراءة (صح/صحين) بتظهر على رسايلي أنا بس.

@@ -2508,7 +2508,7 @@ class _GroupsTab extends StatelessWidget {
         }).toList();
         return _DarkCard(
           title:
-              '${conv.isGlobal ? '\u{1F30D} الشات العالمي' : '\u{1F465} ${conv.title}'} (${conv.memberIds.length} أعضاء)',
+              '${conv.isGlobal ? '\u{1F30D} الشات العالمي' : '\u{1F465} ${conv.title}'} (${membersCountLabel(conv.memberIds.length)})',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

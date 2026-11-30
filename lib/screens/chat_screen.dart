@@ -71,6 +71,10 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     store.markConversationRead(conv.id);
+    // شبكة أمان بدل الفحص الدوري (اتلغى): استعلام واحد عند الفتح
+    // بيجيب الرسايل الأجدد من آخر رسالة محلية — لو الستريم الحي
+    // مات صامتاً الرسالة توصل هنا.
+    unawaited(store.resyncConversationMessages(conv.id));
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
   }
 
@@ -653,7 +657,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         conv.isTyping
                             ? 'يكتب الآن... ✍️'
                             : conv.isGroup
-                                ? '${conv.memberIds.length} أعضاء'
+                                ? membersCountLabel(conv.memberIds.length)
                                 : (other?.isOnline == true
                                     ? 'متصل الآن 🟢'
                                     : 'غير متصل'),
