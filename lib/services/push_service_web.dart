@@ -26,13 +26,15 @@ import 'web_notifications.dart';
 /// ⚠️ placeholder فاضي لحد ما محمود ينشئ الـ Worker ويدّينا
 /// الـ URL بالظبط بعد ما ينشره بنفسه — طول ما هو فاضي
 /// الإرسال بيعمل no-op من غير أي طلب شبكة.
-const String pushWorkerUrl = '';
+const String pushWorkerUrl =
+    'https://mahmoud-chat-push.rh2811100.workers.dev';
 
 /// المفتاح العام VAPID بتاع الـ Worker (مش سرّي — ممكن يتدفع).
 /// ⚠️ placeholder فاضي لحد ما محمود يولّد زوج مفاتيح VAPID
 /// ويدّينا المفتاح العام بس (الخاص بيتضبط secret في الـ Worker).
 /// طول ما هو فاضي مفيش اشتراك بيتعمل ومفيش إذن بيتطلب.
-const String pushWorkerVapidPublicKey = '';
+const String pushWorkerVapidPublicKey =
+    'BFwymRzTPTwkBW3ynCItOJfo-4kTShavPGFj66_dnkbtj3jTagZw3Ju8lIgxIkPI75xprKUt2Xdbl_a2JUcZLoE';
 
 /// بيضمن وجود اشتراك Web Push للمستخدم: إذن (مرة واحدة) +
 /// اشتراك PushManager + حفظه في pushSubs/{uid}.
