@@ -7,7 +7,7 @@
 // مجاني (Free tier) ومن غير أي مفتاح سرّي في الكود.
 
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import webPush from 'web-push';
+import * as webPush from 'web-push';
 
 const FIREBASE_PROJECT_ID = 'mahmoud-chat-6a064';
 const ISSUER = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
