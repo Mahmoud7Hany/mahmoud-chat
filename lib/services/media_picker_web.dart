@@ -1,9 +1,9 @@
 // media_picker_web.dart — نسخة الويب (dart:html):
-// - اختيار صورة من الجهاز وتصغيرها لـ 1024px كحد أقصى (JPEG
-//   بجودة 0.75) فتبقى خفيفة وتتخزّن كـ base64 جوه Firestore
-//   من غير ما تحتاج Storage.
+// - اختيار صورة من الجهاز وتصغيرها بخطوات لحد ما تبقى
+//   ~150–250KB (JPEG) فتتخزّن في مستند ميديا منفصل
+//   تحت المحادثة (≤ 1MB) من غير ما تحتاج Storage.
 // - تسجيل صوت من المايك بـ MediaRecorder (webm، 32kbps —
-//   الدقيقة حوالي 240KB) بحد أقصى 60 ثانية.
+//   الدقيقة حوالي 240KB) بحد أقصى دقيقتين.
 // - تشغيل صوت (رابط Storage أو data URL) عن طريق AudioElement.
 // الإلغاء أو رفض إذن المايك أو أي خطأ بيرجع null/false
 // من غير ما يعمل حاجة.
@@ -18,7 +18,7 @@ import 'dart:html' as html;
 bool get mediaPickerSupported => true;
 
 /// بيفتح منتقي ملفات (صور بس)، بيصغّر الصورة المختارة
-/// لـ 1024px كحد أقصى ويرجع بايتاتها JPEG، أو null لو ألغى.
+/// لحد ~250KB ويرجع بايتاتها JPEG، أو null لو ألغى.
 Future<Uint8List?> pickChatImageBytes() async {
   final completer = Completer<Uint8List?>();
   // عنصر input مخفي في الصفحة (لازم يبقى في الـ DOM عشان
@@ -53,24 +53,32 @@ Future<Uint8List?> pickChatImageBytes() async {
   );
 }
 
-/// بيصغّر الصورة لـ 1024px كحد أقصى (مع الحفاظ على النسبة)
-/// ويرجع بايتاتها JPEG بجودة 0.75.
+/// بيصغّر الصورة بخطوات (1024px/0.75، بعدين 768px/0.6،
+/// بعدين 512px/0.5) ويرجع أول نتيجة ≤ 250KB — فالصور
+/// تفضل خفيفة وتتخزّن في مستند ميديا (≤ 1MB) مرتاحة.
+/// لو ولا خطوة وصلت للحد، بيرجع أصغر نتيجة.
 Future<Uint8List> _resizeToJpegBytes(html.File file) async {
-  const maxSize = 1024;
+  const targetBytes = 250 * 1024;
+  const steps = [(1024, 0.75), (768, 0.6), (512, 0.5)];
   final objectUrl = html.Url.createObjectUrl(file);
   try {
     final image = html.ImageElement(src: objectUrl);
     await image.onLoad.first;
     final w = image.naturalWidth;
     final h = image.naturalHeight;
-    final scale =
-        w <= maxSize && h <= maxSize ? 1.0 : maxSize / (w > h ? w : h);
-    final outW = (w * scale).round().clamp(1, maxSize);
-    final outH = (h * scale).round().clamp(1, maxSize);
-    final canvas = html.CanvasElement(width: outW, height: outH);
-    canvas.context2D.drawImageScaled(image, 0, 0, outW, outH);
-    final dataUrl = canvas.toDataUrl('image/jpeg', 0.75);
-    return base64Decode(dataUrl.split(',').last);
+    Uint8List? last;
+    for (final (maxSize, quality) in steps) {
+      final scale =
+          w <= maxSize && h <= maxSize ? 1.0 : maxSize / (w > h ? w : h);
+      final outW = (w * scale).round().clamp(1, maxSize);
+      final outH = (h * scale).round().clamp(1, maxSize);
+      final canvas = html.CanvasElement(width: outW, height: outH);
+      canvas.context2D.drawImageScaled(image, 0, 0, outW, outH);
+      final dataUrl = canvas.toDataUrl('image/jpeg', quality);
+      last = base64Decode(dataUrl.split(',').last);
+      if (last.length <= targetBytes) return last;
+    }
+    return last!;
   } finally {
     html.Url.revokeObjectUrl(objectUrl);
   }
@@ -97,7 +105,7 @@ Future<bool> startVoiceRecording() async {
     _recorder = html.MediaRecorder(_micStream!, {
       'mimeType': 'audio/webm',
       // 32kbps: الدقيقة حوالي 240KB — بتتخزّن مرتاحة
-      // كـ base64 جوه مستند الرسالة (حد Firestore 1MB).
+      // كـ base64 جوه مستند ميديا منفصل (حد المستند 1MB).
       'audioBitsPerSecond': 32000,
     });
     _recorder!.addEventListener('dataavailable', (event) {

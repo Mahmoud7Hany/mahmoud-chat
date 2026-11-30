@@ -31,6 +31,8 @@ class MessageBubble extends StatelessWidget {
     this.onLongPress,
     this.onTapReply,
     this.onTapBadge,
+    this.convId,
+    this.mediaLoader,
   });
 
   /// الرسالة المعروضة (النص، الوقت، الحالة، الرد، الريأكشن...).
@@ -56,6 +58,14 @@ class MessageBubble extends StatelessWidget {
 
   /// الضغط على شارة الدور جنب الاسم — بيشرح الشارة دي.
   final VoidCallback? onTapBadge; // الضغط على الشارة يشرحها
+
+  /// معرّف المحادثة اللي فيها الرسالة (لجلب مستند الميديا المنفصل).
+  final String? convId;
+
+  /// جلب مستند ميديا واحد بالمعرّف — بيتنده لما الفقاعة
+  /// تتعرض بس (قراءة كسولة). null = مفيش جلب (اختبارات/عرض قديم).
+  final Future<ChatMediaDoc?> Function(String convId, String mediaId)?
+      mediaLoader;
 
   /// رسالة إدارية: من أدمن معيّن، أو إعلان (announcement) من أي حد.
   /// الإعلان بيتعامل معاملة رسالة الأدمن في الشكل حتى لو مرسله عادي.
@@ -327,11 +337,22 @@ class MessageBubble extends StatelessWidget {
                           ),
                         ),
                       )
-                    : const Text(
-                        '📷 صورة',
-                        style: TextStyle(
-                            color: Colors.grey, fontStyle: FontStyle.italic),
-                      ),
+                    : message.mediaId != null &&
+                            convId != null &&
+                            mediaLoader != null
+                        ? _LazyMediaImage(
+                            convId: convId!,
+                            mediaId: message.mediaId!,
+                            loader: mediaLoader!,
+                            onTapFull: (dataUrl) =>
+                                _showFullImage(context, dataUrl),
+                          )
+                        : const Text(
+                            '📷 صورة',
+                            style: TextStyle(
+                                color: Colors.grey,
+                                fontStyle: FontStyle.italic),
+                          ),
               // رسالة صوتية حقيقية: زرار تشغيل/إيقاف + المدة.
               // رسالة قديمة من غير ميديا بتظهر كتسمية بس.
               if (message.type == MessageType.voice && !message.isDeleted)
@@ -340,11 +361,21 @@ class MessageBubble extends StatelessWidget {
                         url: message.mediaUrl!,
                         seconds: message.mediaDurationSec,
                       )
-                    : const Text(
-                        '🎤 رسالة صوتية',
-                        style: TextStyle(
-                            color: Colors.grey, fontStyle: FontStyle.italic),
-                      ),
+                    : message.mediaId != null &&
+                            convId != null &&
+                            mediaLoader != null
+                        ? _LazyMediaVoice(
+                            convId: convId!,
+                            mediaId: message.mediaId!,
+                            loader: mediaLoader!,
+                            seconds: message.mediaDurationSec,
+                          )
+                        : const Text(
+                            '🎤 رسالة صوتية',
+                            style: TextStyle(
+                                color: Colors.grey,
+                                fontStyle: FontStyle.italic),
+                          ),
               // نص الرسالة: بيظهر لأي رسالة مش صورة/صوت، أو لأي رسالة
               // محذوفة (displayText وقتها بيبقى "تم حذف هذه الرسالة").
               // الصور والصوت ليهم عرض خاص فوق (أيقونة)، فالنص مبيتكررش.
@@ -509,6 +540,150 @@ class _VoicePlayButtonState extends State<_VoicePlayButton> {
         const SizedBox(width: 6),
         Text(_label),
       ],
+    );
+  }
+}
+
+/// صورة من مستند ميديا منفصل: بتجيب المستند مرة واحدة (من كاش
+/// المتجر) وتعرض الصورة، مع مؤشر تحميل وأيقونة خطأ لو فشل.
+/// الضغطة بتكبّر الصورة.
+class _LazyMediaImage extends StatefulWidget {
+  const _LazyMediaImage({
+    required this.convId,
+    required this.mediaId,
+    required this.loader,
+    required this.onTapFull,
+  });
+
+  final String convId;
+  final String mediaId;
+  final Future<ChatMediaDoc?> Function(String, String) loader;
+  final void Function(String dataUrl) onTapFull;
+
+  @override
+  State<_LazyMediaImage> createState() => _LazyMediaImageState();
+}
+
+class _LazyMediaImageState extends State<_LazyMediaImage> {
+  late final Future<ChatMediaDoc?> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = widget.loader(widget.convId, widget.mediaId);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<ChatMediaDoc?>(
+      future: _future,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return Container(
+            height: 120,
+            width: 240,
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Center(child: CircularProgressIndicator()),
+          );
+        }
+        final doc = snap.data;
+        if (doc == null) {
+          return const SizedBox(
+            height: 120,
+            width: 240,
+            child: Center(child: Icon(Icons.broken_image, size: 40)),
+          );
+        }
+        return GestureDetector(
+          onTap: () => widget.onTapFull(doc.dataUrl),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Image.memory(
+              doc.bytes,
+              height: 180,
+              width: 240,
+              fit: BoxFit.cover,
+              errorBuilder: (_, e, s) => const SizedBox(
+                height: 120,
+                width: 240,
+                child: Center(child: Icon(Icons.broken_image, size: 40)),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// صوت من مستند ميديا منفصل: بيجيب المستند مرة واحدة وبعدين
+/// زرار التشغيل العادي (برابط data:).
+class _LazyMediaVoice extends StatefulWidget {
+  const _LazyMediaVoice({
+    required this.convId,
+    required this.mediaId,
+    required this.loader,
+    this.seconds,
+  });
+
+  final String convId;
+  final String mediaId;
+  final Future<ChatMediaDoc?> Function(String, String) loader;
+  final int? seconds;
+
+  @override
+  State<_LazyMediaVoice> createState() => _LazyMediaVoiceState();
+}
+
+class _LazyMediaVoiceState extends State<_LazyMediaVoice> {
+  late final Future<ChatMediaDoc?> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = widget.loader(widget.convId, widget.mediaId);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<ChatMediaDoc?>(
+      future: _future,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'بيحمّل الصوت…',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          );
+        }
+        final doc = snap.data;
+        if (doc == null) {
+          return const Text(
+            '🎤 رسالة صوتية',
+            style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic),
+          );
+        }
+        return _VoicePlayButton(
+          url: doc.dataUrl,
+          seconds: widget.seconds ?? doc.durationSec,
+        );
+      },
     );
   }
 }

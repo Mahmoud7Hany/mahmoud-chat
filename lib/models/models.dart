@@ -4,7 +4,9 @@
 // كل نموذج بيعرف يتحوّل لـ JSON ويرجع منه، عشان الحفظ المحلي.
 // ملاحظة: النسخة الحالية محاكاة محلية — نفس النماذج دي هي اللي هتتبعت
 // للسيرفر (مثلاً Firebase) بعدين من غير تغيير في الواجهة.
+import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import '../core/constants.dart';
 
@@ -694,6 +696,7 @@ class ChatMessage {
     // يظهر في الرسائل الجديدة بس، والقديمة تفضل باسمها وقتها)
     this.mediaUrl, // رابط الميديا (Storage) أو data URL base64
     // (لما Storage مش متاح) — للصور والصوت بس
+    this.mediaId, // معرّف مستند الميديا المنفصل (media docs) — null للرسايل القديمة
     this.mediaDurationSec, // مدة الرسالة الصوتية بالثواني
   });
 
@@ -719,6 +722,9 @@ class ChatMessage {
   String? mediaUrl; // رابط صورة/صوت الرسالة (https من Storage،
   // أو data:...;base64 لما Storage مش متاح — بيتخزّن جوه
   // مستند الرسالة نفسه في Firestore)
+  String? mediaId; // معرّف مستند الميديا في
+  // conversations/{convId}/media/{mediaId} — للرسايل الجديدة
+  // (القديمة بتستخدم mediaUrl بس، وبتفضل شغالة زي ما هي)
   int? mediaDurationSec; // مدة الرسالة الصوتية بالثواني (للصوت بس)
 
   /// هل الرسالة مؤقتة ولسه ما انتهتش؟
@@ -746,6 +752,7 @@ class ChatMessage {
         'isAnonymous': isAnonymous,
         'senderName': senderName,
         'mediaUrl': mediaUrl,
+        'mediaId': mediaId,
         'mediaDurationSec': mediaDurationSec,
       };
 
@@ -781,7 +788,85 @@ class ChatMessage {
       isAnonymous: json['isAnonymous'] as bool? ?? false,
       senderName: json['senderName'] as String?,
       mediaUrl: json['mediaUrl'] as String?,
+      mediaId: json['mediaId'] as String?,
       mediaDurationSec: json['mediaDurationSec'] as int?,
+    );
+  }
+}
+
+
+/// مستند ميديا منفصل: صورة أو صوت لرسالة واحدة، بيتخزّن في
+/// `conversations/{convId}/media/{mediaId}` بدل ما يتحط base64
+/// جوه مستند الرسالة نفسه — فالرسالة تفضل خفيفة، والميديا
+/// بتتجاب بس لما الرسالة تتعرض (قراءة كسولة، مش جماعية).
+/// الحجم الأقصى مفروض من السيرفر نفسه في القواعد (المستند ≤ 1MB).
+class ChatMediaDoc {
+  ChatMediaDoc({
+    required this.id,
+    required this.convId,
+    required this.messageId,
+    required this.senderId,
+    required this.kind,
+    required this.contentType,
+    required this.data,
+    required this.sizeBytes,
+    this.durationSec,
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
+
+  /// أقصى حجم بايتات خام في مستند ميديا واحد (1MB — سقف مستند Firestore).
+  static const int maxDocBytes = 1024 * 1024;
+
+  /// أقصى طول لسلسلة base64 (base64 بتاع 1MB ≈ 1,398,104 حرف).
+  static const int maxBase64Chars = 1400000;
+
+  /// هل البايتات دي تنفع تتخزّن كمستند ميديا؟
+  static bool fitsBytes(int bytes) => bytes > 0 && bytes <= maxDocBytes;
+
+  final String id; // معرّف المستند (= معرّف الرسالة)
+  final String convId;
+  final String messageId;
+  final String senderId;
+  final String kind; // 'image' أو 'audio'
+  final String contentType; // 'image/jpeg' أو 'audio/webm'
+  final String data; // base64 خام من غير بادئة data:
+  final int sizeBytes; // حجم البايتات الخام (قبل base64)
+  final int? durationSec; // مدة الصوت بالثواني (للصوت بس)
+  final DateTime createdAt;
+
+  /// رابط data: جاهز للعرض/التشغيل (Image.network / AudioElement).
+  String get dataUrl => 'data:$contentType;base64,$data';
+
+  /// البايتات الخام (بعد فك base64).
+  Uint8List get bytes => base64Decode(data);
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'convId': convId,
+        'messageId': messageId,
+        'senderId': senderId,
+        'kind': kind,
+        'contentType': contentType,
+        'data': data,
+        'sizeBytes': sizeBytes,
+        'durationSec': durationSec,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory ChatMediaDoc.fromJson(Map<String, dynamic> json) {
+    return ChatMediaDoc(
+      id: json['id'] as String? ?? '',
+      convId: json['convId'] as String? ?? '',
+      messageId: json['messageId'] as String? ?? '',
+      senderId: json['senderId'] as String? ?? '',
+      kind: json['kind'] as String? ?? 'image',
+      contentType: json['contentType'] as String? ?? 'image/jpeg',
+      data: json['data'] as String? ?? '',
+      sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
+      durationSec: (json['durationSec'] as num?)?.toInt(),
+      createdAt: json['createdAt'] != null
+          ? DateTime.parse(json['createdAt'] as String)
+          : null,
     );
   }
 }

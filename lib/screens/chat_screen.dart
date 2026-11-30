@@ -163,6 +163,10 @@ class _ChatScreenState extends State<ChatScreen> {
         _showSnack('⛔ إنت محظور من الشات العالمي — كلّم الأدمن');
       case SendResult.mediaTooBig:
         _showSnack('📷 الملف كبير أوي — جرّب ملف أصغر');
+      case SendResult.mediaQuota:
+        _showSnack('⏳ الكوتا اليومية خلصت — جرّب تاني الصبح');
+      case SendResult.mediaFailed:
+        _showSnack('⚠️ فشل رفع الميديا — حاول تاني');
       case SendResult.failed:
         _showSnack('⚠️ الرسالة ما اتبعتتش — حاول تاني');
       case SendResult.empty:
@@ -172,9 +176,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// إرسال صورة/صوتي حقيقي — بس لو الميزة مفعّلة للمستخدم
   /// (المقفول بقفل). الصورة بتتختار من الجهاز وتتصغّر
-  /// تلقائياً؛ الصوت بيتسجّل من المايك (60 ثانية كحد أقصى).
-  /// الرفع على Storage لو متاح، وإلا بيتخزّن base64 جوه
-  /// الرسالة نفسها (من غير Blaze ومن غير بطاقة).
+  /// تلقائياً (~150–250KB)؛ الصوت بيتسجّل من المايك
+  /// (دقيقتين كحد أقصى). الميديا بتتخزّن في مستند منفصل
+  /// تحت المحادثة (media docs) — من غير Storage ومن غير بطاقة.
   Future<void> _sendMedia(MessageType type) async {
     final allowed = type == MessageType.image
         ? store.canSendImages()
@@ -203,6 +207,8 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!mounted) return;
       if (result == SendResult.mediaTooBig) {
         _showSnack('📷 الصورة كبيرة أوي — جرّب صورة أصغر');
+      } else if (result == SendResult.mediaQuota) {
+        _showSnack('⏳ الكوتا اليومية خلصت — جرّب تاني الصبح');
       } else if (result == SendResult.ok) {
         _scrollToBottom();
       } else {
@@ -256,7 +262,9 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     if (!mounted) return;
     if (result == SendResult.mediaTooBig) {
-      _showSnack('🎤 الرسالة طويلة أوي — سجّل رسالة أقصر');
+      _showSnack('🎤 الرسالة طويلة أوي — سجّل رسالة أقصر (دقيقتين كحد أقصى)');
+    } else if (result == SendResult.mediaQuota) {
+      _showSnack('⏳ الكوتا اليومية خلصت — جرّب تاني الصبح');
     } else if (result == SendResult.ok) {
       _scrollToBottom();
     } else {
@@ -898,6 +906,8 @@ class _ChatScreenState extends State<ChatScreen> {
                       isMine: isMine,
                       sender: _displaySender(msg),
                       showSender: conv.isGroup,
+                      convId: conv.id,
+                      mediaLoader: store.fetchMediaDoc,
                       levelLabel: _anonymousLabel(msg) ??
                           userLevel(
                             store.messageCountByUser[msg.senderId] ?? 0,
@@ -1051,7 +1061,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
 /// حوار تسجيل رسالة صوتية: بيظهر مؤقّت بالثواني ونقطة حمرا
 /// بتنبض، وزرار «إيقاف وإرسال» وزرار إلغاء — بحد أقصى
-/// 60 ثانية (بعدها بيقفل لوحده وبيبعت).
+/// دقيقتين (بعدها بيقفل لوحده وبيبعت).
 class _VoiceRecordDialog extends StatefulWidget {
   const _VoiceRecordDialog();
 
@@ -1060,7 +1070,7 @@ class _VoiceRecordDialog extends StatefulWidget {
 }
 
 class _VoiceRecordDialogState extends State<_VoiceRecordDialog> {
-  static const int _maxSeconds = 60;
+  static const int _maxSeconds = 120;
   int _seconds = 0;
   Timer? _timer;
 

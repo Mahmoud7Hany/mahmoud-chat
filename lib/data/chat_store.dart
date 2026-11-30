@@ -39,7 +39,9 @@ enum SendResult {
   rateLimited, // عدّى حد الرسائل في الدقيقة
   featureLocked, // الميزة المطلوبة (مؤقتة مثلاً) مقفولة عندك
   globalBanned, // محظور من الشات العالمي بس
-  mediaTooBig, // ملف الميديا أكبر من الحد (700KB) — لازم يتصغّر
+  mediaTooBig, // ملف الميديا أكبر من الحد (1MB / دقيقتين للصوت) — لازم يتصغّر
+  mediaQuota, // الكوتا اليومية خلصت أثناء رفع الميديا — جرّب بكرة
+  mediaFailed, // فشل رفع الميديا (شبكة/صلاحيات) — جرّب تاني
   failed, // فشل غير متوقع أثناء الإرسال — لازم المستخدم يشوف خطأ
 }
 
@@ -1698,20 +1700,52 @@ class ChatStore extends ChangeNotifier {
     }
     _mySentTimes.add(DateTime.now());
     final msgId = 'm_${DateTime.now().millisecondsSinceEpoch}';
-    // رفع الميديا (لو فيه): Storage لو متاح، وإلا base64 جوه
-    // الرسالة نفسها — والرفع بيتعمل هنا (قبل إنشاء الرسالة)
-    // عشان مسار التخزين يستخدم معرّف الرسالة نفسه.
+    // رفع الميديا (لو فيه) — الأول كمستند منفصل تحت المحادثة
+    // (media docs)، والرسالة بتشاور عليه بـ mediaId. الرفع
+    // بيتعمل هنا (قبل إنشاء الرسالة) عشان معرّف المستند
+    // يبقى معرّف الرسالة نفسه. لو السحابة مش مهيأة
+    // (أوفلاين/تجريبي) بنرجع للمسار القديم: base64 جوه
+    // الرسالة نفسها — فالإرسال الأوفلاين والاختبارات
+    // يفضلوا شغالين زي قبل كده.
     String? mediaUrl;
+    String? mediaId;
     if (mediaBytes != null) {
-      mediaUrl = await FirebaseBackend.uploadMediaOrDataUrl(
-        storagePath:
-            'chat/$conversationId/$msgId${type == MessageType.voice ? '.webm' : '.jpg'}',
+      // الصوت: حد دقيقتين (120 ثانية) — أطول من كده مرفوض.
+      if (type == MessageType.voice && (mediaDurationSec ?? 0) > 120) {
+        return SendResult.mediaTooBig;
+      }
+      final contentType = mediaContentType ??
+          (type == MessageType.voice ? 'audio/webm' : 'image/jpeg');
+      final upload = await FirebaseBackend.uploadMediaDoc(
+        convId: conversationId,
+        mediaId: msgId,
+        messageId: msgId,
+        senderId: currentUserId,
+        kind: type == MessageType.voice ? 'audio' : 'image',
         bytes: mediaBytes,
-        contentType: mediaContentType ??
-            (type == MessageType.voice ? 'audio/webm' : 'image/jpeg'),
+        contentType: contentType,
+        durationSec: mediaDurationSec,
       );
-      // null = الملف أكبر من الحد — مفيش رسالة اتبعتت.
-      if (mediaUrl == null) return SendResult.mediaTooBig;
+      switch (upload.status) {
+        case MediaUploadStatus.ok:
+          mediaId = upload.mediaId;
+        case MediaUploadStatus.tooBig:
+          return SendResult.mediaTooBig;
+        case MediaUploadStatus.quota:
+          return SendResult.mediaQuota;
+        case MediaUploadStatus.failed:
+          return SendResult.mediaFailed;
+        case MediaUploadStatus.unavailable:
+          // المسار القديم (أوفلاين/تجريبي): base64 جوه الرسالة.
+          mediaUrl = await FirebaseBackend.uploadMediaOrDataUrl(
+            storagePath:
+                'chat/$conversationId/$msgId${type == MessageType.voice ? '.webm' : '.jpg'}',
+            bytes: mediaBytes,
+            contentType: contentType,
+          );
+          // null = الملف أكبر من الحد — مفيش رسالة اتبعتت.
+          if (mediaUrl == null) return SendResult.mediaTooBig;
+      }
     }
     final msg = ChatMessage(
       id: msgId,
@@ -1725,6 +1759,7 @@ class ChatStore extends ChangeNotifier {
       replyToText: replyToText,
       expiresAt: expiresIn == null ? null : DateTime.now().add(expiresIn),
       mediaUrl: mediaUrl,
+      mediaId: mediaId,
       mediaDurationSec: mediaDurationSec,
       // المجهول مسموح في الشات العالمي بس — والهوية الحقيقية
       // (senderId) بتتحفظ دايماً عشان الأدمن يعرف مين المجهول.
@@ -1741,6 +1776,27 @@ class ChatStore extends ChangeNotifier {
     });
     await _saveAndNotify();
     return SendResult.ok;
+  }
+
+  // ================= قراءة الميديا الكسولة (v1.5.3) =================
+  // كاش مستندات الميديا (مفتاح: convId/mediaId) + طلبات جارية
+  // (عشان كذا فقاعة لنفس الرسالة — في إعادة البناء مثلاً —
+  // متعملش كذا قراءة لنفس المستند).
+  final Map<String, ChatMediaDoc> _mediaCache = {};
+  final Map<String, Future<ChatMediaDoc?>> _mediaInflight = {};
+
+  /// جلب مستند ميديا واحد (كسول — بيتنده لما الفقاعة تتعرض بس).
+  /// النتيجة بتتكاش فمش بيتقرأ من السحابة غير مرة واحدة.
+  Future<ChatMediaDoc?> fetchMediaDoc(String convId, String mediaId) {
+    final key = '$convId/$mediaId';
+    final cached = _mediaCache[key];
+    if (cached != null) return Future.value(cached);
+    return _mediaInflight.putIfAbsent(key, () async {
+      final doc = await FirebaseBackend.fetchMediaDoc(convId, mediaId);
+      _mediaInflight.remove(key);
+      if (doc != null) _mediaCache[key] = doc;
+      return doc;
+    });
   }
 
   /// فتح محادثة = قراءة رسايل الطرف التاني + إشعار "تمت قراءة رسالتك".

@@ -28,6 +28,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../firebase_options.dart';
+import '../models/models.dart';
 
 /// النطاق الداخلي للإيميلات المولّدة من أسماء المستخدمين.
 /// المستخدم بيشوف اسم مستخدم وباسورد بس؛ الإيميل ده مخفي تماماً عنه.
@@ -327,6 +328,99 @@ class FirebaseBackend {
     return 'data:$contentType;base64,${base64Encode(bytes)}';
   }
 
+
+  // ================= مستندات الميديا المنفصلة (v1.5.3) =================
+  // الصورة/الصوت بيتخزّنوا في مستند منفصل تحت المحادثة نفسها:
+  // `conversations/{convId}/media/{mediaId}` — والرسالة بتشاور
+  // عليه بـ mediaId بس. فالرسالة تفضل خفيفة، والميديا بتتجاب
+  // بقراءة واحدة كسولة لما الرسالة تتعرض بس (مش في أي تحميل جماعي).
+  // الحجم الأقصى (1MB) مفروض هنا وفي قواعد Firestore نفسها.
+
+  /// رفع ميديا كمستند منفصل — بيرجع النتيجة (من غير استثناءات).
+  /// unavailable = السحابة مش مهيأة (أوفلاين/تجريبي) — المُتصل
+  /// يرجع للمسار القديم (base64 جوه الرسالة). quota = الكوتا
+  /// اليومية خلصت (resource-exhausted).
+  static Future<MediaUploadResult> uploadMediaDoc({
+    required String convId,
+    required String mediaId,
+    required String messageId,
+    required String senderId,
+    required String kind,
+    required Uint8List bytes,
+    required String contentType,
+    int? durationSec,
+  }) async {
+    if (!_ready) return const MediaUploadResult(MediaUploadStatus.unavailable);
+    if (!ChatMediaDoc.fitsBytes(bytes.length)) {
+      return const MediaUploadResult(MediaUploadStatus.tooBig);
+    }
+    final data = base64Encode(bytes);
+    if (data.length > ChatMediaDoc.maxBase64Chars) {
+      return const MediaUploadResult(MediaUploadStatus.tooBig);
+    }
+    final doc = ChatMediaDoc(
+      id: mediaId,
+      convId: convId,
+      messageId: messageId,
+      senderId: senderId,
+      kind: kind,
+      contentType: contentType,
+      data: data,
+      sizeBytes: bytes.length,
+      durationSec: durationSec,
+    );
+    try {
+      await firestore
+          .collection('conversations')
+          .doc(convId)
+          .collection('media')
+          .doc(mediaId)
+          .set(doc.toJson());
+      return MediaUploadResult(MediaUploadStatus.ok, mediaId: mediaId);
+    } on FirebaseException catch (e) {
+      if (e.code == 'resource-exhausted') {
+        return const MediaUploadResult(MediaUploadStatus.quota);
+      }
+      return const MediaUploadResult(MediaUploadStatus.failed);
+    } catch (_) {
+      return const MediaUploadResult(MediaUploadStatus.failed);
+    }
+  }
+
+  /// قراءة مستند ميديا واحد بالمعرّف (كسولة — لما الرسالة تتعرض بس).
+  /// بيرجع null لو مش موجود أو فشل.
+  static Future<ChatMediaDoc?> fetchMediaDoc(
+      String convId, String mediaId) async {
+    if (!_ready) return null;
+    try {
+      final snap = await firestore
+          .collection('conversations')
+          .doc(convId)
+          .collection('media')
+          .doc(mediaId)
+          .get();
+      if (!snap.exists || snap.data() == null) return null;
+      final json = Map<String, dynamic>.from(snap.data()!);
+      json['id'] = snap.id;
+      return ChatMediaDoc.fromJson(json);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// مسح مستند ميديا (تنضيف best-effort لو إرسال الرسالة فشل بعده).
+  static Future<void> deleteMediaDoc(String convId, String mediaId) async {
+    if (!_ready) return;
+    try {
+      await firestore
+          .collection('conversations')
+          .doc(convId)
+          .collection('media')
+          .doc(mediaId)
+          .delete();
+    } catch (_) {}
+  }
+
   /// رفع رسالة صوتية — بيرجع رابطها أو null لو فشل.
   static Future<String?> uploadVoiceMessage(
     String chatId,
@@ -426,4 +520,25 @@ class FirebaseBackend {
     await prefs.setString(_deviceFingerprintKey, fingerprint);
     return fingerprint;
   }
+}
+
+/// نتيجة رفع مستند ميديا منفصل.
+enum MediaUploadStatus {
+  /// اترفع وبقى جاهز.
+  ok,
+  /// أكبر من 1MB — لازم يتصغّر أو يتقصّر.
+  tooBig,
+  /// فشل الرفع (شبكة/صلاحيات) — جرّب تاني.
+  failed,
+  /// الكوتا اليومية خلصت (resource-exhausted).
+  quota,
+  /// السحابة مش مهيأة (أوفلاين/تجريبي) — استخدم المسار القديم.
+  unavailable,
+}
+
+/// نتيجة رفع مستند ميديا: الحالة + معرّف المستند لو نجح.
+class MediaUploadResult {
+  const MediaUploadResult(this.status, {this.mediaId});
+  final MediaUploadStatus status;
+  final String? mediaId;
 }

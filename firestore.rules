@@ -405,6 +405,28 @@ service cloud.firestore {
           || myModPerm('deleteAnyMessage')
           || resource.data.senderId == myUserId() && lockdownAllows();
       }
+      // الوسائط: مستند منفصل لكل صورة/صوت تحت المحادثة —
+      // القراءة لأعضاء المحادثة بس (زي الرسايل)، والإنشاء
+      // لعضو بيبعت باسمه، والحجم الأقصى مفروض من السيرفر
+      // نفسه: بايتات خام ≤ 1MB و base64 ≤ 1,400,000 حرف.
+      match /media/{mediaId} {
+        allow read: if signedIn() && (isStaff()
+            || parentConv(convId).isGlobal == true
+            || parentConv(convId).memberIds.hasAny([myUserId()])) && lockdownAllows();
+        allow create: if signedIn() && (isAdmin()
+            || (parentConv(convId).memberIds.hasAny([myUserId()])
+                && request.resource.data.senderId == myUserId()))
+            && request.resource.data.keys().hasOnly(['id', 'convId', 'messageId', 'senderId', 'kind', 'contentType', 'data', 'sizeBytes', 'durationSec', 'createdAt'])
+            && request.resource.data.kind in ['image', 'audio']
+            && request.resource.data.sizeBytes is int
+            && request.resource.data.sizeBytes > 0
+            && request.resource.data.sizeBytes <= 1048576
+            && request.resource.data.data.size() <= 1400000
+            && lockdownAllows();
+        allow update, delete: if (isAdmin()
+            || myModPerm('deleteAnyMessage')
+            || resource.data.senderId == myUserId()) && lockdownAllows();
+      }
       // محاولات الانضمام للجروب المقفول: إنشاء/قراءة/حذف
       // لصاحب المحاولة (الـ uid هو معرّف المستند) أو الطاقم.
       match /joinAttempts/{attemptId} {
