@@ -34,23 +34,29 @@ service cloud.firestore {
     }
 
     // معرّف المستخدم المحلي من مستند الربط authUsers/{uid}.
-    // null-safe: مستند الربط لو مش موجود، .data بتبقى {} و.get
-    // بيرجع null من غير خطأ (الوصول بالنقطة كان بيوقع التقييم
+    // exists() قبل get(): مستند الربط الغايب بيرجع null من غير
+    // ما نقرا مستند مش موجود (الوصول بالنقطة كان بيوقع التقييم
     // كله فيرفض كل حاجة — عطل حي 1.5.3+39 في شاشة الإغلاق).
+    // صيغة تعبير واحد (من غير if) — القواعد مبتدعمش if-return.
     function myUserId() {
-      return get(/databases/$(database)/documents/authUsers/$(myUid()))
-          .data.get('userId', null);
+      let ref = /databases/$(database)/documents/authUsers/$(myUid());
+      return exists(ref) ? get(ref).data.get('userId', null) : null;
     }
 
     function isMe(userId) {
       return signedIn() && myUserId() == userId;
     }
 
+    // الدور من سجل الوصول userAccess/{uid} — exists() قبل get()
+    // (المستند الغايب بيرجع null)، والمسار بيتبني جوه فرع الـ
+    // ternary بس (لما uid مش null) عشان مسار فيه null بيوقع
+    // التقييم. صيغة تعبير واحد (من غير if).
     function myRole() {
       let uid = myUserId();
-      if (uid == null) return null;
-      return get(/databases/$(database)/documents/userAccess/$(uid))
-          .data.get('role', null);
+      return uid == null ? null
+          : exists(/databases/$(database)/documents/userAccess/$(uid))
+              ? get(/databases/$(database)/documents/userAccess/$(uid)).data.get('role', null)
+              : null;
     }
 
     // سجل الوصول بتاعي (للصلاحيات الفردية للمودريتور).
@@ -143,15 +149,15 @@ service cloud.firestore {
     }
 
     // قفل المحاولات: محاولات كود غلط كتير → lockedUntil في المستقبل.
-    // null-safe: لو مفيش مستند محاولات أصلاً، مفيش قفل — من غير
-    // ما نقرا مستند مش موجود (exists قبل get).
+    // لو مفيش مستند محاولات أصلاً، مفيش قفل — من غير ما نقرا
+    // مستند مش موجود (exists قبل get). المسار بيتبني جوه فروع
+    // الـ ternary بس (لما uid مش null). صيغة تعبير واحد (من غير if).
     function attemptLocked() {
       let uid = myUserId();
-      if (uid == null) return false;
-      let ref = /databases/$(database)/documents/lockdownAttempts/$(uid);
-      if (!exists(ref)) return false;
-      let until = get(ref).data.get('lockedUntil', null);
-      return until != null && until > request.time;
+      return uid == null ? false
+          : !exists(/databases/$(database)/documents/lockdownAttempts/$(uid)) ? false
+          : get(/databases/$(database)/documents/lockdownAttempts/$(uid)).data.get('lockedUntil', null) != null
+              && get(/databases/$(database)/documents/lockdownAttempts/$(uid)).data.get('lockedUntil', null) > request.time;
     }
 
     // الكود صالح لمنحة ليّا: مربوط بيّا ومش ملغي ومش منتهي،

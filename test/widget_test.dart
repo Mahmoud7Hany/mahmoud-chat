@@ -1713,7 +1713,7 @@ void main() {
           i < 10 &&
               find.text('@ahmed • مستخدم عادي').evaluate().isEmpty;
           i++) {
-        await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+        await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -300));
         await tester.pumpAndSettle();
       }
       await tester.tap(find.text('@ahmed • مستخدم عادي').first);

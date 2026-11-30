@@ -432,7 +432,6 @@ class ChatStore extends ChangeNotifier {
         .map((e) => Conversation.fromJson(e as Map<String, dynamic>))
         .toList();
     _lastAccessById = accessById;
-    _rebuildMissingProfiles();
     groupDirectory = (data['groupDirectory'] as List? ?? [])
         .map((e) => GroupDirectoryEntry.fromJson(e as Map<String, dynamic>))
         .toList();
@@ -624,6 +623,11 @@ class ChatStore extends ChangeNotifier {
       _touchActivity();
       await _save();
     }
+    // إعادة بناء البروفايلات المفقودة هنا في الآخر (1.5.3+47) —
+    // لازم تتنادى بعد تحميل المحادثات النهائية (مش قبلها)، عشان
+    // المرشحين اللي من العضوية بس (من غير سجل وصول) يتبنوا من
+    // محادثات محدّثة مش من كاش قديم/فاضي.
+    _rebuildMissingProfiles();
   }
 
 
@@ -4170,9 +4174,11 @@ Future<bool> removeGroupMember(String convId, String userId) async {
   /// أسرار. البروفايل المفقود نفسه بيرجع لما صاحبه يدخل مرة
   /// واحدة من جهازه (الشفاء الذاتي: الإنشاء الذاتي مسموح في
   /// القواعد، والمالك مبيقدرش ينشئ بروفايل لحد تاني).
+  // إعادة بناء محلية بس (1.5.3+47): من غير _saveAndNotify() —
+  // _save() ممكن يدفع للسحابة، والاستعادة دي قراءة بس.
   Future<Map<String, dynamic>> restoreUsersList() async {
     _rebuildMissingProfiles();
-    await _saveAndNotify();
+    notifyListeners();
     return {
       'total': panelUsers.length,
       'withProfile': users.length,

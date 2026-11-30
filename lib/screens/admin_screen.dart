@@ -238,51 +238,51 @@ class _AdminScreenState extends State<AdminScreen> {
           ),
         ),
       );
-    }
-    final tabs = _tabs;
-    // لو التبويب المحفوظ بقى برّه القايمة (مثلاً الدور اتغيّر من أدمن
-    // لمشرف فقايمة التبويبات صغرت)، نرجّع لأول تبويب بدل ما نقع برّه النطاق.
-    if (_tab >= tabs.length) _tab = 0;
-    return AnimatedBuilder(
-      animation: store,
-      builder: (context, _) {
-        return Scaffold(
-          backgroundColor: _bgC(context),
-          appBar: AppBar(
-            // في قسم: العنوان اسم القسم + زر رجوع للوحة الرئيسية.
-            title: Text(_onDashboard ? 'لوحة التحكم 👑' : tabs[_tab].label),
-            backgroundColor: _cardC(context),
-            foregroundColor: _gold,
-            leading: _onDashboard
-                ? null
-                : IconButton(
-                    icon: const Icon(Icons.arrow_back),
-                    tooltip: 'رجوع للوحة الرئيسية',
-                    onPressed: () => setState(() => _onDashboard = true),
-                  ),
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.logout),
-                tooltip: 'خروج من اللوحة',
-                onPressed: () => Navigator.of(context).pop(),
+  }
+  final tabs = _tabs;
+  // لو التبويب المحفوظ بقى برّه القايمة (مثلاً الدور اتغيّر من أدمن
+  // لمشرف فقايمة التبويبات صغرت)، نرجّع لأول تبويب بدل ما نقع برّه النطاق.
+  if (_tab >= tabs.length) _tab = 0;
+    return Scaffold(
+      backgroundColor: _bgC(context),
+      appBar: AppBar(
+        // في قسم: العنوان اسم القسم + زر رجوع للوحة الرئيسية.
+        title: Text(_onDashboard ? 'لوحة التحكم 👑' : tabs[_tab].label),
+        backgroundColor: _cardC(context),
+        foregroundColor: _gold,
+        leading: _onDashboard
+            ? null
+            : IconButton(
+                icon: const Icon(Icons.arrow_back),
+                tooltip: 'رجوع للوحة الرئيسية',
+                onPressed: () => setState(() => _onDashboard = true),
               ),
-            ],
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.logout),
+            tooltip: 'خروج من اللوحة',
+            onPressed: () => Navigator.of(context).pop(),
           ),
-          body: _onDashboard
-              ? _Dashboard(
-                  store: store,
-                  tabs: tabs,
-                  onOpen: (label) => setState(() {
-                    final idx =
-                        tabs.indexWhere((t) => t.label == label);
-                    if (idx < 0) return;
-                    _tab = idx;
-                    _onDashboard = false;
-                  }),
-                )
-              : _buildTab(tabs[_tab].label),
-        );
-      },
+        ],
+      ),
+      body: AnimatedBuilder(
+        animation: store,
+        builder: (context, _) {
+          return _onDashboard
+            ? _Dashboard(
+                store: store,
+                tabs: tabs,
+                onOpen: (label) => setState(() {
+                  final idx =
+                      tabs.indexWhere((t) => t.label == label);
+                  if (idx < 0) return;
+                  _tab = idx;
+                  _onDashboard = false;
+                }),
+              )
+            : _buildTab(tabs[_tab].label);
+        },
+      ),
     );
   }
 
@@ -1527,9 +1527,13 @@ class _UsersTabState extends State<_UsersTab> {
           u.username.contains(_q) ||
           u.id.contains(_q);
     }).toList();
-    return ListView(
+    return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      children: [
+      child: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: TextField(
@@ -1670,59 +1674,72 @@ class _UsersTabState extends State<_UsersTab> {
             title: '👑 إنشاء حساب أدمن/مشرف جديد',
             child: _StaffCreateForm(store: store),
           ),
-        ...users.map((u) {
-          if (u.isProfileMissing) {
-            return Card(
-              color: _cardC(context),
-              margin:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: ListTile(
-                leading: const CircleAvatar(
-                  backgroundColor: Colors.orange,
-                  child: Icon(Icons.warning_amber,
-                      color: Colors.black),
-                ),
-                title: Text(
-                  '⚠️ بروفايل مفقود',
-                  style: TextStyle(color: _txtC(context)),
-                ),
-                subtitle: Text(
-                  'المعرّف: ${u.id} • ${roleLabel(u.role)}\nمحتاج يدخل مرة واحدة من جهازه عشان البروفايل يرجع.',
-                  style: TextStyle(color: _mutC(context)),
-                ),
-                isThreeLine: true,
-                trailing: const Icon(Icons.chevron_left, color: _gold),
-                onTap: () => _missingProfileDialog(context, u),
-              ),
-            );
-          }
-          return Card(
-            color: _cardC(context),
-            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: ListTile(
-              leading: CircleAvatar(
-                backgroundColor: _gold,
-                child: Text(u.initial,
-                    style: const TextStyle(color: Colors.black)),
-              ),
-              title: Text(
-                '${u.name} ${u.isVerified ? '✅' : ''} '
-                '${u.role == UserRole.superAdmin ? '👑' : ''}',
-                style: TextStyle(color: _txtC(context)),
-              ),
-              subtitle: Text(
-                '@${u.username} • ${roleLabel(u.role)}'
-                '${u.isBanned ? ' • 🚫 محظور' : ''}'
-                '${u.isBlocked ? ' • ⛔ مكتوم الإرسال' : ''}'
-                '${store.userDeviceBan(u) != null ? ' • 📵 جهازه محظور' : ''}',
-                style: TextStyle(color: _mutC(context)),
-              ),
-              trailing: const Icon(Icons.chevron_left, color: _gold),
-              onTap: () => _userDialog(context, u),
+              ],
             ),
-          );
-        }),
-      ],
+          ),
+          SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, index) => _userCard(users[index]),
+              childCount: users.length,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// كارت مستخدم واحد في تبويب المستخدمون — كسول (1.5.3+47):
+  /// بيتبني لما يبان بس في السلايفر، مش كل الكروت دفعة واحدة.
+  Widget _userCard(ChatUser u) {
+    if (u.isProfileMissing) {
+      return Card(
+        color: _cardC(context),
+        margin:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: ListTile(
+          leading: const CircleAvatar(
+            backgroundColor: Colors.orange,
+            child: Icon(Icons.warning_amber,
+                color: Colors.black),
+          ),
+          title: Text(
+            '⚠️ بروفايل مفقود',
+            style: TextStyle(color: _txtC(context)),
+          ),
+          subtitle: Text(
+            'المعرّف: ${u.id} • ${roleLabel(u.role)}\nمحتاج يدخل مرة واحدة من جهازه عشان البروفايل يرجع.',
+            style: TextStyle(color: _mutC(context)),
+          ),
+          isThreeLine: true,
+          trailing: const Icon(Icons.chevron_left, color: _gold),
+          onTap: () => _missingProfileDialog(context, u),
+        ),
+      );
+    }
+    return Card(
+      color: _cardC(context),
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: _gold,
+          child: Text(u.initial,
+              style: const TextStyle(color: Colors.black)),
+        ),
+        title: Text(
+          '${u.name} ${u.isVerified ? '✅' : ''} '
+          '${u.role == UserRole.superAdmin ? '👑' : ''}',
+          style: TextStyle(color: _txtC(context)),
+        ),
+        subtitle: Text(
+          '@${u.username} • ${roleLabel(u.role)}'
+          '${u.isBanned ? ' • 🚫 محظور' : ''}'
+          '${u.isBlocked ? ' • ⛔ مكتوم الإرسال' : ''}'
+          '${store.userDeviceBan(u) != null ? ' • 📵 جهازه محظور' : ''}',
+          style: TextStyle(color: _mutC(context)),
+        ),
+        trailing: const Icon(Icons.chevron_left, color: _gold),
+        onTap: () => _userDialog(context, u),
+      ),
     );
   }
 
@@ -3286,363 +3303,368 @@ class _NotificationsTabState extends State<_NotificationsTab> {
     // التبويب كله بيسكرول (النماذج + القايمة) — قبل كده كان Column
     // ثابت بقايمة Expanded جواه، فعلى الشاشات القصيرة كان بيعمل
     // overflow والنماذج بتطلع برّه الشاشة.
-    return SingleChildScrollView(
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'الإشعارات: ${notifications.length} • غير مقروء: $unread',
+                      style: TextStyle(
+                          color: _txtC(context), fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  TextButton(
+                    // التبويب بيعرض كل إشعارات التطبيق مش الشخصية بس،
+                    // فالزرار بيعلم الكل (القديم كان بيعلم الشخصية بس
+                    // والعداد بيفضل > 0 والزرار يبان مش شغال).
+                    onPressed: () async =>
+                        store.markAllAdminNotificationsRead(),
+                    child: const Text('تعليم الكل كمقروء',
+                        style: TextStyle(color: _gold)),
+                  ),
+                if (_canDelete)
+                  TextButton(
+                    onPressed: () async {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          backgroundColor: _cardC(context),
+                          title: const Text('حذف كل الإشعارات؟',
+                              style: TextStyle(color: _gold)),
+                          content: Text(
+                            'هتمسح كل إشعارات التطبيق نهائياً.',
+                            style: TextStyle(color: _txtC(context)),
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.of(ctx).pop(false),
+                              child: const Text('إلغاء'),
+                            ),
+                            TextButton(
+                              onPressed: () => Navigator.of(ctx).pop(true),
+                              child: const Text('حذف الكل',
+                                  style: TextStyle(color: Colors.red)),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ok == true) {
+                        final done = await store.adminClearAllNotifications();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                                content: Text(
+                                    done ? 'تم حذف كل الإشعارات ✅' : 'مش مسموح')),
+                          );
+                        }
+                      }
+                    },
+                    child: const Text('حذف الكل 🗑️',
+                        style: TextStyle(color: Colors.red)),
+                  ),
+              ],
+            ),
+          ),
+          // --- إرسال إشعار جديد: لشخص واحد بس أو للتطبيق كله ---
+          _DarkCard(
+            title: '📣 إرسال إشعار جديد',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
-                    'الإشعارات: ${notifications.length} • غير مقروء: $unread',
-                    style: TextStyle(
-                        color: _txtC(context), fontWeight: FontWeight.bold),
+                TextField(
+                  controller: _titleCtrl,
+                  style: TextStyle(color: _txtC(context)),
+                  decoration: InputDecoration(
+                    labelText: 'عنوان الإشعار',
+                    labelStyle: TextStyle(color: _mutC(context)),
                   ),
                 ),
-                TextButton(
-                  // التبويب بيعرض كل إشعارات التطبيق مش الشخصية بس،
-                  // فالزرار بيعلم الكل (القديم كان بيعلم الشخصية بس
-                  // والعداد بيفضل > 0 والزرار يبان مش شغال).
-                  onPressed: () async =>
-                      store.markAllAdminNotificationsRead(),
-                  child: const Text('تعليم الكل كمقروء',
-                      style: TextStyle(color: _gold)),
+                TextField(
+                  controller: _bodyCtrl,
+                  style: TextStyle(color: _txtC(context)),
+                  decoration: InputDecoration(
+                    labelText: 'نص الإشعار',
+                    labelStyle: TextStyle(color: _mutC(context)),
+                  ),
                 ),
-              if (_canDelete)
-                TextButton(
-                  onPressed: () async {
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        backgroundColor: _cardC(context),
-                        title: const Text('حذف كل الإشعارات؟',
-                            style: TextStyle(color: _gold)),
-                        content: Text(
-                          'هتمسح كل إشعارات التطبيق نهائياً.',
-                          style: TextStyle(color: _txtC(context)),
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.of(ctx).pop(false),
-                            child: const Text('إلغاء'),
-                          ),
-                          TextButton(
-                            onPressed: () => Navigator.of(ctx).pop(true),
-                            child: const Text('حذف الكل',
-                                style: TextStyle(color: Colors.red)),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (ok == true) {
-                      final done = await store.adminClearAllNotifications();
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                const SizedBox(height: 8),
+                if (targetValue != null || _canBroadcast)
+                  DropdownButton<String?>(
+                    value: targetValue,
+                    dropdownColor: _cardC(context),
+                    style: TextStyle(color: _txtC(context)),
+                    isExpanded: true,
+                    items: [
+                      // «للكل» للبث بس — مخفي عن المشرف.
+                      if (_canBroadcast)
+                        const DropdownMenuItem(
+                            value: null, child: Text('👥 للتطبيق كله')),
+                      const DropdownMenuItem(
+                          value: '__staff__',
+                          child: Text('👑 للطاقم بس (المشرفين والمالك)')),
+                      ...store.users.map((u) => DropdownMenuItem(
+                            value: u.id,
+                            child: Text('👤 ${u.name} (@${u.username})'),
+                          )),
+                    ],
+                    onChanged: (v) => setState(() => _targetUserId = v),
+                  )
+                else
+                  Text('مفيش مستخدمين تبعت لهم.',
+                      style: TextStyle(color: _mutC(context))),
+                // الإشعار الإجباري صلاحية بث — مخفي عن المشرف.
+                if (_canBroadcast)
+                  SwitchListTile(
+                    title: Text('إشعار إجباري 📢',
+                        style: TextStyle(color: _txtC(context))),
+                    subtitle: Text(
+                      'يظهر في نص الشاشة بملء الشاشة فوق أي حاجة لحد ما المستخدم يقراه ويأكّد.',
+                      style: TextStyle(color: _mutC(context)),
+                    ),
+                    value: _forced,
+                    activeColor: _gold,
+                    onChanged: (v) => setState(() => _forced = v),
+                  ),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      final wasForced = _forced;
+                      final isStaffAudience = _targetUserId == '__staff__';
+                      final ok = await store.sendNotification(
+                        title: _titleCtrl.text,
+                        body: _bodyCtrl.text,
+                        targetUserId: isStaffAudience ? null : _targetUserId,
+                        forced: _forced,
+                        category: isStaffAudience ? 'staff' : 'personal',
+                      );
+                      if (!mounted) return;
+                      if (ok) {
+                        _titleCtrl.clear();
+                        _bodyCtrl.clear();
+                        setState(() => _forced = false);
+                        messenger.showSnackBar(
                           SnackBar(
+                              content: Text(wasForced
+                                  ? 'تم إرسال الإشعار الإجباري 📢'
+                                  : isStaffAudience
+                                      ? 'تم إرسال الإشعار للطاقم 👑'
+                                      : 'تم إرسال الإشعار ✅')),
+                        );
+                      } else {
+                        messenger.showSnackBar(
+                          const SnackBar(
                               content: Text(
-                                  done ? 'تم حذف كل الإشعارات ✅' : 'مش مسموح')),
+                                  'مش قادر أبعت الإشعار — اكتب العنوان والنص')),
                         );
                       }
-                    }
-                  },
-                  child: const Text('حذف الكل 🗑️',
-                      style: TextStyle(color: Colors.red)),
+                    },
+                    icon: const Icon(Icons.send),
+                    label: Text(_targetUserId == '__staff__'
+                        ? 'إرسال للطاقم 👑'
+                        : _targetUserId == null
+                            ? 'إرسال للكل'
+                            : 'إرسال للشخص ده بس'),
+                    style: ElevatedButton.styleFrom(backgroundColor: _gold),
+                  ),
                 ),
-            ],
+              ],
+            ),
           ),
-        ),
-        // --- إرسال إشعار جديد: لشخص واحد بس أو للتطبيق كله ---
-        _DarkCard(
-          title: '📣 إرسال إشعار جديد',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: _titleCtrl,
-                style: TextStyle(color: _txtC(context)),
-                decoration: InputDecoration(
-                  labelText: 'عنوان الإشعار',
-                  labelStyle: TextStyle(color: _mutC(context)),
+          // --- التحكم في الإشعارات: قفل عن الكل أو عن شخص معين ---
+          _DarkCard(
+            title: '🔇 التحكم في الإشعارات (قفل/فتح)',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  title: Text('قفل الإشعارات عن الكل 🔇',
+                      style: TextStyle(color: _txtC(context))),
+                  subtitle: Text(
+                    'محدش من المستخدمين هيوصله إشعارات عادية (الإجباري وإشعارات الإدارة بيوصلوا دايماً).',
+                    style: TextStyle(color: _mutC(context)),
+                  ),
+                  value: store.adminNotificationsOff,
+                  activeColor: _gold,
+                  onChanged: _canDelete
+                      ? (v) async {
+                          await store.setAdminNotificationsOff(v);
+                        }
+                      : null,
                 ),
-              ),
-              TextField(
-                controller: _bodyCtrl,
-                style: TextStyle(color: _txtC(context)),
-                decoration: InputDecoration(
-                  labelText: 'نص الإشعار',
-                  labelStyle: TextStyle(color: _mutC(context)),
-                ),
-              ),
-              const SizedBox(height: 8),
-              if (targetValue != null || _canBroadcast)
+                Divider(color: _mutC(context)),
+                const Text('قفل الإشعارات عن شخص معين:',
+                    style: TextStyle(
+                        color: _goldLight, fontWeight: FontWeight.bold)),
                 DropdownButton<String?>(
-                  value: targetValue,
+                  value: _muteUserId,
                   dropdownColor: _cardC(context),
                   style: TextStyle(color: _txtC(context)),
                   isExpanded: true,
-                  items: [
-                    // «للكل» للبث بس — مخفي عن المشرف.
-                    if (_canBroadcast)
-                      const DropdownMenuItem(
-                          value: null, child: Text('👥 للتطبيق كله')),
-                    const DropdownMenuItem(
-                        value: '__staff__',
-                        child: Text('👑 للطاقم بس (المشرفين والمالك)')),
-                    ...store.users.map((u) => DropdownMenuItem(
-                          value: u.id,
-                          child: Text('👤 ${u.name} (@${u.username})'),
-                        )),
-                  ],
-                  onChanged: (v) => setState(() => _targetUserId = v),
-                )
-              else
-                Text('مفيش مستخدمين تبعت لهم.',
-                    style: TextStyle(color: _mutC(context))),
-              // الإشعار الإجباري صلاحية بث — مخفي عن المشرف.
-              if (_canBroadcast)
-                SwitchListTile(
-                  title: Text('إشعار إجباري 📢',
-                      style: TextStyle(color: _txtC(context))),
-                  subtitle: Text(
-                    'يظهر في نص الشاشة بملء الشاشة فوق أي حاجة لحد ما المستخدم يقراه ويأكّد.',
+                  hint: Text('اختار مستخدم...',
+                      style: TextStyle(color: _mutC(context))),
+                  items: store.users
+                      .map((u) => DropdownMenuItem(
+                            value: u.id,
+                            child: Text(
+                                '${u.name}${u.notificationsMuted ? ' (مقفولة عنه 🔇)' : ''}'),
+                          ))
+                      .toList(),
+                  onChanged: (v) => setState(() => _muteUserId = v),
+                ),
+                if (_muteUserId != null)
+                  Builder(
+                    builder: (context) {
+                      final target = store.userById(_muteUserId!);
+                      return SwitchListTile(
+                        title: Text('قفل الإشعارات عن ${target.name}',
+                            style: TextStyle(color: _txtC(context))),
+                        subtitle: Text(
+                          'الإشعارات العادية مش هتوصله (الإجباري بيوصل دايماً).',
+                          style: TextStyle(color: _mutC(context)),
+                        ),
+                        value: target.notificationsMuted,
+                        activeColor: _gold,
+                        onChanged: _canDelete
+                            ? (v) async {
+                                await store.setUserNotificationsMuted(
+                                    target.id, v);
+                              }
+                            : null,
+                      );
+                    },
+                  ),
+                if (!_canDelete)
+                  Text(
+                    'المشرف بيشوف بس — القفل والحذف للأدمن والمالك.',
                     style: TextStyle(color: _mutC(context)),
                   ),
-                  value: _forced,
-                  activeColor: _gold,
-                  onChanged: (v) => setState(() => _forced = v),
-                ),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () async {
-                    final messenger = ScaffoldMessenger.of(context);
-                    final wasForced = _forced;
-                    final isStaffAudience = _targetUserId == '__staff__';
-                    final ok = await store.sendNotification(
-                      title: _titleCtrl.text,
-                      body: _bodyCtrl.text,
-                      targetUserId: isStaffAudience ? null : _targetUserId,
-                      forced: _forced,
-                      category: isStaffAudience ? 'staff' : 'personal',
-                    );
-                    if (!mounted) return;
-                    if (ok) {
-                      _titleCtrl.clear();
-                      _bodyCtrl.clear();
-                      setState(() => _forced = false);
-                      messenger.showSnackBar(
-                        SnackBar(
-                            content: Text(wasForced
-                                ? 'تم إرسال الإشعار الإجباري 📢'
-                                : isStaffAudience
-                                    ? 'تم إرسال الإشعار للطاقم 👑'
-                                    : 'تم إرسال الإشعار ✅')),
-                      );
-                    } else {
-                      messenger.showSnackBar(
-                        const SnackBar(
-                            content: Text(
-                                'مش قادر أبعت الإشعار — اكتب العنوان والنص')),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.send),
-                  label: Text(_targetUserId == '__staff__'
-                      ? 'إرسال للطاقم 👑'
-                      : _targetUserId == null
-                          ? 'إرسال للكل'
-                          : 'إرسال للشخص ده بس'),
-                  style: ElevatedButton.styleFrom(backgroundColor: _gold),
-                ),
-              ),
-            ],
-          ),
-        ),
-        // --- التحكم في الإشعارات: قفل عن الكل أو عن شخص معين ---
-        _DarkCard(
-          title: '🔇 التحكم في الإشعارات (قفل/فتح)',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SwitchListTile(
-                title: Text('قفل الإشعارات عن الكل 🔇',
-                    style: TextStyle(color: _txtC(context))),
-                subtitle: Text(
-                  'محدش من المستخدمين هيوصله إشعارات عادية (الإجباري وإشعارات الإدارة بيوصلوا دايماً).',
-                  style: TextStyle(color: _mutC(context)),
-                ),
-                value: store.adminNotificationsOff,
-                activeColor: _gold,
-                onChanged: _canDelete
-                    ? (v) async {
-                        await store.setAdminNotificationsOff(v);
-                      }
-                    : null,
-              ),
-              Divider(color: _mutC(context)),
-              const Text('قفل الإشعارات عن شخص معين:',
-                  style: TextStyle(
-                      color: _goldLight, fontWeight: FontWeight.bold)),
-              DropdownButton<String?>(
-                value: _muteUserId,
-                dropdownColor: _cardC(context),
-                style: TextStyle(color: _txtC(context)),
-                isExpanded: true,
-                hint: Text('اختار مستخدم...',
-                    style: TextStyle(color: _mutC(context))),
-                items: store.users
-                    .map((u) => DropdownMenuItem(
-                          value: u.id,
-                          child: Text(
-                              '${u.name}${u.notificationsMuted ? ' (مقفولة عنه 🔇)' : ''}'),
-                        ))
-                    .toList(),
-                onChanged: (v) => setState(() => _muteUserId = v),
-              ),
-              if (_muteUserId != null)
-                Builder(
-                  builder: (context) {
-                    final target = store.userById(_muteUserId!);
-                    return SwitchListTile(
-                      title: Text('قفل الإشعارات عن ${target.name}',
-                          style: TextStyle(color: _txtC(context))),
-                      subtitle: Text(
-                        'الإشعارات العادية مش هتوصله (الإجباري بيوصل دايماً).',
-                        style: TextStyle(color: _mutC(context)),
-                      ),
-                      value: target.notificationsMuted,
-                      activeColor: _gold,
-                      onChanged: _canDelete
-                          ? (v) async {
-                              await store.setUserNotificationsMuted(
-                                  target.id, v);
-                            }
-                          : null,
-                    );
-                  },
-                ),
-              if (!_canDelete)
-                Text(
-                  'المشرف بيشوف بس — القفل والحذف للأدمن والمالك.',
-                  style: TextStyle(color: _mutC(context)),
-                ),
-            ],
-          ),
-        ),
-        // القايمة جوّه السكرول بتاع التبويب كله (shrinkWrap) — مفيش
-        // Expanded هنا عشان السكرول بيدّي ارتفاع مش محدود.
-        if (notifications.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(24),
-            child: Center(
-              child: Text('مفيش إشعارات دلوقتي.',
-                  style: TextStyle(color: _mutC(context))),
+              ],
             ),
-          )
-        else
-          ListView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: notifications.length,
-                  itemBuilder: (context, index) {
-                    final n = notifications[index];
-                    final isTicket =
-                        n.targetType == 'ticket' && n.targetId != null;
-                    SupportTicket? ticket;
-                    if (isTicket) {
-                      for (final t in store.tickets) {
-                        if (t.id == n.targetId) ticket = t;
-                      }
-                    }
-                    return _DarkCard(
-                      title: '${_kindIcon(n.kind)} ${n.title}',
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+          // القايمة سلايفر كسول (1.5.3+47): صفوف الإشعارات بتتبني
+          // لما تبان بس، مش كلها دفعة واحدة (الـ shrinkWrap القديم
+          // كان بيبني كل الصفوف حتى اللي تحت).
+          if (notifications.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Center(
+                child: Text('مفيش إشعارات دلوقتي.',
+                    style: TextStyle(color: _mutC(context))),
+              ),
+            )
+            ],
+          ),
+        ),
+        if (notifications.isNotEmpty)
+          SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final n = notifications[index];
+                final isTicket =
+                    n.targetType == 'ticket' && n.targetId != null;
+                SupportTicket? ticket;
+                if (isTicket) {
+                  for (final t in store.tickets) {
+                    if (t.id == n.targetId) ticket = t;
+                  }
+                }
+                return _DarkCard(
+                  title: '${_kindIcon(n.kind)} ${n.title}',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(n.body,
+                          style: TextStyle(color: _txtC(context))),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${n.time.day}/${n.time.month} '
+                        '${AppTheme.timeIsolate('${n.time.hour.toString().padLeft(2, '0')}:${n.time.minute.toString().padLeft(2, '0')}')} • '
+                        '${n.isRead ? 'مقروء' : 'غير مقروء 🔴'}'
+                        ' • ${n.category == 'staff' ? 'للطاقم 👑' : n.targetUserId == null ? 'للكل 👥' : 'لـ: ${store.userName(n.targetUserId!)} 👤'}'
+                        '${n.isForced ? ' • إجباري 📢' : ''}'
+                        '${ticket != null ? ' • تذكرة: ${ticket.title} (${ticketStatusLabel(ticket.status)})' : ''}',
+                        style: TextStyle(
+                            color: _mutC(context), fontSize: 12),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
                         children: [
-                          Text(n.body,
-                              style: TextStyle(color: _txtC(context))),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${n.time.day}/${n.time.month} '
-                            '${AppTheme.timeIsolate('${n.time.hour.toString().padLeft(2, '0')}:${n.time.minute.toString().padLeft(2, '0')}')} • '
-                            '${n.isRead ? 'مقروء' : 'غير مقروء 🔴'}'
-                            ' • ${n.category == 'staff' ? 'للطاقم 👑' : n.targetUserId == null ? 'للكل 👥' : 'لـ: ${store.userName(n.targetUserId!)} 👤'}'
-                            '${n.isForced ? ' • إجباري 📢' : ''}'
-                            '${ticket != null ? ' • تذكرة: ${ticket.title} (${ticketStatusLabel(ticket.status)})' : ''}',
-                            style: TextStyle(
-                                color: _mutC(context), fontSize: 12),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              if (ticket != null &&
-                                  ticket.status != TicketStatus.resolved &&
-                                  ticket.status != TicketStatus.closed)
-                                ElevatedButton(
-                                  onPressed: () async {
-                                    final ok = await store
-                                        .resolveNotificationTicket(n.id);
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        SnackBar(
-                                            content: Text(ok
-                                                ? 'تم حل المشكلة ✅'
-                                                : 'مش قادر أحل المشكلة دي')),
-                                      );
-                                    }
-                                  },
-                                  style: ElevatedButton.styleFrom(
-                                      backgroundColor: Colors.green),
-                                  child: const Text('حل المشكلة ✅',
-                                      style: TextStyle(color: Colors.white)),
-                                ),
-                              if (ticket != null) const SizedBox(width: 6),
-                              if (_canDelete)
-                                OutlinedButton(
-                                  onPressed: () async {
-                                    final ok = await showDialog<bool>(
-                                      context: context,
-                                      builder: (ctx) => AlertDialog(
-                                        backgroundColor: _cardC(context),
-                                        title: const Text('حذف الإشعار؟',
-                                            style: TextStyle(color: _gold)),
-                                        content: Text(n.title,
-                                            style: TextStyle(
-                                                color: _txtC(context))),
-                                        actions: [
-                                          TextButton(
-                                            onPressed: () =>
-                                                Navigator.of(ctx).pop(false),
-                                            child: const Text('إلغاء'),
-                                          ),
-                                          TextButton(
-                                            onPressed: () =>
-                                                Navigator.of(ctx).pop(true),
-                                            child: const Text('حذف',
-                                                style: TextStyle(
-                                                    color: Colors.red)),
-                                          ),
-                                        ],
+                          if (ticket != null &&
+                              ticket.status != TicketStatus.resolved &&
+                              ticket.status != TicketStatus.closed)
+                            ElevatedButton(
+                              onPressed: () async {
+                                final ok = await store
+                                    .resolveNotificationTicket(n.id);
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context)
+                                      .showSnackBar(
+                                    SnackBar(
+                                        content: Text(ok
+                                            ? 'تم حل المشكلة ✅'
+                                            : 'مش قادر أحل المشكلة دي')),
+                                  );
+                                }
+                              },
+                              style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.green),
+                              child: const Text('حل المشكلة ✅',
+                                  style: TextStyle(color: Colors.white)),
+                            ),
+                          if (ticket != null) const SizedBox(width: 6),
+                          if (_canDelete)
+                            OutlinedButton(
+                              onPressed: () async {
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    backgroundColor: _cardC(context),
+                                    title: const Text('حذف الإشعار؟',
+                                        style: TextStyle(color: _gold)),
+                                    content: Text(n.title,
+                                        style: TextStyle(
+                                            color: _txtC(context))),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.of(ctx).pop(false),
+                                        child: const Text('إلغاء'),
                                       ),
-                                    );
-                                    if (ok == true) {
-                                      await store.adminDeleteNotification(n.id);
-                                    }
-                                  },
-                                  child: const Text('حذف 🗑️',
-                                      style: TextStyle(color: Colors.red)),
-                                ),
-                            ],
-                          ),
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.of(ctx).pop(true),
+                                        child: const Text('حذف',
+                                            style: TextStyle(
+                                                color: Colors.red)),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (ok == true) {
+                                  await store.adminDeleteNotification(n.id);
+                                }
+                              },
+                              child: const Text('حذف 🗑️',
+                                  style: TextStyle(color: Colors.red)),
+                            ),
                         ],
                       ),
-                    );
-                  },
+                    ],
+                  ),
+                );
+              },
+              childCount: notifications.length,
+            ),
           ),
-        ],
-      ),
+      ],
     );
   }
 
