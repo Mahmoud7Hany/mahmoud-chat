@@ -3081,14 +3081,16 @@ group('الأدوار والمزايا والرسايل الإجبارية (v1.4
     });
   });
 
-    test('تفعيل الصيانة مرتين مبيعملش تنبيهين', () async {
+    test('تفعيل الصيانة مرتين مبيعملش أي رسالة إجبارية (1.5.3+38)', () async {
       final store = await ownerStore();
       await store.setMaintenance(true);
       await store.setMaintenance(true);
+      // الصيانة سويتش من الحالة بس — مفيش مستند forcedMessage أصلاً.
       final warns = store.forcedMessages
           .where((f) => f.text.startsWith('⚠️ تنبيه: التطبيق هيدخل'))
           .toList();
-      expect(warns.length, 1);
+      expect(warns.length, 0);
+      expect(store.maintenanceMode, isTrue);
     });
   });
 

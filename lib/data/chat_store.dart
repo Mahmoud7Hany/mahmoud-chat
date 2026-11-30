@@ -4491,19 +4491,9 @@ Future<bool> removeGroupMember(String convId, String userId) async {
         scheduledMaintenanceStart != null &&
         !now.isBefore(scheduledMaintenanceStart!)) {
       maintenanceMode = true;
-      final schedWarn =
-          '⚠️ بدأت الصيانة المجدولة دلوقتي.\n$maintenanceMessage';
-      if (!forcedMessages.any((f) => f.text == schedWarn)) {
-        forcedMessages.insert(
-          0,
-          ForcedMessage(
-            id: 'fm_sched_${DateTime.now().millisecondsSinceEpoch}',
-            text: schedWarn,
-            createdAt: now,
-            createdBy: 'النظام (صيانة مجدولة)',
-          ),
-        );
-      }
+      // من غير رسالة إجبارية (1.5.3+38): شاشة الصيانة بتظهر من
+      // الحالة نفسها — وأي رسالة صيانة تلقائية قديمة بتتمسح.
+      unawaited(_deleteStaleMaintenanceMessages());
       _addNotification(
         title: '🔧 بدأت الصيانة المجدولة',
         body: maintenanceMessage,
@@ -4520,6 +4510,9 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       maintenanceReturnAt = null;
       scheduledMaintenanceStart = null;
       scheduledMaintenanceEnd = null;
+      // الصيانة اتطفت: أي رسالة صيانة تلقائية قديمة بتتمسح
+      // أوتوماتيك (1.5.3+38).
+      unawaited(_deleteStaleMaintenanceMessages());
       _addNotification(
         title: '✅ الصيانة المجدولة خلصت',
         body: 'التطبيق رجع يشتغل تاني — أهلاً بيك!',
@@ -5416,23 +5409,14 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       maintenanceMessage = message.trim();
     }
     if (returnAt != null) maintenanceReturnAt = returnAt;
+    // وضع الصيانة سويتش حقيقي من الحالة نفسها (1.5.3+38): شاشة
+    // الصيانة بتظهر من maintenanceMode بس — من غير أي مستند
+    // forcedMessage. النسخة القديمة كانت بتعمل رسالة fm_maint_
+    // بتفضل بعد ما الصيانة تخلص وتطلب تأكيد (عطل حي:
+    // fm_maint_1795971850841). وأي رسالة صيانة تلقائية قديمة
+    // بتتمسح أوتوماتيك هنا (لما تتطفي، ولما تتفعل).
+    await _deleteStaleMaintenanceMessages();
     if (enabled) {
-      // تنبيه فوري لكل المستخدمين قبل ما التطبيق يتقفل قدامهم.
-      final warn =
-          '⚠️ تنبيه: التطبيق هيدخل وضع الصيانة دلوقتي.\n$maintenanceMessage';
-      // لو نفس التنبيه موجود لسه، متعملش واحد جديد — كل تفعيل
-      // كان بيعمل رسالة جديدة فكانت بتظهر تاني بعد التأكيد.
-      if (!forcedMessages.any((f) => f.text == warn)) {
-        forcedMessages.insert(
-          0,
-          ForcedMessage(
-            id: 'fm_maint_${DateTime.now().millisecondsSinceEpoch}',
-            text: warn,
-            createdAt: DateTime.now(),
-            createdBy: me.name,
-          ),
-        );
-      }
       _addNotification(
         title: '🔧 التطبيق دخل وضع الصيانة',
         body: maintenanceMessage,
@@ -5454,6 +5438,43 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       maintenanceMessage,
     );
     await _saveAndNotify();
+  }
+
+  /// رسالة صيانة تلقائية قديمة؟ البادئتين دول للتوليد التلقائي بس
+  /// (fm_maint_ من setMaintenance، fm_sched_ من الصيانة المجدولة)
+  /// — رسايل الأدمن اليدوية (fm_) مبتتمسش أبداً.
+  bool _isStaleMaintenanceMessage(ForcedMessage fm) =>
+      fm.id.startsWith('fm_maint_') || fm.id.startsWith('fm_sched_');
+
+  /// مسح أي رسالة صيانة تلقائية قديمة — من القايمة المحلية ومن
+  /// السحابة مباشرة، مع كنسة احتياطية لمستندات مش في القايمة
+  /// المحلية. الشيل المحلي أولاً (متزامن) — حتى لو الاستدعاء
+  /// unawaited من المؤقت الدوري، القايمة بتنضف فوراً قبل الحفظ.
+  Future<void> _deleteStaleMaintenanceMessages() async {
+    final stale = forcedMessages.where(_isStaleMaintenanceMessage).toList();
+    if (stale.isNotEmpty) {
+      forcedMessages.removeWhere(_isStaleMaintenanceMessage);
+    }
+    for (final fm in stale) {
+      try {
+        await FirebaseBackend.firestore
+            .collection('forcedMessages')
+            .doc(fm.id)
+            .delete();
+      } catch (_) {}
+    }
+    // كنسة احتياطية: مستند قديم في السحابة مش في القايمة المحلية.
+    try {
+      final snap =
+          await FirebaseBackend.firestore.collection('forcedMessages').get();
+      for (final d in snap.docs) {
+        if (d.id.startsWith('fm_maint_') || d.id.startsWith('fm_sched_')) {
+          try {
+            await d.reference.delete();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
   }
 
   /// جدولة صيانة بوقت بداية ونهاية: المؤقت الدوري يفعّلها تلقائياً
