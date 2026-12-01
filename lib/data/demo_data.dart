@@ -25,6 +25,7 @@ ChatUser ownerUser() {
     role: demo.role,
     isOnline: demo.isOnline,
     lastSeenAt: demo.lastSeenAt,
+    presenceAt: demo.presenceAt,
     username: demo.username,
     password: demo.password,
     bio: demo.bio,
@@ -43,6 +44,7 @@ List<ChatUser> demoUsers() {
       role: UserRole.superAdmin, // الأدمن الرئيسي الوحيد — محمي نهائياً
       isOnline: true,
       lastSeenAt: DateTime.now(),
+      presenceAt: DateTime.now(),
       username: 'mahmoud', // حساب الأدمن الرئيسي (منفصل ولا يمكن حذفه)
       bio: 'صاحب التطبيق 👋',
       joinedAt: DateTime(2026, 1, 1),
@@ -61,6 +63,7 @@ List<ChatUser> demoUsers() {
       role: UserRole.user,
       isOnline: true,
       lastSeenAt: DateTime.now(),
+      presenceAt: DateTime.now(),
       username: 'ahmed',
       bio: 'بحب الكورة والقهوة ☕⚽',
       joinedAt: DateTime(2026, 1, 5),
@@ -77,6 +80,7 @@ List<ChatUser> demoUsers() {
       role: UserRole.moderator, // مشرفة: ترد على خدمة العملاء وتحذف رسايل
       isOnline: true,
       lastSeenAt: DateTime.now(),
+      presenceAt: DateTime.now(),
       username: 'sara',
       isVerified: true, // موثّقة (صح زرقاء) — مثال على التوثيق
       bio: 'مشرفة التطبيق 🌸',
@@ -111,6 +115,7 @@ List<ChatUser> demoUsers() {
       role: UserRole.user,
       isOnline: true,
       lastSeenAt: DateTime.now(),
+      presenceAt: DateTime.now(),
       username: 'laila',
       bio: 'بحب القراءة والرسم 🎨',
       joinedAt: DateTime(2026, 2, 14),

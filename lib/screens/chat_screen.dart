@@ -669,7 +669,9 @@ class _ChatScreenState extends State<ChatScreen> {
                             ? 'يكتب الآن... ✍️'
                             : conv.isGroup
                                 ? membersCountLabel(conv.memberIds.length)
-                                : (other?.isOnline == true
+                                : (isActuallyOnline(
+                                          presenceAt: other?.presenceAt,
+                                        )
                                     ? 'متصل الآن 🟢'
                                     : 'غير متصل'),
                         style: const TextStyle(

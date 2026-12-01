@@ -42,7 +42,7 @@ class _UsersScreenState extends State<UsersScreen> {
       }
       switch (_filter) {
         case 'online':
-          if (!u.isOnline) return false;
+          if (!isActuallyOnline(presenceAt: u.presenceAt)) return false;
           break;
         case 'verified':
           if (!u.isVerified) return false;
@@ -194,7 +194,7 @@ class _UsersScreenState extends State<UsersScreen> {
                             children: [
                               Text(
                                 '${roleLabel(user.role)} • '
-                                '${user.isOnline ? 'متصل الآن 🟢' : 'غير متصل'}'
+                                '${isActuallyOnline(presenceAt: user.presenceAt) ? 'متصل الآن 🟢' : 'غير متصل'}'
                                 '${isUserBanned(user) ? ' • محظور' : ''}'
                                 '${pairBlocked ? ' • محظور تكلمه' : ''}'
                                 '${user.isHiddenFromUsers ? ' • مخفي من القائمة 👻' : ''}',

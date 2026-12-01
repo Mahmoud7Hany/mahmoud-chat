@@ -267,11 +267,7 @@ class UserAvatar extends StatelessWidget {
         // والمستخدم أونلاين فعلاً (بالنبضة: isOnline + presenceAt
         // أحدث من 5 دقايق — مش بالعلم بس عشان ميفضلش أخضر
         // بعد ما يقفل التاب).
-        if (showOnline &&
-            isActuallyOnline(
-              isOnline: user.isOnline,
-              presenceAt: user.presenceAt,
-            ))
+        if (showOnline && isActuallyOnline(presenceAt: user.presenceAt))
           Positioned(
             bottom: 0,
             left: 0,

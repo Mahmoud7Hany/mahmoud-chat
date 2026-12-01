@@ -491,7 +491,7 @@ class _Dashboard extends StatelessWidget {
         store.reports.where((r) => r.status == 'pending').length;
     final pendingFeatures =
         store.featureRequests.where((r) => r.status == 'pending').length;
-    final onlineCount = store.users.where((u) => u.isOnline).length;
+    final onlineCount = store.activeUsers;
     final recentActivity = store.activityLog.take(5).toList();
     // على الشاشات الواسعة (ديسكتوب) المحتوى بيتوسط بعرض أقصى 720 —
     // عشان بطاقات الإحصائيات ما تبقاش مربعات كبيرة فاضية.

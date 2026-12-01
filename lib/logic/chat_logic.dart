@@ -282,20 +282,13 @@ const presenceHeartbeatInterval = Duration(minutes: 2);
 /// وبيظهر «آخر ظهور من كذا» بدل النقطة الخضرا.
 const presenceStaleAfter = Duration(minutes: 5);
 
-/// هل المستخدم متصل فعلاً؟ متصل بس لو علم isOnline مرفوع
-/// والنبضة (presenceAt) أحدث من 5 دقايق — ده اللي بيمنع
-/// «الأخضر المعلّق» لما حد يقفل التاب أو الموبايل من غير
-/// ما يخرج. لو مفيش نبضة أصلاً (نسخة قديمة لسه متحدّثتش،
-/// النبضة بتبدأ مع الدخول في النسخة الجديدة) بنصدّق علم
-/// isOnline مؤقتاً لحد ما المستخدم يحدّث — عشان مفيش حد
-/// فاتح فعلاً يبان غير متصل غلط في فترة الانتقال.
-bool isActuallyOnline({
-  required bool isOnline,
-  DateTime? presenceAt,
-  DateTime? now,
-}) {
-  if (!isOnline) return false;
-  if (presenceAt == null) return true;
+/// هل المستخدم متصل فعلاً؟ متصل بس لو النبضة (presenceAt)
+/// أحدث من 5 دقايق — وعلم isOnline القديم مبيتقراش خالص.
+/// العلم كان بيفضل true بعد قفل التاب (مفيش خروج نظيف)
+/// فبيعلّق الأخضر بالساعات؛ ومفيش نبضة = مش متصل، حتى لو
+/// العلم مرفوع (حسابات قديمة/مالك من غير نبضة).
+bool isActuallyOnline({DateTime? presenceAt, DateTime? now}) {
+  if (presenceAt == null) return false;
   final at = now ?? DateTime.now();
   return at.difference(presenceAt) <= presenceStaleAfter;
 }
@@ -319,7 +312,6 @@ bool shouldSendHeartbeat({
 /// - وإلا: الوقت اللي فات من آخر ظهور (أو آخر رسالة بعتها لو مفيش آخر ظهور).
 /// - لو آخر ظهور مخفي عن اللي بيشوف → "مخفي 🔒".
 String lastActivityLabel({
-  required bool isOnline,
   DateTime? lastSeenAt,
   DateTime? lastMessageAt,
   bool hidden = false,
@@ -327,7 +319,7 @@ String lastActivityLabel({
   DateTime? now,
 }) {
   if (hidden) return 'مخفي 🔒';
-  if (isActuallyOnline(isOnline: isOnline, presenceAt: presenceAt, now: now)) {
+  if (isActuallyOnline(presenceAt: presenceAt, now: now)) {
     return 'متصل الآن 🟢';
   }
   // «آخر ظهور» العام = النبضة (أحدث إشارة عامة)، وبعدها
@@ -409,10 +401,8 @@ List<ChatUser> visibleUsersFor(List<ChatUser> users, ChatUser viewer) {
         : roleOrder(u.role);
     final order = orderOf(a).compareTo(orderOf(b));
     if (order != 0) return order;
-    final aOnline =
-        isActuallyOnline(isOnline: a.isOnline, presenceAt: a.presenceAt);
-    final bOnline =
-        isActuallyOnline(isOnline: b.isOnline, presenceAt: b.presenceAt);
+    final aOnline = isActuallyOnline(presenceAt: a.presenceAt);
+    final bOnline = isActuallyOnline(presenceAt: b.presenceAt);
     if (aOnline != bOnline) return aOnline ? -1 : 1;
     return a.name.compareTo(b.name);
   });

@@ -359,28 +359,33 @@ void main() {
     test('المستخدم الفاتح بيبان "متصل الآن" مش آخر وقت قديم', () {
       expect(
         lastActivityLabel(
-          isOnline: true,
+          presenceAt: DateTime.now().subtract(const Duration(minutes: 1)),
           lastSeenAt: DateTime.now().subtract(const Duration(hours: 3)),
         ),
         'متصل الآن 🟢',
       );
+      // العلم القديم مرفوع من غير نبضة = مش متصل (عطل +50 الحي).
       expect(
         lastActivityLabel(
-          isOnline: false,
+          lastSeenAt: DateTime.now().subtract(const Duration(hours: 3)),
+        ),
+        'من 3 ساعة',
+      );
+      expect(
+        lastActivityLabel(
           lastSeenAt: DateTime.now().subtract(const Duration(minutes: 5)),
         ),
         'من 5 دقيقة',
       );
       expect(
         lastActivityLabel(
-          isOnline: false,
           lastSeenAt: DateTime.now().subtract(const Duration(seconds: 20)),
         ),
         'الآن',
       );
-      expect(lastActivityLabel(isOnline: false), 'لسه مفيش نشاط');
+      expect(lastActivityLabel(), 'لسه مفيش نشاط');
       expect(
-        lastActivityLabel(isOnline: false, hidden: true),
+        lastActivityLabel(hidden: true),
         'مخفي 🔒',
       );
     });

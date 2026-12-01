@@ -70,7 +70,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     // لو فاتح دلوقتي بيبان "متصل الآن" مش آخر وقت قديم؛
     // ولو قافل آخر ظهوره عن غيره بيبان "مخفي".
     return lastActivityLabel(
-      isOnline: user.isOnline,
       lastSeenAt: user.lastSeenAt,
       lastMessageAt: lastMsg,
       hidden: !_isMe && user.whoCanSeeLastSeen == 'nobody',
@@ -643,8 +642,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       _infoRow('المجموعات', '$_groupsCount'),
                       _infoRow('الرسائل', '$_messagesCount'),
                       _infoRow('آخر نشاط', _lastActivity),
-                      _infoRow('الحالة',
-                          user.isOnline ? 'متصل الآن 🟢' : 'غير متصل'),
+                      _infoRow(
+                          'الحالة',
+                          isActuallyOnline(presenceAt: user.presenceAt)
+                              ? 'متصل الآن 🟢'
+                              : 'غير متصل'),
                     ],
                   ),
                 ),

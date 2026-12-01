@@ -424,6 +424,12 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
       final full = ChatUser.fromJson(e as Map<String, dynamic>);
       final i = users.indexWhere((u) => u.id == full.id);
       if (i >= 0) {
+        // النبضة العامة (presenceAt) موجودة في البروفايل العام
+        // بس — مستند users الخاص مفيهوش الحقل ده، فالاستبدال
+        // هنا كان بيمسح النبضة وبيخلي الكل يبان متصل بالعلم
+        // القديم (عطل حي 1.5.3+50: المالك وحسابات مقفولة من
+        // ساعات باينين «متصل الآن»). بنحافظ على نبضة البروفايل.
+        full.presenceAt = users[i].presenceAt;
         users[i] = full;
       } else if (profilesRaw != null) {
         users.add(full);
@@ -1548,14 +1554,8 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
   /// عدد كل الحسابات اللي السحابة تعرفها (بروفايلات + مفقودين).
   int get totalUsers => panelUsers.length;
 /// عدد المستخدمين المتصلين دلوقتي.
-  int get activeUsers => users
-      .where(
-        (u) => isActuallyOnline(
-          isOnline: u.isOnline,
-          presenceAt: u.presenceAt,
-        ),
-      )
-      .length;
+  int get activeUsers =>
+      users.where((u) => isActuallyOnline(presenceAt: u.presenceAt)).length;
 /// عدد المستخدمين المحظورين حظر كامل ساري.
   int get bannedUsers => users.where((u) => isUserBanned(u)).length;
 /// إجمالي عدد الرسايل في كل المحادثات.

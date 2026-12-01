@@ -9,11 +9,10 @@ import 'package:chat_app/models/models.dart';
 
 void main() {
   group('isActuallyOnline — متصل فعلاً ولا أخضر معلّق', () {
-    test('متصل + نبضة جديدة = متصل', () {
+    test('نبضة جديدة = متصل', () {
       final now = DateTime(2026, 12, 1, 22, 30);
       expect(
         isActuallyOnline(
-          isOnline: true,
           presenceAt: now.subtract(const Duration(minutes: 2)),
           now: now,
         ),
@@ -21,12 +20,24 @@ void main() {
       );
     });
 
-    test('متصل + نبضة قديمة (أكتر من 5 دقايق) = غير متصل', () {
+    test('نبضة قديمة (أكتر من 5 دقايق) = غير متصل', () {
       final now = DateTime(2026, 12, 1, 22, 30);
       expect(
         isActuallyOnline(
-          isOnline: true,
           presenceAt: now.subtract(const Duration(minutes: 6)),
+          now: now,
+        ),
+        isFalse,
+      );
+    });
+
+    test('قفل التاب من 7 دقايق = غير متصل — ده عطل +50 الحي', () {
+      final now = DateTime(2026, 12, 1, 22, 30);
+      // النبضة قديمة → غير متصل، حتى لو العلم القديم لسه
+      // مرفوع في السحابة (العلم مبيتقراش خالص).
+      expect(
+        isActuallyOnline(
+          presenceAt: now.subtract(const Duration(minutes: 7)),
           now: now,
         ),
         isFalse,
@@ -37,7 +48,6 @@ void main() {
       final now = DateTime(2026, 12, 1, 22, 30);
       expect(
         isActuallyOnline(
-          isOnline: true,
           presenceAt: now.subtract(presenceStaleAfter),
           now: now,
         ),
@@ -45,19 +55,10 @@ void main() {
       );
     });
 
-    test('العلم مطفي = غير متصل حتى لو النبضة جديدة', () {
-      final now = DateTime(2026, 12, 1, 22, 30);
-      expect(
-        isActuallyOnline(isOnline: false, presenceAt: now, now: now),
-        isFalse,
-      );
-    });
-
     test('نبضة من المستقبل (ساعة الجهاز متقدمة) بتتحسب جديدة', () {
       final now = DateTime(2026, 12, 1, 22, 30);
       expect(
         isActuallyOnline(
-          isOnline: true,
           presenceAt: now.add(const Duration(minutes: 1)),
           now: now,
         ),
@@ -65,15 +66,21 @@ void main() {
       );
     });
 
-    test('مفيش نبضة أصلاً (نسخة قديمة) — بنصدّق العلم مؤقتاً', () {
-      expect(
-        isActuallyOnline(isOnline: true, presenceAt: null),
-        isTrue,
+    test('مفيش نبضة أصلاً = غير متصل — العلم القديم مبيتقراش', () {
+      // المالك وحسابات قديمة من غير نبضة (عطل +50 الحي):
+      // العلم مرفوع من ساعات بس مفيش نبضة → غير متصل.
+      expect(isActuallyOnline(presenceAt: null), isFalse);
+    });
+
+    test('العلم مرفوع + نبضة قديمة = غير متصل (الحالة المخزنة)', () {
+      final now = DateTime(2026, 12, 1, 22, 30);
+      final user = ChatUser(
+        id: 'u1',
+        name: 'اختبار',
+        isOnline: true, // العلم القديم — مبيأثّرش على القرار
+        presenceAt: now.subtract(const Duration(minutes: 30)),
       );
-      expect(
-        isActuallyOnline(isOnline: false, presenceAt: null),
-        isFalse,
-      );
+      expect(isActuallyOnline(presenceAt: user.presenceAt, now: now), isFalse);
     });
   });
 
@@ -131,7 +138,6 @@ void main() {
       final now = DateTime(2026, 12, 1, 22, 30);
       expect(
         lastActivityLabel(
-          isOnline: true,
           lastSeenAt: now.subtract(const Duration(hours: 3)),
           presenceAt: now.subtract(const Duration(minutes: 1)),
           now: now,
@@ -144,7 +150,6 @@ void main() {
       final now = DateTime(2026, 12, 1, 22, 30);
       expect(
         lastActivityLabel(
-          isOnline: true,
           presenceAt: now.subtract(const Duration(minutes: 10)),
           lastMessageAt: now.subtract(const Duration(hours: 2)),
           now: now,
@@ -155,7 +160,7 @@ void main() {
 
     test('مفيش نبضة ولا آخر ظهور ولا رسايل = لسه مفيش نشاط', () {
       expect(
-        lastActivityLabel(isOnline: false, presenceAt: null),
+        lastActivityLabel(presenceAt: null),
         'لسه مفيش نشاط',
       );
     });
@@ -164,7 +169,6 @@ void main() {
       final now = DateTime(2026, 12, 1, 22, 30);
       expect(
         lastActivityLabel(
-          isOnline: true,
           presenceAt: now.subtract(const Duration(hours: 3)),
           now: now,
         ),
@@ -172,7 +176,6 @@ void main() {
       );
       expect(
         lastActivityLabel(
-          isOnline: true,
           presenceAt: now.subtract(const Duration(days: 2)),
           now: now,
         ),
@@ -184,7 +187,6 @@ void main() {
       final now = DateTime(2026, 12, 1, 22, 30);
       expect(
         lastActivityLabel(
-          isOnline: true,
           presenceAt: now,
           hidden: true,
           now: now,
