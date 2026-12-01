@@ -1353,6 +1353,15 @@ class ChatStore extends ChangeNotifier {
         Map<String, bool>.from(current?.modPermissions ?? {});
     CloudSync.writerRole = role.name;
     CloudSync.writerFeatures = Map<String, bool>.from(current?.features ?? {});
+    // مرآة lockdownAllows() من القواعد — عشان CloudSync يعرف
+    // يفسّر رفض إذن على سجل إلحاقي: لو الإنشاء مسموح والكتابة
+    // اترفضت يبقى المستند موجود أصلاً. null = حالة الإغلاق لسه
+    // مش معروفة → محافظ (مبيتفسّرش).
+    CloudSync.lockdownCreateAllowed = !lockdownStateKnown
+        ? null
+        : ((lockdownState?.enabled != true) ||
+            isLockdownExempt ||
+            (myLockdownAccess != null && !myLockdownAccess!.isExpired));
     // لو الأساس لسه فاضي (دخول سريع قبل ما أول قراءة سحابية
     // تخلص)، جيّبه الأول — من غيره الرفع بيفتكر كل المستندات
     // «جديدة» و_canWrite بيرفض تحديث سجلات غيره (عطل #4).

@@ -18,10 +18,15 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../logic/chat_logic.dart';
 import '../models/models.dart';
 import '../services/firebase_backend.dart';
+
+/// نتيجة محاولة كتابة سجل إلحاقي واحد (شوف _pushAppendOnlyLogs).
+enum LogUploadOutcome { uploaded, alreadyExists, retry }
 
 /// طبقة المزامنة مع Firestore — كلها static عشان المخزن يستخدمها مباشرة.
 class CloudSync {
@@ -632,6 +637,115 @@ class CloudSync {
   /// الحفظ زي صلاحيات المودريتور مكنتش بتبان خالص).
   static String? lastPushError;
 
+  // ---------- السجلات الإلحاقية (نشاط/نقاط/تغيير أسماء) ----------
+  // القواعد بتسمح بالإنشاء بس (مفيش update) — والمشكلة إن أساس
+  // المقارنة (oldJson) مبيشوفش المجموعات دي: قراءة activityLog
+  // للطاقم بس، ولقطة البداية بتتاخد والتوكن بيتبدّل من مجهول
+  // لحقيقي. فكل سجل محلي بيبان «جديد» والـ set على مستند موجود
+  // بيترفض كـ update — وبيتكرر كل جلسة (3 أخطاء أول كل جلسة).
+  // الحل (عميل بس، من غير أي تغيير في القواعد): ids السجلات
+  // اللي اترفعت بنجاح — أو اتأكد إنها موجودة أصلاً — بتتحفظ
+  // محلياً وpushDiff بيتخطاها. مش add: الـ add كان هيعمل نسخة
+  // جديدة من نفس السجل في كل مزامنة (العميل عمره ما يعرف إنه
+  // موجود أصلاً)، ومش update في القواعد: أي مسجّل كان هيقدر
+  // يعيد كتابة أي سجل (يمسح أفعاله أو يزوّر نقاطه).
+  static const Set<String> appendOnlyCollections = {
+    'activityLog',
+    'pointsLog',
+    'nameChangeHistory',
+  };
+
+  /// ids تجريبية (بذرة) مبتترفعش أبداً — موجودة في السحابة أصلاً
+  /// أو بيانات عرض، ورفعها بيرجع permission-denied كل جلسة.
+  static const Set<String> demoLogIds = {'log0'};
+
+  static const String _uploadedLogIdsKey = 'cloudsync_uploaded_log_ids';
+  static const int _maxUploadedLogIds = 1000;
+
+  /// ids السجلات الإلحاقية اللي اتأكد رفعها (أو وجودها) — بتتحفظ
+  /// في SharedPreferences فتفضل عبر الجلسات (حالة رفع لكل جهاز).
+  static final Set<String> _uploadedLogIds = <String>{};
+  static bool _uploadedLogIdsLoaded = false;
+
+  /// هل الكاتب الحالي مسموح له بالإنشاء في المجموعات الإلحاقية
+  /// دلوقتي؟ (مرآة lockdownAllows() من القواعد — بيظبطها المخزن
+  /// قبل كل رفع. null = حالة الإغلاق لسه مش معروفة → محافظ:
+  /// رفض الإذن ميتفسّرش «موجود أصلاً».)
+  static bool? lockdownCreateAllowed;
+
+  static Future<void> ensureUploadedLogIdsLoaded() async {
+    if (_uploadedLogIdsLoaded) return;
+    _uploadedLogIdsLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(_uploadedLogIdsKey);
+      if (saved != null) _uploadedLogIds.addAll(saved);
+    } catch (_) {
+      // التخزين المحلي مش متاح — المجموعة بتفضل فاضية والرفع
+      // هيتعاد (آمن: أسوأ حاجة خطأ إذن متكرر مش فقد بيانات).
+    }
+  }
+
+  static Future<void> _persistUploadedLogIds() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        _uploadedLogIdsKey,
+        _uploadedLogIds.toList(),
+      );
+    } catch (_) {}
+  }
+
+  /// هل السجل ده يتخطى في الرفع؟ (اترفع قبل كده، أو id تجريبي).
+  static bool shouldSkipLogUpload(String key, String id) {
+    if (!appendOnlyCollections.contains(key)) return false;
+    if (demoLogIds.contains(id)) return true;
+    return _uploadedLogIds.contains(id);
+  }
+
+  /// تصنيف نتيجة كتابة سجل إلحاقي — pure للاختبار.
+  /// رفض الإذن (والإنشاء مسموح بالقواعد) معناه المستند موجود
+  /// أصلاً: الـ set على مستند موجود = update، ومفيش update
+  /// في القواعد. أي خطأ تاني (شبكة مثلاً) → إعادة لاحقاً.
+  static LogUploadOutcome classifyLogWriteResult(
+    Object? error, {
+    required bool createAllowed,
+  }) {
+    if (error == null) return LogUploadOutcome.uploaded;
+    if (error is FirebaseException &&
+        error.code == 'permission-denied' &&
+        createAllowed) {
+      return LogUploadOutcome.alreadyExists;
+    }
+    return LogUploadOutcome.retry;
+  }
+
+  /// سجّل id كمرفوع (مع سقف عشان المجموعة متكبرش للأبد —
+  /// السجلات نفسها بتتقصّر في المخزن فالقديم مبيظهرش تاني).
+  static void _markLogUploaded(String id) {
+    _uploadedLogIds.add(id);
+    while (_uploadedLogIds.length > _maxUploadedLogIds) {
+      _uploadedLogIds.remove(_uploadedLogIds.first);
+    }
+  }
+
+  @visibleForTesting
+  static void markLogUploadedForTest(String id) => _markLogUploaded(id);
+
+  @visibleForTesting
+  static void resetUploadedLogIdsForTest() {
+    _uploadedLogIds.clear();
+    _uploadedLogIdsLoaded = false;
+  }
+
+  @visibleForTesting
+  static Set<String> get uploadedLogIdsForTest =>
+      Set<String>.unmodifiable(_uploadedLogIds);
+
+  @visibleForTesting
+  static Future<void> persistUploadedLogIdsForTest() =>
+      _persistUploadedLogIds();
+
   /// هل الكاتب الحالي يقدر يتصرّف في رسايل غيره (حذف/تعديل)؟
   /// = أدمن/مالك، أو مودريتور معاه صلاحية حذف الرسايل الفردية.
   static bool get _writerCanActOnOthersMessages =>
@@ -943,6 +1057,7 @@ class CloudSync {
     Map<String, dynamic> newJson,
   ) async {
     if (!enabled) return true;
+    await ensureUploadedLogIdsLoaded();
     try {
       final db = FirebaseBackend.firestore;
       var allOk = true;
@@ -958,6 +1073,20 @@ class CloudSync {
         final newList = (newJson[key] as List?) ?? [];
         final oldById = {for (final e in oldList) _entityId(e): e};
         final newById = {for (final e in newList) _entityId(e): e};
+
+        // السجلات الإلحاقية (نشاط/نقاط/تغيير أسماء) بتترفع مستند
+        // مستند مش دفعة واحدة — شوف _pushAppendOnlyLogs.
+        if (appendOnlyCollections.contains(key)) {
+          if (!await _pushAppendOnlyLogs(
+            coll: coll,
+            oldById: oldById,
+            newById: newById,
+            key: key,
+          )) {
+            allOk = false;
+          }
+          continue;
+        }
 
         for (final id in newById.keys) {
           final oldEntity = oldById[id];
@@ -1065,6 +1194,77 @@ class CloudSync {
       lastPushError = e.toString();
       print('CloudSync: فشل الرفع: $e');
       return false;
+    }
+  }
+
+  /// رفع السجلات الإلحاقية مستند مستند (مش دفعة واحدة): الدفعة
+  /// ذرّية — رفض مستند واحد بيبوّظها كلها ومبيعرفناش أنهو مستند
+  /// اللي اترفض، فالـ ids اللي نجحت مبتتسجّلش. الكتابة الفردية
+  /// بتخلّي كل مستند يتسجّل لوحده: نجاح → uploaded، ورفض إذن
+  /// (والإنشاء مسموح) → موجود أصلاً، وأي خطأ تاني → إعادة لاحقاً.
+  /// الحذف مش موجود هنا أصلاً: _canWrite بيرجع false لأي حذف
+  /// في المجموعات دي، فمفيش سجل إلحاقي بيتمسح من الـ diff.
+  static Future<bool> _pushAppendOnlyLogs({
+    required CollectionReference<Map<String, dynamic>> coll,
+    required Map<String, dynamic> oldById,
+    required Map<String, dynamic> newById,
+    required String key,
+  }) async {
+    var allOk = true;
+    var changed = false;
+    for (final id in newById.keys) {
+      final oldEntity = oldById[id];
+      final newEntity = newById[id]!;
+      if (oldEntity != null &&
+          jsonEncode(oldEntity) == jsonEncode(newEntity)) {
+        continue; // ما اتغيرش — مش محتاج كتابة.
+      }
+      if (shouldSkipLogUpload(key, id)) continue;
+      if (!_canWrite(
+        key: key,
+        id: id,
+        isDelete: false,
+        isNew: oldEntity == null,
+        oldEntity: oldEntity,
+        newEntity: newEntity,
+      )) {
+        continue;
+      }
+      final outcome = await _writeSingleLogDoc(
+        coll,
+        id,
+        newEntity as Map<String, dynamic>,
+      );
+      switch (outcome) {
+        case LogUploadOutcome.uploaded:
+        case LogUploadOutcome.alreadyExists:
+          _markLogUploaded(id);
+          changed = true;
+          break;
+        case LogUploadOutcome.retry:
+          allOk = false;
+          lastPushError = '[$key] فشل رفع السجل $id';
+          print('CloudSync: فشل رفع سجل $key/$id — هيتعاد لاحقاً');
+          break;
+      }
+    }
+    if (changed) await _persistUploadedLogIds();
+    return allOk;
+  }
+
+  static Future<LogUploadOutcome> _writeSingleLogDoc(
+    CollectionReference<Map<String, dynamic>> coll,
+    String id,
+    Map<String, dynamic> entity,
+  ) async {
+    try {
+      await coll.doc(id).set(_toFirestoreMap(entity));
+      return LogUploadOutcome.uploaded;
+    } catch (e) {
+      return classifyLogWriteResult(
+        e,
+        createAllowed: lockdownCreateAllowed ?? false,
+      );
     }
   }
 
