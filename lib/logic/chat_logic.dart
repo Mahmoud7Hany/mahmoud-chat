@@ -273,6 +273,47 @@ String staffDescription(UserRole role) {
   }
 }
 
+// ================= الحضور (متصل/غير متصل) =================
+
+/// مدة النبضة: كل دقيقتين وإنت فاتح التطبيق بس (مرئي/في المقدمة).
+const presenceHeartbeatInterval = Duration(minutes: 2);
+
+/// بعد 5 دقايق من غير نبضة المستخدم يتحسب غير متصل،
+/// وبيظهر «آخر ظهور من كذا» بدل النقطة الخضرا.
+const presenceStaleAfter = Duration(minutes: 5);
+
+/// هل المستخدم متصل فعلاً؟ متصل بس لو علم isOnline مرفوع
+/// والنبضة (presenceAt) أحدث من 5 دقايق — ده اللي بيمنع
+/// «الأخضر المعلّق» لما حد يقفل التاب أو الموبايل من غير
+/// ما يخرج. لو مفيش نبضة أصلاً (نسخة قديمة لسه متحدّثتش،
+/// النبضة بتبدأ مع الدخول في النسخة الجديدة) بنصدّق علم
+/// isOnline مؤقتاً لحد ما المستخدم يحدّث — عشان مفيش حد
+/// فاتح فعلاً يبان غير متصل غلط في فترة الانتقال.
+bool isActuallyOnline({
+  required bool isOnline,
+  DateTime? presenceAt,
+  DateTime? now,
+}) {
+  if (!isOnline) return false;
+  if (presenceAt == null) return true;
+  final at = now ?? DateTime.now();
+  return at.difference(presenceAt) <= presenceStaleAfter;
+}
+
+/// هل نبعت نبضة حضور دلوقتي؟ لا وإنت في الخلفية، ولا لو
+/// النبضة اللي فاتت لسه أجدد من دقيقتين — الكتابة للنبضة
+/// بس، ومفيش كتابة لو الحالة متغيرتش.
+bool shouldSendHeartbeat({
+  required bool foreground,
+  DateTime? lastBeat,
+  DateTime? now,
+}) {
+  if (!foreground) return false;
+  if (lastBeat == null) return true;
+  final at = now ?? DateTime.now();
+  return at.difference(lastBeat) >= presenceHeartbeatInterval;
+}
+
 /// نص "آخر نشاط" في البروفايل:
 /// - لو المستخدم فاتح دلوقتي (متصل) → "متصل الآن 🟢" — مش آخر وقت قديم.
 /// - وإلا: الوقت اللي فات من آخر ظهور (أو آخر رسالة بعتها لو مفيش آخر ظهور).
@@ -282,12 +323,19 @@ String lastActivityLabel({
   DateTime? lastSeenAt,
   DateTime? lastMessageAt,
   bool hidden = false,
+  DateTime? presenceAt,
+  DateTime? now,
 }) {
   if (hidden) return 'مخفي 🔒';
-  if (isOnline) return 'متصل الآن 🟢';
-  final last = lastSeenAt ?? lastMessageAt;
+  if (isActuallyOnline(isOnline: isOnline, presenceAt: presenceAt, now: now)) {
+    return 'متصل الآن 🟢';
+  }
+  // «آخر ظهور» العام = النبضة (أحدث إشارة عامة)، وبعدها
+  // lastSeenAt (خاص — موجود لصاحب البروفايل بس)، وبعدها
+  // آخر رسالة بعتها.
+  final last = presenceAt ?? lastSeenAt ?? lastMessageAt;
   if (last == null) return 'لسه مفيش نشاط';
-  final diff = DateTime.now().difference(last);
+  final diff = (now ?? DateTime.now()).difference(last);
   if (diff.inMinutes < 1) return 'الآن';
   if (diff.inMinutes < 60) return 'من ${diff.inMinutes} دقيقة';
   if (diff.inHours < 24) return 'من ${diff.inHours} ساعة';
@@ -361,7 +409,11 @@ List<ChatUser> visibleUsersFor(List<ChatUser> users, ChatUser viewer) {
         : roleOrder(u.role);
     final order = orderOf(a).compareTo(orderOf(b));
     if (order != 0) return order;
-    if (a.isOnline != b.isOnline) return a.isOnline ? -1 : 1;
+    final aOnline =
+        isActuallyOnline(isOnline: a.isOnline, presenceAt: a.presenceAt);
+    final bOnline =
+        isActuallyOnline(isOnline: b.isOnline, presenceAt: b.presenceAt);
+    if (aOnline != bOnline) return aOnline ? -1 : 1;
     return a.name.compareTo(b.name);
   });
   return list;

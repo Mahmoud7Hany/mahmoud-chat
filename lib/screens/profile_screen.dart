@@ -74,6 +74,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       lastSeenAt: user.lastSeenAt,
       lastMessageAt: lastMsg,
       hidden: !_isMe && user.whoCanSeeLastSeen == 'nobody',
+      presenceAt: user.presenceAt,
     );
   }
 

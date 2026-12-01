@@ -21,6 +21,7 @@ import '../models/models.dart';
 import '../services/web_notifications.dart';
 import '../services/push_payload.dart';
 import '../services/push_service.dart';
+import '../services/presence_visibility.dart';
 import 'demo_data.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -71,7 +72,7 @@ enum LockdownRedeemResult {
   failed, // فشل غير متوقع (شبكة/سحابة)
 }
 
-class ChatStore extends ChangeNotifier {
+class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
   /// للاختبارات بس: لو true، load() بيزرع البيانات التجريبية
   /// (المستخدمين والمحادثات الوهمية) بدل الحالة الحقيقية.
   /// التطبيق الحقيقي بيشتغل دايماً بـ false.
@@ -352,6 +353,17 @@ class ChatStore extends ChangeNotifier {
 
   /// مؤقت فحص الرسائل المجدولة (كل 20 ثانية).
   Timer? _schedulerTimer;
+
+  // نبضة الحضور: كل دقيقتين وإنت فاتح التطبيق بس (مرئي/في
+  // المقدمة). بتتوقف لما التطبيق يروح الخلفية أو يتقفل، وبترجع
+  // مع الرجوع. الكتابة للنبضة بس (مستند publicProfiles بتاعك —
+  // حقل presenceAt)، ومفيش كتابة وإنت في الخلفية. ولو التاب
+  // اتقفل من غير ما يوصل تعليم «غير متصل»، النبضة نفسها
+  // بتقدّم بعد 5 دقايق فالكل بيشوفك غير متصل بـ «آخر ظهور».
+  Timer? _presenceTimer;
+  bool _presenceForeground = true;
+  bool _presenceTrackingStarted = false;
+  DateTime? _lastPresenceBeat;
 
 /// لون التطبيق الأساسي — من إعدادات الأدمن (primaryColorValue).
   Color get primaryColor => Color(primaryColorValue);
@@ -1524,6 +1536,7 @@ class ChatStore extends ChangeNotifier {
 /// عشان كل الشاشات تعيد الرسم — دي اللي بتتنده بعد أي تعديل.
   Future<void> _saveAndNotify() async {
     await _save();
+    _maybeStartHeartbeat();
     notifyListeners();
   }
 
@@ -1535,7 +1548,14 @@ class ChatStore extends ChangeNotifier {
   /// عدد كل الحسابات اللي السحابة تعرفها (بروفايلات + مفقودين).
   int get totalUsers => panelUsers.length;
 /// عدد المستخدمين المتصلين دلوقتي.
-  int get activeUsers => users.where((u) => u.isOnline).length;
+  int get activeUsers => users
+      .where(
+        (u) => isActuallyOnline(
+          isOnline: u.isOnline,
+          presenceAt: u.presenceAt,
+        ),
+      )
+      .length;
 /// عدد المستخدمين المحظورين حظر كامل ساري.
   int get bannedUsers => users.where((u) => isUserBanned(u)).length;
 /// إجمالي عدد الرسايل في كل المحادثات.
@@ -1662,6 +1682,7 @@ class ChatStore extends ChangeNotifier {
   void _touchActivity() {
     me.isOnline = true;
     me.lastSeenAt = DateTime.now();
+    me.presenceAt = DateTime.now();
   }
 
 /// تبديل المستخدم الحالي — للتجربة من الرئيسية بس:
@@ -1680,6 +1701,7 @@ class ChatStore extends ChangeNotifier {
     if (entering != null) {
       entering.isOnline = true;
       entering.lastSeenAt = DateTime.now();
+      entering.presenceAt = DateTime.now();
     }
     await _saveAndNotify();
   }
@@ -4725,6 +4747,108 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     );
   }
 
+  // ================= الحضور: نبضة متصل/غير متصل =================
+
+  /// تشغيل تتبّع الحضور: بيسمع دورة حياة التطبيق (AppLifecycleState)
+  /// وأحداث الويب (visibilitychange/pagehide) — وبيشغّل النبضة
+  /// لو فيه جلسة فاتحة. بتتنده مرة واحدة من main().
+  void startPresenceTracking() {
+    if (_presenceTrackingStarted) return;
+    _presenceTrackingStarted = true;
+    WidgetsBinding.instance.addObserver(this);
+    registerPresenceVisibilityCallbacks(
+      onHidden: _onPresenceBackground,
+      onVisible: _onPresenceForeground,
+    );
+    _maybeStartHeartbeat();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _onPresenceForeground();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.hidden) {
+      _onPresenceBackground();
+    }
+    // inactive: مقاطعة عابرة (مكالمة/تنبيه) — النبضة بتكمل عادي.
+    super.didChangeAppLifecycleState(state);
+  }
+
+  /// رجوع التطبيق للمقدمة: متصل فوراً + نبضة فورية + إعادة النبضة.
+  void _onPresenceForeground() {
+    _presenceForeground = true;
+    _markPresenceOnlineNow();
+    _maybeStartHeartbeat();
+  }
+
+  /// التطبيق راح الخلفية أو التاب اتقفل: وقّف النبضة وعلّم
+  /// «غير متصل» بأفضل جهد (الرفع ممكن ميلحقش قبل القفل —
+  // النبضة القديمة هي الضمان: بعد 5 دقايق الكل بيشوفك غير متصل).
+  void _onPresenceBackground() {
+    _presenceForeground = false;
+    _presenceTimer?.cancel();
+    _presenceTimer = null;
+    _markPresenceOfflineNow();
+  }
+
+  /// علّم نفسك متصل دلوقتي (نبضة فورية): isOnline + presenceAt.
+  /// لو لسه ضاربين نبضة من أقل من دقيقتين مفيش داعي نكتب تاني
+  /// (visibilitychange ودورة الحياة ممكن ينادوا مرتين لنفس الحدث).
+  void _markPresenceOnlineNow() {
+    if (currentUserId.isEmpty) return;
+    final now = DateTime.now();
+    if (me.isOnline &&
+        _lastPresenceBeat != null &&
+        now.difference(_lastPresenceBeat!) < presenceHeartbeatInterval) {
+      return;
+    }
+    me.isOnline = true;
+    me.presenceAt = now;
+    _lastPresenceBeat = now;
+    unawaited(_pushToCloud());
+  }
+
+  /// علّم نفسك غير متصل بأفضل جهد (خلفية/قفل): isOnline=false
+  /// + آخر ظهور = دلوقتي، والرفع بيروح عبر pushDiff العادي.
+  void _markPresenceOfflineNow() {
+    if (currentUserId.isEmpty) return;
+    if (!me.isOnline) return; // متعلّم غير متصل أصلاً.
+    me.isOnline = false;
+    me.lastSeenAt = DateTime.now();
+    unawaited(_pushToCloud());
+  }
+
+  /// شغّل مؤقّت النبضة لو مش شغال — مرة واحدة بس، ولو مفيش
+  /// جلسة أو التطبيق في الخلفية أو Firebase مقفول مبيشتغلش.
+  void _maybeStartHeartbeat() {
+    if (_presenceTimer != null) return;
+    if (currentUserId.isEmpty) return;
+    if (!_presenceForeground) return;
+    if (!CloudSync.enabled) return;
+    _presenceTimer = Timer.periodic(
+      presenceHeartbeatInterval,
+      (_) => _presenceHeartbeat(),
+    );
+  }
+
+  /// نبضة واحدة: حدّث presenceAt وارفعه — بس لو التطبيق
+  /// في المقدمة وفات على آخر نبضة دقيقتين.
+  void _presenceHeartbeat() {
+    if (!shouldSendHeartbeat(
+      foreground: _presenceForeground,
+      lastBeat: _lastPresenceBeat,
+    )) {
+      return;
+    }
+    if (currentUserId.isEmpty || !CloudSync.enabled) return;
+    me.isOnline = true;
+    me.presenceAt = DateTime.now();
+    _lastPresenceBeat = me.presenceAt;
+    unawaited(_pushToCloud());
+  }
+
   // ================= الرسائل المؤقتة والتثبيت والنجمة =================
 
   /// مسح الرسائل المؤقتة اللي انتهت (بيرجع true لو مسح حاجة).
@@ -4894,6 +5018,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       role: UserRole.user,
       isOnline: true,
       lastSeenAt: DateTime.now(),
+      presenceAt: DateTime.now(),
       lastDeviceId: deviceId,
       bio: 'عضو جديد 👋',
       joinedAt: DateTime.now(),
@@ -6202,6 +6327,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       inviteCodeId: code?.id ?? '',
       isOnline: true,
       lastSeenAt: DateTime.now(),
+      presenceAt: DateTime.now(),
       lastDeviceId: deviceId,
       bio: 'عضو جديد 👋',
       joinedAt: DateTime.now(),
@@ -6366,6 +6492,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     rememberMe = remember;
     found.isOnline = true;
     found.lastSeenAt = DateTime.now();
+    found.presenceAt = DateTime.now();
     // سجّل بصمة الجهاز اللي دخل منه — عشان الأدمن يقدر يحظر جهازه.
     found.lastDeviceId = deviceId;
     lastLoginAt = DateTime.now();
@@ -7085,6 +7212,7 @@ Future<bool> removeGroupMember(String convId, String userId) async {
     rememberMe = true;
     found.isOnline = true;
     found.lastSeenAt = DateTime.now();
+    found.presenceAt = DateTime.now();
     found.lastDeviceId = deviceId;
     lastLoginAt = DateTime.now();
     // احفظ الباسورد على الجهاز ده بس (للدخول الأوفلاين) —
@@ -7444,6 +7572,8 @@ Future<bool> removeGroupMember(String convId, String userId) async {
       leaving.isOnline = false;
       leaving.lastSeenAt = DateTime.now();
     }
+    _presenceTimer?.cancel();
+    _presenceTimer = null;
     sessionUserId = null;
     activeGrantId = null;
     currentUserId = '';

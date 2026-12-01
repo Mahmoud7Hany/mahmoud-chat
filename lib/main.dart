@@ -48,6 +48,7 @@ void main() async {
   // وزرار إعادة محاولة بدل الشاشة البيضاء.
   runApp(ChatApp(store: store));
   store.startScheduler(); // المؤقت الدوري (مجدولة/مؤقتة/حظر/صيانة)
+  store.startPresenceTracking(); // نبضة الحضور: متصل/غير متصل كل دقيقتين وإنت فاتح
   unawaited(store.boot());
 }
 

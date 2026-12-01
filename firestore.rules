@@ -238,7 +238,8 @@ service cloud.firestore {
           && request.resource.data.get('id', '') == userId
           && request.resource.data.keys().hasOnly([
             'id', 'name', 'username', 'avatarColorValue', 'avatarFrame',
-            'memberNumber', 'isOnline', 'bio', 'isVerified', 'badgeIds',
+            'memberNumber', 'isOnline', 'presenceAt', 'bio', 'isVerified',
+            'badgeIds',
             'whoCanSeePhoto', 'whoCanSeeStatus', 'whoCanSeeLastSeen',
             'joinedAt',
           ]);
@@ -247,7 +248,8 @@ service cloud.firestore {
               && request.resource.data.diff(resource.data).affectedKeys()
                   .hasOnly([
                     'id', 'name', 'avatarColorValue',
-                    'avatarFrame', 'memberNumber', 'isOnline', 'bio',
+                    'avatarFrame', 'memberNumber', 'isOnline', 'presenceAt',
+                    'bio',
                     'isVerified', 'badgeIds', 'whoCanSeePhoto',
                     'whoCanSeeStatus', 'whoCanSeeLastSeen', 'joinedAt',
                   ])) && lockdownAllows();

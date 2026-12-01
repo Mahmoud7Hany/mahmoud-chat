@@ -56,6 +56,7 @@ class ChatUser {
     this.role = UserRole.user,
     this.isOnline = false,
     this.lastSeenAt, // آخر مرة كان فاتح فيها التطبيق (آخر ظهور)
+    this.presenceAt, // آخر نبضة حضور عامة — بتتشاف من الكل
     this.isBlocked = false,
     this.isMuted = false,
     this.username = '',
@@ -155,6 +156,7 @@ class ChatUser {
   UserRole role; // الدور: أدمن رئيسي / أدمن / مشرف / مستخدم عادي
   bool isOnline; // فاتح التطبيق دلوقتي ولا لأ (بيتحدث مع الدخول والخروج)
   DateTime? lastSeenAt; // آخر ظهور — بيتحدث مع كل دخول وكل رسالة
+  DateTime? presenceAt; // آخر نبضة حضور عامة — بتتحدث كل دقيقتين وإنت فاتح التطبيق، والباقي بيشوفها
   // --- حساب الدخول (نسخة تجريبية محلية — كلمة السر نص عادي) ---
   // ملاحظة أمان: في نسخة الإنتاج لازم التشفير والسيرفر؛ هنا محلي للتجربة بس.
   String username; // اسم مستخدم فريد للدخول
@@ -294,7 +296,7 @@ class ChatUser {
   /// lastSeenAt ولا نقاط ولا authUid — دي خاصة بصاحبها بس.
   static const Set<String> profileFieldNames = {
     'id', 'name', 'username', 'avatarColorValue', 'avatarFrame',
-    'memberNumber', 'isOnline', 'bio', 'isVerified', 'badgeIds',
+    'memberNumber', 'isOnline', 'presenceAt', 'bio', 'isVerified', 'badgeIds',
     'whoCanSeePhoto', 'whoCanSeeStatus', 'whoCanSeeLastSeen',
     // joinedAt بقى حقل عام (1.5.3+37): من غيره نسخة البروفايل
     // بتاخد الافتراضي 2026-01-01 وبتتحسب «قديمة» غلط.
@@ -306,7 +308,7 @@ class ChatUser {
   /// المالك بس بيغيّره من اللوحة، 1.5.3+40).
   static const Set<String> profileUpdateFieldNames = {
     'id', 'name', 'avatarColorValue', 'avatarFrame',
-    'memberNumber', 'isOnline', 'bio', 'isVerified', 'badgeIds',
+    'memberNumber', 'isOnline', 'presenceAt', 'bio', 'isVerified', 'badgeIds',
     'whoCanSeePhoto', 'whoCanSeeStatus', 'whoCanSeeLastSeen',
     'joinedAt',
   };
@@ -321,6 +323,7 @@ class ChatUser {
         'avatarFrame': avatarFrame,
         'memberNumber': memberNumber,
         'isOnline': isOnline,
+        'presenceAt': presenceAt?.toIso8601String(),
         'bio': bio,
         'isVerified': isVerified,
         'badgeIds': badgeIds,
@@ -426,6 +429,9 @@ class ChatUser {
       lastSeenAt: json['lastSeenAt'] == null
           ? null
           : DateTime.parse(json['lastSeenAt'] as String),
+      presenceAt: json['presenceAt'] == null
+          ? null
+          : DateTime.parse(json['presenceAt'] as String),
       isBlocked: json['isBlocked'] as bool? ?? false,
       isMuted: json['isMuted'] as bool? ?? false,
       username: json['username'] as String? ?? '',

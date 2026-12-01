@@ -264,8 +264,14 @@ class UserAvatar extends StatelessWidget {
             ),
           ),
         // نقطة "متصل الآن" الخضرا — بتظهر بس لو showOnline مفعّل
-        // والمستخدم أونلاين فعلاً (isOnline من المخزن).
-        if (showOnline && user.isOnline)
+        // والمستخدم أونلاين فعلاً (بالنبضة: isOnline + presenceAt
+        // أحدث من 5 دقايق — مش بالعلم بس عشان ميفضلش أخضر
+        // بعد ما يقفل التاب).
+        if (showOnline &&
+            isActuallyOnline(
+              isOnline: user.isOnline,
+              presenceAt: user.presenceAt,
+            ))
           Positioned(
             bottom: 0,
             left: 0,
